@@ -651,3 +651,15 @@ Not changed (decisions or content, not code): times are heard in the business's 
 names one (2026-10-30 decision) -- an Indian tester's "10:30 AM", later "IST", was read back as 9 PM India
 time; a homeowner who reached the B2B line ("I'm looking for roofing services") got the roofing-company
 questions -- a knowledge-base answer ("we work with roofing companies, not homeowners") would cover it.
+
+**T8 — chat: a day and time "noted", nothing booked (live 2026-11-29, HomeOwners).** The model asked
+"What date and time would you prefer for an inspection?", replied "I have your preferred time as
+December 2 at 1:30 PM", then the email was taken as follow-up contact and "No just send me an email"
+ended the chat -- no card, no booking, and the follow-up email offered a call. Now (orchestrator):
+- the model is told never to ask for a date or time or say it noted one (the booking form takes it);
+- a message with a day AND a time ("2nd Dec at 1.30pm") is a `scheduling_request` whatever the
+  classifier says;
+- right after the booking asks for details, an email / number goes to the booking (Step 5.6), not to the
+  follow-up capture;
+- "just email me" there opens the booking card without a number (and records no calls).
+The card still asks for a number when the chatbot's AI confirmation call is on (widget rule).

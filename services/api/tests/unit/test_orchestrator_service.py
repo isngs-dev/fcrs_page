@@ -2943,3 +2943,18 @@ async def test_without_pricing_documents_answers_are_as_before() -> None:
         result = await answer_turn(db=object(), claims=_claims(),
                                    message="How much is an inspection?")
     assert (result.decision, result.reply) == ("answer", "An inspection is $500.")
+
+
+@pytest.mark.parametrize(("message", "books"), [
+    ("2nd Dec at 1.30pm", True),  # live 2026-11-29
+    ("Can someone come on Tuesday at 10 am?", True),
+    ("December 3 at 4:30", True),
+    ("tomorrow 2pm works", True),
+    ("I got the damage on my roof due to thunderstorm", False),
+    ("Do you work on Saturdays?", False),  # a day, no time
+    ("We have 2 roofs and 3 garages", False),
+])
+def test_a_day_and_a_time_in_the_chat_is_a_booking_request(message: str, books: bool) -> None:
+    from api.orchestrator.service import _names_day_and_time
+
+    assert _names_day_and_time(message) is books

@@ -272,7 +272,8 @@ _GROUNDING_SYSTEM_PROMPT = (
     "connect them only if you haven't already offered in this conversation -- no prices, "
     "numbers, promises or facts beyond the context. Never "
     "ask for their phone number yourself. Never apologize, never invent facts, prices, or "
-    "commitments."
+    "commitments. Never ask for a date or time, and never say you have noted one: bookings "
+    "are made in the booking form, which opens when they ask to book."
     + _FORMATTING_RULES
 )
 
@@ -355,6 +356,20 @@ _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"\+?\(?\d[\d\s().-]{8,}\d")
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _BOOKING_CONTEXT_MESSAGES = 6  # recent visitor messages the extractor reads
+# Live 2026-11-29: "2nd Dec at 1.30pm" was classified as a question; the model "noted" the time
+# and nothing was booked. A day AND a time in their message is a booking request.
+_MONTHS = (r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+           r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?")
+_A_DAY = re.compile(
+    rf"\b(?:\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{_MONTHS})\b|(?:{_MONTHS})\.?\s+\d{{1,2}}"
+    r"(?:st|nd|rd|th)?\b|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b"
+    r"|today\b|tomorrow\b|\d{1,2}[/-]\d{1,2}\b)", re.I)
+_A_TIME = re.compile(r"\b\d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?=\W|$)|\b\d{1,2}:\d{2}\b",
+                     re.I)
+
+
+def _names_day_and_time(message: str) -> bool:
+    return bool(_A_DAY.search(message) and _A_TIME.search(message))
 
 _BOOKING_EXTRACT_PROMPT = (
     "Extract call-booking details from what the visitor has said in this chat "
@@ -816,7 +831,10 @@ async def _resolve_turn(
             captured_email = True
         first_name = identity_capture.safe_first_name(lead.name if lead else None)
         declined_call = identity_capture.EMAIL_ONLY_INTENT in recent_bot
-        if identity_capture.wants_email_only(message):
+        # The booking asked for these details (Step 5.6 opens its card): not follow-up contact
+        # (live 2026-11-29: the email got the follow-up "best number?" and the booking was lost).
+        booking_details = recent_bot[:1] == ["scheduling_request"]
+        if not booking_details and identity_capture.wants_email_only(message):
             if lead is not None and (lead.email or lead.phone):
                 await identity_capture.email_only(db, claims, lead)
             await provider.aclose()
@@ -832,7 +850,8 @@ async def _resolve_turn(
                 grounded=False,
                 tokens=None,
             )
-        if captured_email and email and identity_capture.is_only_email(message, email):
+        if (not booking_details and captured_email and email
+                and identity_capture.is_only_email(message, email)):
             ask_number = not (lead and lead.phone) and not asked_phone and not declined_call
             await provider.aclose()
             return _FixedOutcome(
@@ -848,7 +867,7 @@ async def _resolve_turn(
                 grounded=False,
                 tokens=None,
             )
-        if captured_phone and identity_capture.is_only_phone(message):
+        if not booking_details and captured_phone and identity_capture.is_only_phone(message):
             await provider.aclose()
             return _FixedOutcome(
                 conversation_id=conversation_id,
@@ -1043,6 +1062,13 @@ async def _resolve_turn(
         last_intent == "scheduling_request"
         and await get_last_assistant_decision(db, claims, conversation_id) == "escalate"
     )
+    # "No, just send me an email" when the booking asked for a number: no calls, and the card
+    # opens without one (live 2026-11-29: it ended the chat with nothing booked).
+    no_number = booking_ask and identity_capture.wants_email_only(message)
+    if no_number and cfg.identity_gate_enabled:
+        lead_now = await identity_capture.visitor_lead(db, claims)
+        if lead_now is not None and (lead_now.email or lead_now.phone):
+            await identity_capture.email_only(db, claims, lead_now)
     if has_email or (last_intent == "scheduling_request" and (has_phone or after_ask)):
         upcoming = await get_upcoming_booking(db, claims, claims.subject)
         if upcoming is not None:
@@ -1066,11 +1092,12 @@ async def _resolve_turn(
             if fallback_name:
                 prefill["name"] = fallback_name
         gave_details = (
-            has_email or has_phone
+            has_email or has_phone or no_number
             or prefill.get("name", "\0").lower() in message.lower()
         )
         if gave_details:
-            missing = [key for key, _ in _REQUIRED_DETAILS if key not in prefill]
+            missing = [key for key, _ in _REQUIRED_DETAILS
+                       if key not in prefill and not (key == "phone" and no_number)]
             if missing:
                 await provider.aclose()
                 return _FixedOutcome(
@@ -1168,6 +1195,9 @@ async def _resolve_turn(
     intent = await provider.classify(
         message, _INTENT_LABELS, model=config.model, label_descriptions=_INTENT_LABEL_DESCRIPTIONS,
     )
+
+    if intent != "scheduling_request" and _names_day_and_time(message):
+        intent = "scheduling_request"  # live 2026-11-29: "2nd Dec at 1.30pm"
 
     known = None
     if intent == "off_topic":

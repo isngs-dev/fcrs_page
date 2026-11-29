@@ -920,3 +920,36 @@ async def test_a_booking_with_call_consent_is_rung_now_for_that_tenant_only(
     assert await db.fetchval("SELECT count(*) FROM outreach_tasks WHERE tenant_id <> $1 AND "
                              "plan_id IN (SELECT plan_id FROM outreach_plans WHERE contact_id = $2)",
                              tenant, contact_id) == 0
+
+
+# -- Live chat 2026-11-29 (HomeOwners): a day and time was "noted", nothing was booked --------
+
+
+async def test_a_day_and_time_in_the_chat_opens_the_booking_even_without_a_number(
+    chat: dict[str, Any],
+) -> None:
+    """Vinith typed "2nd Dec at 1.30pm"; the model said it had his preferred time, asked for an
+    email, then the number; "No just send me an email" ended it -- no card, no booking, and the
+    follow-up email asked him to book a call."""
+    db, visitor, provider, tenant = chat["db"], chat["visitor"], chat["provider"], chat["tenant"]
+    say = _sayer(db, visitor)
+    await say("I want to get an estimate for my roof repair")
+    await say("Vinith")
+    system = provider.prompts[-1][0].content
+    assert "Never ask for a date or time" in system  # the booking form takes the time
+    provider.label = "question"  # the classifier sees only the bare words
+    asked = await say("2nd Dec at 1.30pm")
+    assert asked.action is None and "email and phone number" in asked.reply
+    number = await say("vinith@example.com")
+    assert number.action is None and "phone number" in number.reply
+    assert "follow up with you" not in number.reply  # the booking asks, not the follow-up
+    card = await say("No just send me an email")
+    assert card.action in ("schedule_cta", "lead_form")
+    assert card.prefill is not None
+    assert (card.prefill["name"], card.prefill["email"]) == ("Vinith", "vinith@example.com")
+    assert "phone" not in card.prefill
+    other = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=f"t-{uuid4().hex[:10]}")
+    assert await db.fetchval("SELECT count(*) FROM leads WHERE tenant_id = $1",
+                             other.tenant_id) == 0
+    assert await db.fetchval("SELECT count(*) FROM leads WHERE tenant_id = $1 AND email = $2",
+                             tenant, "vinith@example.com") == 1
