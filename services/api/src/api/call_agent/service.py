@@ -11,7 +11,7 @@ import hashlib
 import hmac
 import html
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dtime
@@ -817,11 +817,26 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             state.booked["tz"] if state.booked else None))
     if kind == "who":  # her name and the business, from the code -- never the model's guess
         return await say(script.who_line(config.company_name))
-    if kind == "callback":
-        if session.direction == "inbound" and not await schedule_callback(db, claims, session):
-            await _handoff(db, claims, session, "callback_requested")
-            return await bye(script.TEAM_LINE, "callback")
-        return await bye(script.CALLBACK_LINE, "callback")
+    # "I want time to think, can you call me on Tuesday?" (owner, 2026-11-30): her phone call
+    # at the day and time they say -- asked for when missing -- never a meeting. "Book a call"
+    # is still the meeting with its link.
+    callback_ask = kind == "callback" or script.wants_callback(speech)
+    if state.stage == "callback_offer":  # "Would you like me to give you a call on a day...?"
+        state.stage = "talking"
+        if kind == "yes" or named_time:
+            callback_ask = True
+        elif kind == "no":
+            return await say(f"No problem. {script.ANYTHING_ELSE}")
+    if state.stage == "callback_time" and (kind in ("book", "no") or script.is_question(speech)):
+        state.stage, state.callback_day = "talking", None  # a meeting / not now / a question
+        if kind == "no":
+            return await say(f"No problem. {script.ANYTHING_ELSE}")
+    if state.stage == "callback_time" or callback_ask:
+        return await _callback(db, claims, session, state, speech, say, bye)
+    if (script.needs_time_to_think(speech) and not script.is_question(speech)
+            and state.stage in ("talking", "discovery", "asking_time")):  # final check: as ever
+        state.stage, state.rescheduling = "callback_offer", False
+        return await say(script.CALLBACK_OFFER_LINE)
     # Asked for a person. (Two questions she couldn't answer tell the team instead -- below:
     # live 2026-11-28 the next question, even a "yes" to the expert's call, ended the call.)
     if kind == "person":
@@ -1134,6 +1149,67 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
     return await say(f"{reply} {back}" if back else reply)
 
 
+async def _callback(db: Database, claims: AuthClaims, session: repo.CallSessionRow,
+                    state: script.CallState, speech: str,
+                    say: Callable[[str], Awaitable[TurnResult]],
+                    bye: Callable[[str, str], Awaitable[TurnResult]]) -> TurnResult:
+    """Her call back at the day and time they ask for (owner, 2026-11-30). Times are heard in
+    their own zone (a zone they name, else the contact's): it's their phone, not our calendar.
+    Outside their calling hours, or in the past, it's asked again; still no time after asking
+    once, the usual next-day call."""
+    from api.agents.compliance import in_window  # noqa: PLC0415 -- agents import call_agent
+    from api.agents.repository import get_agent_settings  # noqa: PLC0415
+    from api.contacts.repository import get_contact_timezone  # noqa: PLC0415
+
+    inbound = session.direction == "inbound"
+    contact_tz = (await get_contact_timezone(db, claims, session.contact_id)
+                  if session.contact_id else None)
+    if inbound and not contact_tz:  # an unknown caller: the team calls them back
+        await _handoff(db, claims, session, "callback_requested")
+        return await bye(script.TEAM_LINE, "callback")
+    tz = state.zone or contact_tz or await _business_tz(db, claims)
+    now = datetime.now(UTC)
+    today = now.astimezone(ZoneInfo(tz)).date()
+    day, at = script.parse_when(speech, today)
+    if re.search(r"\bafter today\b", speech, re.I):
+        day = today + timedelta(days=1)
+    if day is None and state.callback_day:
+        day = date.fromisoformat(state.callback_day)
+    asked_before, state.stage = state.stage == "callback_time", "callback_time"
+    if day is None and at is None:
+        if not asked_before:
+            return await say(script.CALLBACK_ASK_LINE)
+        state.stage, chosen = "talking", None  # no time after asking: tomorrow, as before
+    elif at is None:
+        assert day is not None  # noqa: S101 -- the branch above
+        state.callback_day = day.isoformat()
+        return await say(script.callback_time_ask(day))
+    else:
+        if day is None:  # "at 5": today if still ahead, else tomorrow
+            ahead = datetime.combine(today, dtime(*at), tzinfo=ZoneInfo(tz)) > now
+            day = today if ahead else today + timedelta(days=1)
+        chosen = datetime.combine(day, dtime(*at), tzinfo=ZoneInfo(tz))
+        if chosen <= now:
+            state.callback_day = None
+            return await say(script.CALLBACK_PAST_LINE)
+        settings = await get_agent_settings(db, claims)
+        if not in_window(chosen.astimezone(ZoneInfo(contact_tz or tz)), settings):
+            state.callback_day = day.isoformat()
+            return await say(script.callback_window_line(settings.call_window_start,
+                                                         settings.call_window_end))
+    state.stage, state.callback_day = "talking", None
+    state.callback_at = chosen.astimezone(UTC).isoformat() if chosen else None
+    if inbound and not await schedule_callback(db, claims, session, at=chosen):
+        await _handoff(db, claims, session, "callback_requested")
+        return await bye(script.TEAM_LINE, "callback")
+    if chosen is None:
+        return await bye(script.CALLBACK_LINE, "callback")
+    if session.contact_id:  # the team sees when she'll call
+        await memory.remember(db, claims, session.contact_id, channel="call", kind="asked",
+                              text=f"Asked to be called back on {script.say_time(chosen, tz)}.")
+    return await bye(script.callback_set_line(chosen, tz), "callback")
+
+
 async def _keep_email(db: Database, claims: AuthClaims, contact_id: str, email: str) -> None:
     """The email they confirmed on the call is where the follow-ups go too (owner, 2026-11-17)."""
     contact = await get_contact(db, claims, contact_id)
@@ -1323,8 +1399,10 @@ async def on_hangup(db: Database, claims: AuthClaims, session: repo.CallSessionR
         task = await get_task(db, claims, session.task_id)
         now = datetime.now(UTC)
         if task is not None and outcome == "callback":
+            asked = script.CallState.from_json(session.session).callback_at  # 2026-11-30
             await refund_attempt(db, claims, session.task_id)
-            await reschedule_task(db, claims, session.task_id, at=now + RETRY_AFTER,
+            await reschedule_task(db, claims, session.task_id,
+                                  at=datetime.fromisoformat(asked) if asked else now + RETRY_AFTER,
                                   reason="CALLBACK_REQUESTED")
         elif task is not None and outcome in _RETRY_OUTCOMES:
             next_try = (now + max(RETRY_AFTER, backoff(task["attempts"]))
@@ -1612,10 +1690,11 @@ async def transfer_missed(db: Database, claims: AuthClaims, session: repo.CallSe
     return _hangup(script.TRANSFER_MISSED_LINE, config.voice if config else "Polly.Joanna")
 
 
-async def schedule_callback(db: Database, claims: AuthClaims, session: repo.CallSessionRow
-                            ) -> bool:
+async def schedule_callback(db: Database, claims: AuthClaims, session: repo.CallSessionRow,
+                            *, at: datetime | None = None) -> bool:
     """Call me back on an inbound call (N5): record the consent and put a call on the
-    contact's plan for tomorrow. ``False`` when that isn't possible (unknown caller / no tz)."""
+    contact's plan at ``at`` (the time they asked for), else tomorrow. ``False`` when that
+    isn't possible (unknown caller / no tz)."""
     from api.agents import planner  # noqa: PLC0415
     from api.agents.outreach_repository import get_active_plan, move_call_tasks  # noqa: PLC0415
     from api.agents.repository import add_consent  # noqa: PLC0415
@@ -1637,4 +1716,5 @@ async def schedule_callback(db: Database, claims: AuthClaims, session: repo.Call
         plan_id = outcome.plan_id
     else:
         plan_id = plan["plan_id"]
-    return await move_call_tasks(db, claims, plan_id, at=datetime.now(UTC) + RETRY_AFTER) > 0
+    return await move_call_tasks(db, claims, plan_id,
+                                 at=at or datetime.now(UTC) + RETRY_AFTER) > 0

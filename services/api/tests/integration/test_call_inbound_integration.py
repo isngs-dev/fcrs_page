@@ -3,7 +3,7 @@ faked, webhooks signed with the tenant's token): number routing, caller-ID,
 callback scheduling, opt-out, warm transfer with whisper, unknown caller -> lead."""
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from datetime import time as dtime
 from typing import Any
 from uuid import uuid4
@@ -125,15 +125,19 @@ async def test_call_me_back_records_consent_and_schedules_tomorrow(routed: dict[
     cid = await _known_jane(routed)
     _, call_id = await _call_in(routed)
     reply = await _turn(routed, call_id, "I'm busy right now, can you call me back tomorrow?")
-    assert script.CALLBACK_LINE in service.spoken_text(reply)
+    zone = routed["zone"]
+    tomorrow = (datetime.now(ZoneInfo(zone)) + timedelta(days=1)).date()
+    assert service.spoken_text(reply) == script.callback_time_ask(tomorrow)  # owner, 2026-11-30
+    at = datetime.combine(tomorrow, dtime(11), tzinfo=ZoneInfo(zone))
+    done = await _turn(routed, call_id, "at 11 am")
+    assert service.spoken_text(done) == script.callback_set_line(at, zone)
     consent = await db.fetchrow("SELECT basis, source FROM contact_consents "
                                 "WHERE contact_id = $1 AND channel = 'call'", cid)
     assert consent is not None and tuple(consent) == ("express_consent", "call")
     when = await db.fetchval("SELECT t.scheduled_at FROM outreach_tasks t JOIN outreach_plans p "
                              "USING (tenant_id, plan_id) WHERE p.contact_id = $1 "
                              "AND t.channel = 'call' AND t.status = 'scheduled'", cid)
-    assert when is not None
-    assert timedelta(hours=23) < when - datetime.now(UTC) < timedelta(hours=25)
+    assert when == at
 
 
 async def test_unknown_caller_asking_for_a_callback_goes_to_the_team(

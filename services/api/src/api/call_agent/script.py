@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from datetime import time as dtime
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -369,6 +370,50 @@ DISCOVERY_THANKS_LINE = ("Thanks, that's really helpful. Is there anything you'd
 WHAT_QUESTIONS_LINE = "Great! What questions can I answer?"
 # Roof-Engine call review (2026-11-28): an unclear reply to the cancel offer is asked once more.
 CANCEL_CLARIFY_LINE = "Sorry, should I cancel it, or move it to another time?"
+
+# -- "Call me on Tuesday" (owner, 2026-11-30): a phone call from her at that time, never a meeting.
+# "Book a call" stays the meeting with its link.
+CALLBACK_ASK_LINE = "Sure. What day and time should I call you?"
+CALLBACK_OFFER_LINE = ("Of course, take your time. Would you like me to give you a call on a day "
+                       "that suits you?")
+CALLBACK_PAST_LINE = "That time has already gone by. What day and time should I call you?"
+_CALL_ME = re.compile(r"\b(?:call|ring|phone)\s+me\b|\bgive\s+me\s+a\s+(?:call|ring)\b"
+                      r"|\bcall\s+(?:me\s+)?back\b", re.I)
+_THINK = re.compile(r"\b(?:time to think|think (?:it |this )?over|think about it|sleep on it"
+                    r"|mull it over|(?:get|come) back to you)\b", re.I)
+
+
+# "Could the sales folks ring me" asks for the team: that's the meeting, not her call back.
+_SOMEONE_ELSE = re.compile(r"\b(?:sales|team|folks|experts?|specialists?|someone|somebody"
+                           r"|manager|person|rep|agent|staff)\b", re.I)
+
+
+def wants_callback(text: str) -> bool:
+    """ "Can you call me on Tuesday?" -- her call; "book / schedule a call" is a meeting."""
+    return (bool(_CALL_ME.search(text)) and not _BOOK.search(text)
+            and not _SOMEONE_ELSE.search(text))
+
+
+def needs_time_to_think(text: str) -> bool:
+    return bool(_THINK.search(text))
+
+
+def callback_time_ask(day: date) -> str:
+    return f"Sure. What time on {day:%A}, {day:%B} {day.day} should I call you?"
+
+
+def callback_set_line(at: datetime, timezone: str) -> str:
+    return f"Perfect, I'll call you on {say_time(at, timezone)}. Talk to you then. Goodbye."
+
+
+def _clock_words(t: dtime) -> str:
+    minutes = f":{t.minute:02d}" if t.minute else ""
+    return f"{t.hour % 12 or 12}{minutes} {'AM' if t.hour < 12 else 'PM'}"
+
+
+def callback_window_line(start: dtime, end: dtime) -> str:
+    return (f"I can only call between {_clock_words(start)} and {_clock_words(end)} your time. "
+            "What time in that window works for you?")
 STILL_HERE = "Yes, I'm here."
 
 # "No. It's the right email." confirms it (live 2026-11-24, twice: the "No" re-asked for it).
@@ -1003,7 +1048,7 @@ def say_email(email: str) -> str:
 
 Stage = Literal["talking", "discovery", "asking_time", "confirming", "email_ask", "booked_check",
                 "qualifying", "email_extra_ask", "link_email_ask", "details_check",
-                "inbound_booked", "cancel_check"]
+                "inbound_booked", "cancel_check", "callback_offer", "callback_time"]
 
 
 @dataclass
@@ -1041,6 +1086,8 @@ class CallState:
     qual_heard: dict[str, str] = field(default_factory=dict)
     qual_named: bool = False  # her question line already used their first name
     qual_offer: bool = False  # asked after their need: offer a booking once done
+    callback_day: str | None = None  # "call me Tuesday": the day, waiting for its time
+    callback_at: str | None = None  # her call they asked for (ISO, UTC): when the next call goes
 
     def to_json(self) -> dict[str, Any]:
         return {"stage": self.stage, "day": self.day, "at": self.at, "zone": self.zone,
@@ -1055,7 +1102,8 @@ class CallState:
                 "details": self.details, "after_details": self.after_details,
                 "qual_todo": self.qual_todo, "qual_key": self.qual_key,
                 "qual_heard": self.qual_heard, "qual_named": self.qual_named,
-                "qual_offer": self.qual_offer}
+                "qual_offer": self.qual_offer, "callback_day": self.callback_day,
+                "callback_at": self.callback_at}
 
     @classmethod
     def from_json(cls, data: dict[str, Any] | None) -> CallState:
@@ -1082,4 +1130,5 @@ class CallState:
                    qual_key=data.get("qual_key"),
                    qual_heard=dict(data.get("qual_heard") or {}),
                    qual_named=bool(data.get("qual_named", False)),
-                   qual_offer=bool(data.get("qual_offer", False)))
+                   qual_offer=bool(data.get("qual_offer", False)),
+                   callback_day=data.get("callback_day"), callback_at=data.get("callback_at"))

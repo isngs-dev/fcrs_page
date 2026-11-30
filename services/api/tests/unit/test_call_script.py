@@ -3,7 +3,7 @@ voicemail validation, call tickets and transcript extraction."""
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 
 import pytest
 from common.errors import ValidationError
@@ -914,3 +914,43 @@ def test_a_hello_mid_call_gets_her_last_question_again_not_a_new_introduction() 
     assert script.still_here_line(f"Yes, I'm here. {asked}") == f"Yes, I'm here. {asked}"
     assert script.still_here_line("We run Google and Meta ads.") == (
         "Yes, I'm here. What would you like to know?")
+
+
+# -- "Call me on Tuesday" is a call from her, "book a call" is a meeting (owner, 2026-11-30) ----
+
+
+@pytest.mark.parametrize(("text", "callback"), [
+    ("I want some time to think, can you call me on Thursday at 4?", True),
+    ("Can you call me on Tuesday?", True),  # live 11-28: went into meeting booking
+    ("give me a call tomorrow at 11", True),
+    ("call me back later", True),
+    ("Can you call me after today?", True),
+    ("I'd like to book a call with your team", False),
+    ("Can you schedule a call on Tuesday?", False),
+    ("set up a meeting for Friday", False),
+    ("could the sales folks ring me", False),  # the team: a meeting
+    ("can someone from your team call me back", False),
+])
+def test_call_me_on_a_day_is_a_callback_not_a_meeting(text: str, callback: bool) -> None:
+    assert script.wants_callback(text) is callback
+
+
+@pytest.mark.parametrize(("text", "thinking"), [
+    ("I need 2, 3 days to think over it.", True),  # live 11-28
+    ("Let me think about it", True),
+    ("I will check and get back to you", True),
+    ("I think Google Ads sounds right", False),
+])
+def test_wanting_time_to_think(text: str, thinking: bool) -> None:
+    assert script.needs_time_to_think(text) is thinking
+
+
+def test_the_callback_lines_promise_a_call_from_her_never_a_meeting() -> None:
+    at = datetime(2026, 12, 3, 21, 0, tzinfo=UTC)
+    line = script.callback_set_line(at, "America/New_York")
+    assert script.say_time(at, "America/New_York") in line
+    assert "call you" in line and "meeting" not in line and "link" not in line
+    assert script.callback_time_ask(date(2026, 12, 1)) == (
+        "Sure. What time on Tuesday, December 1 should I call you?")
+    window = script.callback_window_line(time(9, 0), time(20, 0))
+    assert "9 AM" in window and "8 PM" in window

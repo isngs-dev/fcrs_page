@@ -3030,3 +3030,81 @@ async def test_a_question_while_picking_a_time_is_answered_then_the_time_asked_a
     said = service.spoken_text(await _say(env, call_id, "What is the next step after this?"))
     assert said == f"Next, our team reviews your setup with you. {script.WHICH_TIME}"
     assert seen[-1] is False
+
+
+# -- "Call me on Tuesday" is a call from Rebecca; "book a call" is a meeting (owner, 2026-11-30)
+
+
+async def _hangup(env: dict[str, Any], call_id: str) -> None:
+    await _webhook(env, call_id, "hangup", {"CallUUID": "uuid-1", "Duration": "60",
+                                            "CallStatus": "completed"})
+
+
+async def _next_call_at(env: dict[str, Any], call_id: str) -> datetime | None:
+    return await env["db"].fetchval(  # type: ignore[no-any-return]
+        "SELECT t.scheduled_at FROM outreach_tasks t JOIN call_sessions s "
+        "ON s.tenant_id = t.tenant_id AND s.task_id = t.task_id WHERE s.call_id = $1", call_id)
+
+
+async def test_time_to_think_and_a_day_and_time_gets_her_call_then_not_a_meeting(
+        env: dict[str, Any]) -> None:
+    db, a, zone = env["db"], env["a"], env["zone"]
+    call_id, _ = await _dial(env, a)
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    day = (datetime.now(ZoneInfo(zone)) + timedelta(days=2)).date()
+    said = await _say(env, call_id,
+                      f"I want some time to think. Can you call me on {day:%A} at 4 pm?")
+    at = datetime.combine(day, dtime(16), tzinfo=ZoneInfo(zone))
+    assert service.spoken_text(said) == script.callback_set_line(at, zone)
+    assert said.endswith("<Hangup/></Response>")
+    await _hangup(env, call_id)
+    assert await _next_call_at(env, call_id) == at  # her call, at the time they asked
+    assert await db.fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1", a) == 0
+    assert await db.fetchval("SELECT count(*) FROM outreach_tasks WHERE tenant_id = $1 "
+                             "AND last_error = 'CALLBACK_REQUESTED'", env["b"]) == 0
+
+
+async def test_call_me_on_a_day_asks_the_time(env: dict[str, Any]) -> None:
+    zone = env["zone"]
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    day = (datetime.now(ZoneInfo(zone)) + timedelta(days=3)).date()
+    asked = service.spoken_text(await _say(env, call_id, f"Can you call me on {day:%A}?"))
+    assert asked == script.callback_time_ask(day)
+    said = service.spoken_text(await _say(env, call_id, "11 am"))
+    assert said == script.callback_set_line(
+        datetime.combine(day, dtime(11), tzinfo=ZoneInfo(zone)), zone)
+
+
+async def test_needing_time_to_think_is_offered_her_call(env: dict[str, Any]) -> None:
+    zone = env["zone"]
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    offer = service.spoken_text(await _say(env, call_id, "I need a couple of days to think it over"))
+    assert offer == script.CALLBACK_OFFER_LINE
+    ask = service.spoken_text(await _say(env, call_id, "yes"))
+    assert ask == script.CALLBACK_ASK_LINE
+    day = (datetime.now(ZoneInfo(zone)) + timedelta(days=4)).date()
+    said = service.spoken_text(await _say(env, call_id, f"{day:%A} at 10 am"))
+    assert said == script.callback_set_line(
+        datetime.combine(day, dtime(10), tzinfo=ZoneInfo(zone)), zone)
+
+
+async def test_a_callback_outside_calling_hours_is_asked_again(env: dict[str, Any]) -> None:
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    said = await _say(env, call_id, "call me tomorrow at 10 pm")
+    assert service.spoken_text(said) == script.callback_window_line(dtime(9), dtime(20))
+    assert not said.endswith("<Hangup/></Response>")
+
+
+async def test_book_a_call_is_still_a_meeting(env: dict[str, Any]) -> None:
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    said = service.spoken_text(await _say(env, call_id, "I'd like to book a call with your team"))
+    assert script.WHICH_TIME in said or "What time would you like" in said

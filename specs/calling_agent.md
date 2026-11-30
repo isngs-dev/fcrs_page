@@ -663,3 +663,19 @@ ended the chat -- no card, no booking, and the follow-up email offered a call. N
   follow-up capture;
 - "just email me" there opens the booking card without a number (and records no calls).
 The card still asks for a number when the chatbot's AI confirmation call is on (widget rule).
+
+**T9 — "call me on Tuesday" is her call, not a meeting (owner, 2026-11-30).** Live 11-28: "Can you call
+me on Tuesday?" went into meeting booking. Now, on a call:
+- "call me / ring me / give me a call / call me back" (not "book / schedule a call") -> her phone call at
+  the day and time they say. Missing the time: "What time on Tuesday, December 1 should I call you?";
+  missing both: "What day and time should I call you?". Set: "Perfect, I'll call you on <time>. Talk to
+  you then. Goodbye." -- outcome `callback`; the call task moves to exactly that time
+  (`CallState.callback_at`, used by `after_call`); inbound calls put it on the contact's plan
+  (`schedule_callback(at=...)`, consent recorded as before). A memory note tells the team.
+- "I need time to think" / "let me get back to you" -> "Would you like me to give you a call on a day
+  that suits you?"; yes -> the day/time ask.
+- The time is heard in **their** zone (a zone they name, else the contact's): it's their phone, not the
+  business calendar (meetings keep the business zone, 2026-10-30). Outside their calling window
+  (agent settings, default 9 AM-8 PM) or in the past -> asked again; still no time after one ask -> the
+  usual next-day call. Busy / driving ("call me back later") now also asks when.
+- "Book a call" / "schedule a meeting" are unchanged: the meeting, its confirmation and link.
