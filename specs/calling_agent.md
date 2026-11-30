@@ -679,3 +679,31 @@ me on Tuesday?" went into meeting booking. Now, on a call:
   (agent settings, default 9 AM-8 PM) or in the past -> asked again; still no time after one ask -> the
   usual next-day call. Busy / driving ("call me back later") now also asks when.
 - "Book a call" / "schedule a meeting" are unchanged: the meeting, its confirmation and link.
+
+**T10 — tester feedback, chat + call of 2026-11-29/30 (Roof-Engine).** Read from the live chat and call
+(call 2ff0a6c8, 409 s, booked):
+- *Wrong email at the first read-back.* Root cause: the chat email was already one of the contact's
+  addresses, so `_ensure_contact` returned that contact without making it the main email; the call read
+  out an older address left by an earlier test call. Now the email given most recently is always the
+  contact's main email (as `_adopt` already did for a number match).
+- *Email not understood.* Flux ended the turn mid-spelling ("send it to k a u s d u b n?" / "dot b 1 at
+  ..."): only the second half was used. A spelled tail (3+ letters) is kept for one turn
+  (`CallState.email_part`) and joined to a next turn that starts with dot/at, or used when the next turn
+  alone isn't an address. "at rate" (Indian "at the rate", "the" dropped) is the @.
+- *Email confirmation repeated the date and time.* After the full check has been read once for a slot
+  (`CallState.checked`), a new email gets the email alone: "Thanks. I'll send the booking details to
+  <spelled>. Is that the right email?". A new time still gets the full check.
+- *Too many confirmations.* "That's the right 1." and "You can go ahead and book it." are a yes at the
+  final check (`confirms_booking`, `_YES`/`_EMAIL_OK` accept "the right one/1"). "That would be all" is a
+  goodbye. The booked goodbye leaves out the time when it was said in her last lines.
+- *"One sec, let me check" too often.* Answers ran ~1.4 s, past the 1.2 s bridge delay, so nearly every
+  answer got a bridge. Now at most one bridge every `BRIDGE_EVERY` (3) turns.
+- *Chat jumped straight into the product.* The grounding prompt now opens a stated need ("I want more
+  leads") with one short "Sure, we can help with that." before the explanation.
+- *Chat didn't push for the call after the number.* With email + number in and no call booked or offered,
+  the thanks is "Would you like to book a short call with our <expert title> to talk through a strategy
+  tailored to your business?" (`expert_title` / `ask_company` from the chatbot's call settings; "our team"
+  without them; homeowners get "what you need"). "Yes" opens the filled-in booking card (Step 5.57).
+- *"Do you serve across the USA?" was handed off.* The knowledge base covers targeting by city/ZIP but
+  never says where they serve, so the bot correctly didn't invent it. Fix is content: add the Q&A to the
+  Roof-Engine knowledge base (owner action), not code.

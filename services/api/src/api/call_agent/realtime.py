@@ -131,6 +131,9 @@ Voice = Callable[[str], AsyncIterator[bytes]]
 # Not "Good question" (the miss line says it).
 BRIDGES = ("Let me check.", "One moment.", "Let me see.")
 BRIDGE_DELAY = 1.2  # seconds; Claude Haiku's first sentence is ~1.0 s, so most answers need none
+# Tester feedback 2026-11-30: "too much repetition of 'one sec, let me check'" -- answers ran
+# ~1.4 s, so nearly every one got a bridge. Now at most one in every BRIDGE_EVERY turns.
+BRIDGE_EVERY = 3
 
 
 class Speaking(Protocol):
@@ -327,6 +330,8 @@ class RealtimeCall:
         self._ending = False
         self._replies = 0
         self._bridges = 0
+        self._turn_no = 0  # caller turns answered
+        self._bridged_at = -BRIDGE_EVERY  # the turn the last bridge was said on
         self._frames = 0  # caller audio frames passed to the listener
         self._heard = 0  # listener events (any kind) -- with _frames, says who went quiet
         self._last_heard: float | None = None
@@ -506,6 +511,7 @@ class RealtimeCall:
         if self._opening_task is not None and not self._opening_task.done():
             await asyncio.wait({self._opening_task})  # her reply follows the whole opening
         self._cut_off = False
+        self._turn_no += 1
         lines: asyncio.Queue[str | None] = asyncio.Queue()
         said: list[str] = []
         first_line_at: list[float] = []
@@ -530,9 +536,11 @@ class RealtimeCall:
 
         async def bridge_if_slow() -> None:
             await asyncio.sleep(self._bridge_delay)
-            if still_theirs() and not first_line_at:  # the answer still hasn't started
+            spaced = self._turn_no - self._bridged_at >= BRIDGE_EVERY
+            if still_theirs() and not first_line_at and spaced:  # the answer hasn't started
                 say(BRIDGES[self._bridges % len(BRIDGES)], part_of_answer=False)
                 self._bridges += 1
+                self._bridged_at = self._turn_no
 
         async def bridge() -> None:
             if not bridging and still_theirs() and not first_line_at:

@@ -59,8 +59,8 @@ _NOT_INTERESTED = re.compile(
     r"\bnot interested\b|\bno,? thanks?\b|\bno thank you\b|\balready (?:have|found|hired|got)\b"
     r"|\bnot (?:looking|in the market)\b", re.I)
 _YES = re.compile(r"^\s*(?:yes|yeah|yep|yup|sure|correct|that works|perfect|ok(?:ay)?|please"
-                  r"|book it|go ahead|go with|do it|right|that'?s (?:right|correct|fine|good)"
-                  r"|sounds good)\b", re.I)
+                  r"|book it|go ahead|go with|do it|right"
+                  r"|that'?s (?:the )?(?:right|correct|fine|good)|sounds good)\b", re.I)
 _NO = re.compile(r"^\s*(?:no|nope|nah|not really|neither)\b", re.I)
 _ASKS = re.compile(r"\?|^\s*(?:how|what|when|where|why|who|which|do|does|did|can|could|is|are"
                    r"|will|would|should)\b", re.I)
@@ -111,7 +111,8 @@ def asks_about_results(text: str) -> bool:
 
 _DONE = re.compile(
     r"^\W*nothing\b|\b(?:got|have|had) (?:all )?(?:the |my )?answers?\b"
-    r"|\bno (?:more|other|further) questions?\b|\bthat'?s everything\b|\ball set\b", re.I)
+    r"|\bno (?:more|other|further) questions?\b|\bthat'?s everything\b|\ball set\b"
+    r"|\bthat(?: would| will|'ll|'d) be all\b", re.I)
 _FAREWELL = re.compile(r"\bthanks for your time\b|\btake care\b|\bgoodbye\b"
                        r"|\bhave a (?:good|great|nice|lovely) (?:day|one|evening)\b", re.I)
 
@@ -418,10 +419,12 @@ STILL_HERE = "Yes, I'm here."
 
 # "No. It's the right email." confirms it (live 2026-11-24, twice: the "No" re-asked for it).
 _EMAIL_OK = re.compile(
-    r"\b(?:right|correct|same|my|great|good|fine|perfect)\s+(?:e-?mail|address)\b"
+    r"\b(?:right|correct|same|my|great|good|fine|perfect)\s+(?:e-?mail|address|one|1)\b"
     r"|\b(?:e-?mail|address)\s+is\s+(?:right|correct|fine|good|perfect)\b", re.I)
 _EMAIL_NOT_OK = re.compile(
     r"\b(?:change|different|another|other|wrong|instead|work|new|also|too|as well)\b", re.I)
+# Live 2026-11-30: "You can go ahead and book it." got the whole read-back again.
+_GO_AHEAD = re.compile(r"\b(?:go ahead|book it|go for it|please do|lock it in)\b", re.I)
 _THANKS = re.compile(r"\b(?:thank(?:s| you)|thx|appreciate it)\b", re.I)
 _HELLO = re.compile(r"^(?:\s*(?:hello|hi|hey|hallo)[\s?.!,]*)+$", re.I)
 
@@ -429,6 +432,12 @@ _HELLO = re.compile(r"^(?:\s*(?:hello|hi|hey|hallo)[\s?.!,]*)+$", re.I)
 def confirms_email(text: str) -> bool:
     """At the final check: they say the address read back is theirs, whatever comes first."""
     return bool(_EMAIL_OK.search(text)) and not _EMAIL_NOT_OK.search(text)
+
+
+def confirms_booking(text: str) -> bool:
+    """At the final check: "you can go ahead and book it" -- a yes, wherever it comes."""
+    return (bool(_GO_AHEAD.search(text)) and len(text.split()) <= 10
+            and not _EMAIL_NOT_OK.search(text) and not _NO.search(text))
 
 
 def thanks(text: str) -> bool:
@@ -533,8 +542,11 @@ def kept_line(at: datetime, timezone: str) -> str:
     return f"Great, you're all set for {say_time(at, timezone)}. {INVITE}"
 
 
-def booked_goodbye_line(at: datetime, timezone: str) -> str:
-    """The goodbye when a call with the team stands: their questions go there in detail."""
+def booked_goodbye_line(at: datetime, timezone: str, *, said_already: bool = False) -> str:
+    """The goodbye when a call with the team stands: their questions go there in detail.
+    ``said_already``: the time was just said -- not a third time (live 2026-11-30)."""
+    if said_already:
+        return f"Our team will go over everything in more detail on your call. {CLOSING}"
     return (f"Our team will go over everything in more detail on your call on "
             f"{say_time(at, timezone)}. {CLOSING}")
 
@@ -628,6 +640,15 @@ def final_check_line(slot: datetime, timezone: str, email: str | None, *,
                 f"{say_email(extra)}. Are those emails right?")
     return (f"{when}. I'll send the booking details to {say_email(email)}. Is that the right "
             "email, or would you like me to use a different one?")
+
+
+def email_check_line(email: str, *, extra: str | None = None) -> str:
+    """A new email at the final check: the email alone is read back -- the day and time were
+    already confirmed (tester feedback, 2026-11-30: it kept repeating the date and time)."""
+    if extra:
+        return (f"Thanks. I'll send the booking details to {say_email(email)}, and a copy to "
+                f"{say_email(extra)}. Are those emails right?")
+    return f"Thanks. I'll send the booking details to {say_email(email)}. Is that the right email?"
 
 
 # Live 2026-11-18: "send it to my other mail as well" wasn't heard as being about the email
@@ -1002,7 +1023,7 @@ def parse_spoken_email(text: str) -> str | None:
     # itself, though "send the link to it at ..." stays a pronoun.
     declared = bool(lead and lead.group("declared"))
     t = _EMAIL_SUFFIX.sub("", t[lead.end():] if lead else t).replace("@", " @ ")
-    t = re.sub(r"\bat the rate(?: of)?\b", " at ", t)
+    t = re.sub(r"\bat (?:the )?rate(?: of)?\b", " at ", t)
     t = re.sub(r"\b([a-z0-9]) as in \w+", r"\1", t)
     t = re.sub(r"\bdouble ([a-z0-9])\b", r"\1\1", t)
     parts: list[str] = []
@@ -1023,6 +1044,24 @@ def parse_spoken_email(text: str) -> str | None:
                               check_deliverability=False).normalized.lower()
     except EmailNotValidError:
         return None
+
+
+_SPELLED = re.compile(r"[a-z0-9]|dot|at|underscore|dash|hyphen")
+
+
+def email_fragment(text: str) -> str | None:
+    """The spelled start of an address cut off mid-way ("...send it to k a u s d u b n?"):
+    Flux ends the turn in the pause, and the rest comes next (live 2026-11-30: only the
+    second half, "b1@is.com", was used). ``None`` unless it ends in 3+ spelled letters."""
+    words = [w.strip(",.;:!?") for w in text.lower().split()]
+    tail: list[str] = []
+    for word in reversed(words):
+        if not _SPELLED.fullmatch(word):
+            break
+        tail.insert(0, word)
+    while tail and tail[0] in ("at", "dot"):  # "...send it to" -- "to" ended it, "at" isn't theirs
+        tail.pop(0)
+    return " ".join(tail) if sum(len(w) == 1 for w in tail) >= 3 else None
 
 
 # Said as words; any other domain is spelled out like the rest of the address.
@@ -1088,6 +1127,8 @@ class CallState:
     qual_offer: bool = False  # asked after their need: offer a booking once done
     callback_day: str | None = None  # "call me Tuesday": the day, waiting for its time
     callback_at: str | None = None  # her call they asked for (ISO, UTC): when the next call goes
+    checked: str | None = None  # the slot whose day and time were read back (2026-11-30)
+    email_part: str | None = None  # an address spelled up to a pause: the rest comes next
 
     def to_json(self) -> dict[str, Any]:
         return {"stage": self.stage, "day": self.day, "at": self.at, "zone": self.zone,
@@ -1103,7 +1144,8 @@ class CallState:
                 "qual_todo": self.qual_todo, "qual_key": self.qual_key,
                 "qual_heard": self.qual_heard, "qual_named": self.qual_named,
                 "qual_offer": self.qual_offer, "callback_day": self.callback_day,
-                "callback_at": self.callback_at}
+                "callback_at": self.callback_at, "checked": self.checked,
+                "email_part": self.email_part}
 
     @classmethod
     def from_json(cls, data: dict[str, Any] | None) -> CallState:
@@ -1131,4 +1173,5 @@ class CallState:
                    qual_heard=dict(data.get("qual_heard") or {}),
                    qual_named=bool(data.get("qual_named", False)),
                    qual_offer=bool(data.get("qual_offer", False)),
-                   callback_day=data.get("callback_day"), callback_at=data.get("callback_at"))
+                   callback_day=data.get("callback_day"), callback_at=data.get("callback_at"),
+                   checked=data.get("checked"), email_part=data.get("email_part"))

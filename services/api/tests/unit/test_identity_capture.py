@@ -216,3 +216,23 @@ def test_the_no_answer_hand_off_offers_the_team_once_not_every_time() -> None:
 
     no_answer = _GROUNDING_SYSTEM_PROMPT.split("If the context does not contain the answer")[1]
     assert "only if you haven't already offered" in no_answer
+
+
+def test_after_the_number_a_call_with_the_expert_is_offered() -> None:
+    """Tester feedback 2026-11-30: after the phone number and email the bot should push towards
+    a call with the marketing expert about a tailor-made strategy -- it just said "What else?"."""
+    line = ic.booking_offer_reply("Kaustubh", expert="marketing expert", business=True)
+    assert line.startswith("Thanks, Kaustubh!")
+    assert "our marketing expert" in line and "your business" in line and line.endswith("?")
+    homeowner = ic.booking_offer_reply(None, expert="roofing specialist", business=False)
+    assert "our roofing specialist" in homeowner and "business" not in homeowner
+    assert "our team" in ic.booking_offer_reply(None, expert=None, business=True)
+    assert not ic.asked_what_else(line)
+
+
+def test_a_stated_need_is_acknowledged_before_the_product_is_explained() -> None:
+    """Tester feedback 2026-11-30: "I want more inquiries for my roofing business" got the
+    product straight away; it should open with "Sure, we can help with that." first."""
+    from api.orchestrator.service import _GROUNDING_SYSTEM_PROMPT
+
+    assert "Sure, we can help with that." in _GROUNDING_SYSTEM_PROMPT

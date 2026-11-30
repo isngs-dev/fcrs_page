@@ -91,7 +91,8 @@ async def _ensure_contact(db: Database, claims: AuthClaims, lead: Any) -> str:
     if lead.email:
         existing = await get_contact_id_by_identity(db, claims, identity_type="email",
                                                     identity_value=lead.email)
-        if existing is not None:
+        if existing is not None:  # the email they just gave is the one used from now on
+            await update_contact(db, claims, existing, email=lead.email)  # (feedback 2026-11-30)
             return existing
     owner = await _phone_owner(db, claims, lead.phone)
     if owner is not None:

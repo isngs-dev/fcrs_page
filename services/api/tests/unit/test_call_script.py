@@ -954,3 +954,59 @@ def test_the_callback_lines_promise_a_call_from_her_never_a_meeting() -> None:
         "Sure. What time on Tuesday, December 1 should I call you?")
     window = script.callback_window_line(time(9, 0), time(20, 0))
     assert "9 AM" in window and "8 PM" in window
+
+
+# -- Tester feedback, call of 2026-11-30 (Roof-Engine) ----------------------------------------
+
+
+@pytest.mark.parametrize("said", ["That's the right 1.", "That's the right one",
+                                  "You can go ahead and book it.", "Go ahead and book it",
+                                  "Yes. That's the right 1."])
+def test_a_yes_to_the_final_check_however_it_is_put(said: str) -> None:
+    """Live: "That's the right 1." and "You can go ahead and book it." got "Sorry, I didn't
+    quite catch that" and the whole read-back again."""
+    assert script.confirms_booking(said) or script.confirms_email(said)
+
+
+@pytest.mark.parametrize("said", ["I'd like you to use a different 1.", "No, go ahead and change it",
+                                  "That's the wrong one", "go ahead and use my other email"])
+def test_a_change_at_the_final_check_is_never_a_yes(said: str) -> None:
+    assert not script.confirms_booking(said) and not script.confirms_email(said)
+
+
+def test_a_new_email_is_confirmed_alone_without_the_time_again() -> None:
+    """Feedback: confirming the email kept repeating the date and time as well."""
+    line = script.email_check_line("kaustubh.b1@isngs.com")
+    assert "K, A, U, S" in line and "December" not in line and " AM" not in line
+    assert line.endswith("?")
+    both = script.email_check_line("a@isngs.com", extra="b@isngs.com")
+    assert "A, at" in both and "B, at" in both
+
+
+def test_an_email_spelled_over_two_turns_is_joined() -> None:
+    """Live: "send it to k a u s d u b n?" / "dot b 1 at i as in j s dot com." became b1@is.com."""
+    part = script.email_fragment("It's actually different. Can you send it to k a u s d u b n?")
+    assert part == "k a u s d u b n"
+    assert script.parse_spoken_email(f"{part} dot b 1 at i s dot com") == "kausdubn.b1@is.com"
+    assert script.email_fragment("I'd like you to use a different 1.") is None
+    assert script.email_fragment("Yes, that's right") is None
+
+
+def test_at_rate_is_the_at_sign() -> None:
+    """Indian English "at the rate", heard without "the" (live: "...b 1 at rate i s n g s")."""
+    assert script.parse_spoken_email("k a u s dot b 1 at rate i s n g s dot com") == (
+        "kaus.b1@isngs.com")
+
+
+@pytest.mark.parametrize("said", ["No. That would be all.", "that will be all", "That'll be all"])
+def test_that_would_be_all_is_a_goodbye(said: str) -> None:
+    assert script.classify(said) == "goodbye"
+
+
+def test_the_booked_goodbye_skips_the_time_just_said() -> None:
+    """Live: the time was said in the booking line, again in the goodbye, and again after it."""
+    at = datetime(2026, 12, 2, 14, tzinfo=UTC)
+    full = script.booked_goodbye_line(at, "America/New_York")
+    assert "December 2" in full
+    short = script.booked_goodbye_line(at, "America/New_York", said_already=True)
+    assert "December" not in short and short.endswith("Goodbye.")

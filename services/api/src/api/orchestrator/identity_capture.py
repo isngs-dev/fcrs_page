@@ -101,6 +101,9 @@ BOOKING_OFFER_INTENT = "booking_offer"
 BOOKING_OFFER = ("If you'd like, I can find a time for you to talk this through with our team "
                  "-- just say yes.")
 BOOKING_OFFER_DECLINED_REPLY = "No problem! What else can I help you with?"
+# The offer right after their number (2026-11-30): its own intent, so the readiness offer above
+# can still come once when they show they're ready; "yes"/"no" are handled the same way.
+NUMBER_OFFER_INTENT = "booking_offer_number"
 _READY_RE = re.compile(
     r"\b(?:get(?:ting)? started|sign(?:ing)? up|go ahead|move forward|ready to"
     r"|(?:when|how soon|how quickly|how fast) (?:can|could|would) (?:you|we) "
@@ -295,6 +298,16 @@ def phone_ack_reply(first_name: str | None, *, consented: bool) -> str:
     if consented:
         return f"Thanks{who}! Our team will be in touch. What else can I help you with?"
     return f"Thanks{who}, got it! What else can I help you with?"
+
+
+def booking_offer_reply(first_name: str | None, *, expert: str | None, business: bool) -> str:
+    """Their number is in (tester feedback 2026-11-30: "Our team will be in touch" let the chat
+    go flat): offer the call with this chatbot's expert. "Yes" opens the booking card filled in.
+    ``business=False``: a chatbot for people, not businesses (homeowners)."""
+    who = f", {first_name}" if first_name else ""
+    about = "a strategy tailored to your business" if business else "exactly what you need"
+    return (f"Thanks{who}! Would you like to book a short call with our {expert or 'team'} "
+            f"to talk through {about}?")
 
 
 async def visitor_lead(db: Database, claims: AuthClaims) -> Lead | None:

@@ -351,5 +351,6 @@ async def test_a_thank_you_after_an_answer_closes_the_call(routed: dict[str, Any
     await _turn(routed, call_id, "Yes")
     await _turn(routed, call_id, "keep it")
     bye = await _turn(routed, call_id, "Yep. Thank you.")
-    assert service.spoken_text(bye) == script.booked_goodbye_line(at, "America/New_York")
+    assert service.spoken_text(bye) == script.booked_goodbye_line(  # time just said (11-30)
+        at, "America/New_York", said_already=True)
     assert bye.endswith("<Hangup/></Response>")

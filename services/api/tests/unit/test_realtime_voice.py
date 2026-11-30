@@ -416,11 +416,18 @@ async def test_a_short_bridge_fills_the_wait_and_is_never_part_of_the_answer() -
     task = asyncio.create_task(call.run())
     plivo.push(event="start", start={"streamId": "s-1"})
     await _until(lambda: len(plivo.events("checkpoint")) == 1)
-    for n, question in enumerate(("what do you do", "and what else"), start=2):
+    # Tester feedback 2026-11-30: one bridge every BRIDGE_EVERY turns, not on every answer.
+    questions = ("what do you do", "and what else", "how much", "and the setup")
+    for n, question in enumerate(questions, start=2):
         plivo.push(event="playedStream", name=plivo.events("checkpoint")[-1]["name"])
         answer_ready.clear()
+        before = len(voice.said)
         flux.hear("EndOfTurn", question)
-        await _until(lambda: voice.said[-1] in realtime.BRIDGES)  # said while it thinks
+        if n - 2 in (0, realtime.BRIDGE_EVERY):
+            await _until(lambda: voice.said[-1] in realtime.BRIDGES)  # said while it thinks
+        else:
+            await asyncio.sleep(0.1)  # well past the delay: no bridge this turn
+            assert len(voice.said) == before
         answer_ready.set()
         await _until(lambda n=n: len(plivo.events("checkpoint")) == n)
         assert voice.said[-2:] == ["We run Google and Meta ads.", "And landing pages."]

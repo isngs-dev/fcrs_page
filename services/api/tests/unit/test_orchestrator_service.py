@@ -213,6 +213,7 @@ class _Patched:
         self.count_messages = AsyncMock(side_effect=_count_messages_side_effect)
         self.get_last_assistant_decision = AsyncMock(return_value=last_decision)
         self.get_upcoming_booking = AsyncMock(return_value=upcoming_booking)
+        self.get_call_config = AsyncMock(return_value=None)
         # Plan 2.6: does this client have an approved pricing document?
         self.tenant_has_approved_pricing = AsyncMock(return_value=has_pricing)
         self.get_recent_assistant_intents = AsyncMock(
@@ -310,6 +311,7 @@ class _Patched:
                 self.get_last_assistant_decision,
             ),
             patch("api.orchestrator.service.get_upcoming_booking", self.get_upcoming_booking),
+            patch("api.orchestrator.service.get_call_config", self.get_call_config),
             patch("api.orchestrator.service.tenant_has_approved_pricing",
                   self.tenant_has_approved_pricing),
             patch("api.orchestrator.service.get_api_settings", return_value=self.settings),
@@ -1764,8 +1766,25 @@ async def test_phone_right_after_the_disclosure_is_call_consent() -> None:
     p.save_phone.assert_awaited_once()
     assert p.save_phone.await_args.args[3] == "+17868233553"
     assert p.save_phone.await_args.kwargs == {"consented": True, "timezone": "America/New_York"}
-    assert result.reply == identity_capture.phone_ack_reply("Jane", consented=True)
+    # Tester feedback 2026-11-30: the thanks offers the call with the expert (none booked yet).
+    assert result.reply == identity_capture.booking_offer_reply("Jane", expert=None,
+                                                                business=True)
+    assert result.intent == identity_capture.NUMBER_OFFER_INTENT
     p.provider.classify.assert_not_awaited()
+
+
+async def test_phone_with_a_call_booked_or_offered_gets_the_plain_thanks() -> None:
+    for intents, booked in (([identity_capture.ASK_PHONE_INTENT], object()),
+                            ([identity_capture.ASK_PHONE_INTENT,
+                              identity_capture.NUMBER_OFFER_INTENT], None)):
+        p = _Patched(
+            orchestrator_config=_orch_cfg(identity_gate_enabled=True), lead_id="lead-1",
+            lead=_lead(name="Jane", email="jane@example.com"), recent_intents=intents,
+            upcoming_booking=booked,
+        )
+        with p:
+            result = await answer_turn(db=object(), claims=_claims(), message="(786) 823-3553")
+        assert result.reply == identity_capture.phone_ack_reply("Jane", consented=True)
 
 
 async def test_phone_without_the_disclosure_is_saved_but_not_consent() -> None:

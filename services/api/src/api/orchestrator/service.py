@@ -49,6 +49,7 @@ from common.errors import ValidationError
 from common.logging import get_logger
 
 from api.agents import hooks as agent_hooks
+from api.call_agent.repository import get_call_config
 from api.config import get_api_settings
 from api.contacts.repository import get_contact_id_by_identity
 from api.conversation_store.repository import (
@@ -273,7 +274,10 @@ _GROUNDING_SYSTEM_PROMPT = (
     "numbers, promises or facts beyond the context. Never "
     "ask for their phone number yourself. Never apologize, never invent facts, prices, or "
     "commitments. Never ask for a date or time, and never say you have noted one: bookings "
-    "are made in the booking form, which opens when they ask to book."
+    "are made in the booking form, which opens when they ask to book. When the visitor tells "
+    "you what they need rather than asking a question (for example, more leads for their "
+    "business) and the context shows we offer it, open with one short line such as \"Sure, "
+    "we can help with that.\" and then explain how -- this one line is not filler."
     + _FORMATTING_RULES
 )
 
@@ -869,14 +873,25 @@ async def _resolve_turn(
             )
         if not booking_details and captured_phone and identity_capture.is_only_phone(message):
             await provider.aclose()
+            # Tester feedback 2026-11-30: their details are in -- offer the call with the
+            # expert (once, and never with a call already booked); "yes" opens the card.
+            offer = (identity_capture.BOOKING_OFFER_INTENT not in recent_bot
+                     and identity_capture.NUMBER_OFFER_INTENT not in recent_bot
+                     and await get_upcoming_booking(db, claims, claims.subject) is None)
+            call_cfg = await get_call_config(db, claims) if offer else None
             return _FixedOutcome(
                 conversation_id=conversation_id,
                 assistant_id=assistant_id,
-                reply=identity_capture.phone_ack_reply(first_name, consented=number_asked_last),
+                reply=(identity_capture.booking_offer_reply(
+                    first_name, expert=call_cfg.expert_title if call_cfg else None,
+                    business=call_cfg.ask_company if call_cfg else True) if offer
+                       else identity_capture.phone_ack_reply(first_name,
+                                                             consented=number_asked_last)),
                 decision="answer",
                 confidence=None,
                 sources=[],
-                intent=identity_capture.PHONE_CAPTURED_INTENT,
+                intent=(identity_capture.NUMBER_OFFER_INTENT if offer
+                        else identity_capture.PHONE_CAPTURED_INTENT),
                 action=None,
                 grounded=False,
                 tokens=None,
@@ -1009,7 +1024,8 @@ async def _resolve_turn(
     # Step 5.57 (plan 1.5): the reply to our booking offer. "Yes" opens the booking card filled
     # in from what they already gave (only missing details are asked for); "no" is respected;
     # anything else (a question) falls through and is answered.
-    if last_intent == identity_capture.BOOKING_OFFER_INTENT and "?" not in message:
+    if last_intent in (identity_capture.BOOKING_OFFER_INTENT,
+                       identity_capture.NUMBER_OFFER_INTENT) and "?" not in message:
         answer = _yes_no(message)
         if answer == "no":
             await provider.aclose()

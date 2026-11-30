@@ -167,7 +167,7 @@ async def test_email_then_number_in_chat_gives_the_calling_agent_a_consented_num
         "WHERE p.tenant_id = $1 AND p.status = 'active'", tenant)] == ["email"] * 3  # day 0/2/7
 
     ack = await say("(786) 823-3553", conv)
-    assert ack.reply == ic.phone_ack_reply("Jane", consented=True)
+    assert ack.reply == ic.booking_offer_reply("Jane", expert=None, business=True)  # 11-30
     assert await db.fetchval("SELECT phone FROM leads WHERE visitor_id = $1",
                              visitor.subject) == "+17868233553"
     await dispatch.dispatch_events(db, limit=500)
@@ -700,8 +700,10 @@ async def test_nothing_after_what_else_is_a_goodbye_and_rings_the_waiting_call(
     say = _sayer(db, visitor)
     for text in ("Do you fix leaks?", "Jane", "jane@example.com"):
         await say(text)
-    thanks = await say("786 823 3553")
-    assert thanks.reply.endswith("What else can I help you with?")
+    offer = await say("786 823 3553")  # 11-30: the call with the expert is offered first
+    assert offer.reply == ic.booking_offer_reply("Jane", expert=None, business=True)
+    no = await say("no thanks")
+    assert no.reply == ic.BOOKING_OFFER_DECLINED_REPLY  # "...What else can I help you with?"
     bye = await say("Nothing")
     assert bye.reply == ic.goodbye_reply("Jane")
 
@@ -710,6 +712,7 @@ async def test_a_short_no_after_what_else_is_a_goodbye_but_not_after_the_offer(
     chat: dict[str, Any],
 ) -> None:
     say = await _detailed_visitor(chat)
+    assert (await say("no thanks")).reply == ic.BOOKING_OFFER_DECLINED_REPLY  # the call offer
     no_more = await say("no thanks")  # after "What else can I help you with?"
     assert no_more.reply == ic.goodbye_reply("Jane")
     say = await _detailed_visitor({**chat, "visitor": AuthClaims(
@@ -953,3 +956,62 @@ async def test_a_day_and_time_in_the_chat_opens_the_booking_even_without_a_numbe
                              other.tenant_id) == 0
     assert await db.fetchval("SELECT count(*) FROM leads WHERE tenant_id = $1 AND email = $2",
                              tenant, "vinith@example.com") == 1
+
+
+async def test_an_email_already_on_a_contact_becomes_its_main_email_again(
+    chat: dict[str, Any],
+) -> None:
+    """Tester feedback 2026-11-30: the chat took their own email (already one of the contact's
+    addresses), but the contact's main email was still an older one from a test call -- so
+    Rebecca read out someone else's address. The email given most recently is the one used;
+    another tenant's contact with the same addresses is untouched."""
+    db, visitor, tenant = chat["db"], chat["visitor"], chat["tenant"]
+    await _agents_on(db, tenant)
+    old = await _known_by_phone(db, tenant)
+    await db.execute("UPDATE contacts SET email = 'someone.else@example.com' "
+                     "WHERE contact_id = $1", old)  # left by an earlier call
+    other = f"t-{uuid4().hex[:10]}"
+    await db.execute("INSERT INTO client_accounts (id, name) VALUES ($1, $1)", other)
+    await db.execute("INSERT INTO tenants (id, name, slug, enabled, client_account_id) "
+                     "VALUES ($1, $1, $1, true, $1)", other)
+    elsewhere = await _known_by_phone(db, other)
+    await db.execute("UPDATE contacts SET email = 'someone.else@example.com' "
+                     "WHERE contact_id = $1", elsewhere)
+    say = _sayer(db, visitor)
+    for text in ("Do you fix leaks?", "Kaustubh", "kaustubh@example.com"):
+        await say(text)
+    await dispatch.dispatch_events(db, limit=500)
+
+    assert await _contact_ids(db, tenant) == [old]
+    assert await db.fetchval("SELECT email FROM contacts WHERE contact_id = $1",
+                             old) == "kaustubh@example.com"
+    assert await db.fetchval("SELECT email FROM contacts WHERE contact_id = $1",
+                             elsewhere) == "someone.else@example.com"
+
+
+async def test_after_email_and_number_the_expert_call_is_offered_and_yes_opens_the_card(
+    chat: dict[str, Any],
+) -> None:
+    """Tester feedback 2026-11-30: email and number in, the bot just said "Our team will be in
+    touch". Now it offers the call with this chatbot's expert; "yes" opens the booking card
+    filled in with what they gave."""
+    from api.call_agent.repository import upsert_call_config
+
+    db, visitor, tenant = chat["db"], chat["visitor"], chat["tenant"]
+    admin = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=tenant)
+    await upsert_call_config(db, admin, auth_token=uuid4().hex, values={
+        "enabled": False, "plivo_auth_id": "MAXXXXXXXXXXXXXXXXXX", "from_number": "+17865550000",
+        "transfer_number": None, "company_name": "Roof Engine", "voice": "Polly.Joanna-Neural",
+        "voice_model": None, "voicemail_policy": "hangup", "voicemail_message": None,
+        "max_call_seconds": 300, "max_concurrent_calls": 2, "recording_enabled": True,
+        "expert_title": "marketing expert"})
+    say = _sayer(db, visitor)
+    for text in ("Do you fix leaks?", "Kaustubh", "kaustubh@example.com"):
+        await say(text)
+    offer = await say("786 823 3553")
+    assert offer.reply == ic.booking_offer_reply("Kaustubh", expert="marketing expert",
+                                                 business=True)
+    card = await say("yes please")
+    assert card.intent == "scheduling_request"
+    assert card.prefill == {"name": "Kaustubh", "email": "kaustubh@example.com",
+                            "phone": "+17868233553"}

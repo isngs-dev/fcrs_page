@@ -685,8 +685,9 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
     if (state.stage == "confirming" and kind in ("goodbye", "book", "other")
             and script.agrees(speech)):
         kind = "yes"
-    if state.stage == "confirming" and script.confirms_email(speech):
-        kind = "yes"  # "No. It's the right email." (live 2026-11-24, twice)
+    if state.stage == "confirming" and (script.confirms_email(speech)
+                                        or script.confirms_booking(speech)):
+        kind = "yes"  # "No. It's the right email." / "You can go ahead and book it." (11-30)
     # She already said goodbye in her own words: "mhmm" / "thank you" back ends the call
     # (live 2026-11-14: four goodbyes, then the caller hung up).
     said = next((t for r, t in reversed(state.history[:-1]) if r == "assistant"), "")
@@ -855,8 +856,11 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         """They're done: with a call booked, that's where the detail comes; without one, one
         polite offer to book it -- then goodbye (owner, 2026-11-14)."""
         if state.booked and not state.rescheduling:
-            return await bye(script.booked_goodbye_line(
-                datetime.fromisoformat(state.booked["at"]), state.booked["tz"]), "completed")
+            at, booked_tz = datetime.fromisoformat(state.booked["at"]), state.booked["tz"]
+            when = script.say_time(at, booked_tz)  # just said: not a third time (live 11-30)
+            said = any(when in text for role, text in state.history[-4:] if role == "assistant")
+            return await bye(script.booked_goodbye_line(at, booked_tz, said_already=said),
+                             "completed")
         if not (state.close_offered or acked_farewell or session.outcome == "booked"
                 or len(state.history) <= 2):
             state.close_offered = True
@@ -872,9 +876,27 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         return script.final_check_line(datetime.fromisoformat(state.chosen or ""), tz,
                                        state.email, who=state.who, extra=state.extra_email)
 
-    async def confirm() -> TurnResult:
+    async def confirm(*, email_only: bool = False) -> TurnResult:
+        """``email_only``: a new email after the day and time were read back -- the email alone
+        is checked (tester feedback, 2026-11-30: the date and time came back every time)."""
         state.stage = "confirming"
+        if email_only and state.email and state.chosen and state.checked == state.chosen:
+            return await say(script.email_check_line(state.email, extra=state.extra_email))
+        state.checked = state.chosen
         return await say(final_check())
+
+    def heard_email() -> str | None:
+        """The address in what they said -- joined to the letters they spelled up to a pause
+        last turn ("k a u s d u b n?" / "dot b 1 at ...": live 2026-11-30)."""
+        part, state.email_part = state.email_part, None
+        alone = script.parse_spoken_email(speech)
+        joined = script.parse_spoken_email(f"{part} {speech}") if part else None
+        if joined and (alone is None or re.match(r"\W*(?:dot|at|underscore|dash)\b", speech,
+                                                 re.I)):
+            return joined
+        if alone is None:
+            state.email_part = script.email_fragment(speech)
+        return alone
 
     async def ready() -> TurnResult:
         """The slot is open: the email it goes to is the last detail, then one final check."""
@@ -1012,19 +1034,19 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
     # Booking (L6, 2026-10-30): the caller's day and time -> their email if we don't have it ->
     # one final check of all of it -> book and close the call.
     if state.stage == "email_ask":
-        heard = script.parse_spoken_email(speech)
+        heard = heard_email()
         if heard:
             state.email = heard
-            return await confirm()
+            return await confirm(email_only=True)
         state.email_tries += 1
         if state.email_tries >= script.EMAIL_TRIES:  # book anyway; the team sends the details
             return await confirm()
         return await say(script.EMAIL_RETRY_LINE)
     if state.stage == "email_extra_ask":  # 2026-11-18: a second address for a copy
-        heard = script.parse_spoken_email(speech)
+        heard = heard_email()
         if heard and heard != state.email:
             state.extra_email = heard
-            return await confirm()
+            return await confirm(email_only=True)
         state.email_tries += 1
         if state.email_tries >= script.EMAIL_TRIES:  # the copy is dropped, the booking isn't
             return await confirm()
@@ -1032,14 +1054,17 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
     if state.stage == "confirming" and state.chosen:
         if kind == "yes":
             return await finish_booking(state.email)
-        heard = script.parse_spoken_email(speech)
+        heard = heard_email()
         change = script.email_change(speech)  # "my other mail as well" (live 2026-11-18)
         if heard:
             if change == "add":
                 state.extra_email = heard
             else:
                 state.email = heard
-            return await confirm()
+            return await confirm(email_only=True)
+        if state.email_part:  # spelled up to a pause: the rest is coming, or spelled again
+            state.stage, state.email, state.email_tries = "email_ask", None, 0
+            return await say(script.EMAIL_RETRY_LINE)
         if change == "add":
             state.stage, state.email_tries = "email_extra_ask", 0
             return await say(script.EXTRA_EMAIL_ASK)
