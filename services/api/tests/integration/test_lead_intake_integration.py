@@ -535,3 +535,20 @@ async def test_the_forms_country_code_reaches_the_contact_and_india_gets_its_own
     assert {r["email"] for r in due} == {"harshal@example.com", "ana@example.com"}
     assert await db.fetchval("SELECT count(*) FROM contacts WHERE tenant_id = $1",
                              env["b"]) == 0
+
+
+async def test_a_form_number_that_cant_exist_is_sent_back_to_be_fixed(
+    env: dict[str, Any],
+) -> None:
+    """Live 2026-11-28: +1 555-123-4567 and Indian mobiles typed without +91 became leads and
+    Rebecca's calls were refused. The form now gets the number back with a field error."""
+    db, a = env["db"], env["a"]
+    r = await _form(env, a, name="Jane Doe", email="jane@example.com", phone="9920616857",
+                    country_code="+1", call_consent="yes", submission_id="s-bad")
+    assert r.status_code == 422
+    body = r.json()
+    assert body["error_code"] == "PHONE_INVALID" and "country code" in body["errors"]["phone"]
+    assert await db.fetchval("SELECT count(*) FROM leads WHERE tenant_id = $1", a) == 0
+    fixed = await _form(env, a, name="Jane Doe", email="jane@example.com", phone="9920616857",
+                        country_code="+91", call_consent="yes", submission_id="s-bad")
+    assert fixed.status_code == 200 and fixed.json() == {"status": "accepted"}

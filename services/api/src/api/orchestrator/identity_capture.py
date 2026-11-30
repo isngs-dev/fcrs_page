@@ -23,6 +23,7 @@ from common.logging import get_logger
 from common.phone import to_e164
 
 from api.agents import hooks as agent_hooks
+from api.intake.parsers import real_number
 from api.leads.assignment import assign_lead_fail_open
 from api.leads.repository import (
     Lead,
@@ -179,9 +180,21 @@ def phone_in(message: str) -> str | None:
     """A dialable phone number (E.164) in the visitor's text, or ``None``."""
     for candidate in reversed(_PHONE_RE.findall(_EMAIL_RE.sub(" ", message))):
         e164 = to_e164(candidate)
-        if e164 is not None:
+        if e164 is not None and real_number(e164):
             return e164
     return None
+
+
+def bad_phone_in(message: str) -> bool:
+    """They typed a number that can't exist -- most often a mobile without its country code
+    (live 2026-11-30: 9321865108 became +1 932-186-5108 and the call was refused)."""
+    return phone_in(message) is None and any(
+        to_e164(c) for c in _PHONE_RE.findall(_EMAIL_RE.sub(" ", message)))
+
+
+# The number asked for again, with the call-consent disclosure exactly as it was first shown.
+PHONE_RETRY_REPLY = ("That number doesn't look quite right. Please include your country code, "
+                     f"for example +1 for the US or +91 for India. {PHONE_ASK}")
 
 
 def is_only_phone(message: str) -> bool:

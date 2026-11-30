@@ -171,6 +171,20 @@ export function initEstimateForm() {
             "Something went wrong. Please call us at the number above."
           );
         }
+      } else if (res.status === 422) {
+        // { error_code, errors: { field: message } } -- e.g. a phone number that can't
+        // exist (often a mobile without its country code): shown under that field.
+        const data = await res.json().catch(() => ({}));
+        const errors = data && typeof data.errors === "object" ? data.errors : {};
+        const names = Object.keys(errors).filter((name) => fieldEls[name]);
+        if (names.length) {
+          names.forEach((name) => setFieldError(name, String(errors[name])));
+          fieldEls[names[0]].focus();
+        } else {
+          showGenericError(
+            "Something went wrong. Please call us at the number above."
+          );
+        }
       } else {
         showGenericError(
           "Something went wrong. Please call us at the number above."

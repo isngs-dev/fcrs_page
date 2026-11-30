@@ -235,6 +235,15 @@ def trusted_sender(from_addr: str, trusted: list[str]) -> bool:
     return any(domain == t.lower() or domain.endswith("." + t.lower()) for t in trusted)
 
 
+def real_number(e164: str) -> bool:
+    """The number can exist (its area code is in use). Live 2026-11-28/30: +1 555-123-4567 and
+    Indian mobiles typed without +91 (-> +1 992..., +1 932...) were dialled and refused."""
+    try:
+        return bool(phonenumbers.is_valid_number(phonenumbers.parse(e164)))
+    except phonenumbers.NumberParseException:
+        return False
+
+
 def phone_country(e164: str | None) -> str | None:
     """The number's country ("US", "IN"), or ``None`` when it can't be read."""
     try:

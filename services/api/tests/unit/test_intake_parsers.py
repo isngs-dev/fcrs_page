@@ -185,3 +185,17 @@ def test_a_country_code_field_is_joined_to_the_number(code: str, phone: str, e16
 def test_without_a_country_code_field_the_number_is_read_as_before() -> None:
     out = parsers.normalise({"Name": "Jane", "Phone": "(202) 555-0123"})
     assert out.values["phone"] == "(202) 555-0123"
+
+
+# -- Numbers that can't exist (live 2026-11-28/30: Telnyx refused +1 555-123-4567 and Indian
+# mobiles typed without +91, which became +1 992..., +1 932...) ------------------------------
+
+
+@pytest.mark.parametrize(("e164", "real"), [
+    ("+15551234567", False), ("+19920616857", False), ("+19321865108", False),
+    ("+12025550123", True), ("+919890068591", True), ("+17868233553", True),
+    ("not a number", False), ("", False)])
+def test_which_numbers_can_exist(e164: str, real: bool) -> None:
+    from api.intake.parsers import real_number
+
+    assert real_number(e164) is real

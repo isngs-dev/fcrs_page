@@ -236,3 +236,15 @@ def test_a_stated_need_is_acknowledged_before_the_product_is_explained() -> None
     from api.orchestrator.service import _GROUNDING_SYSTEM_PROMPT
 
     assert "Sure, we can help with that." in _GROUNDING_SYSTEM_PROMPT
+
+
+def test_a_number_that_cant_exist_is_not_taken_and_is_asked_again() -> None:
+    """Live 2026-11-30: 9321865108 (an Indian mobile, no +91) became +1 932-186-5108 and the
+    call was refused."""
+    assert ic.phone_in("9321865108") is None
+    assert ic.bad_phone_in("9321865108")
+    assert ic.bad_phone_in("+1 555 123 4567")
+    assert not ic.bad_phone_in("+91 93218 65108") and ic.phone_in("+91 93218 65108")
+    assert not ic.bad_phone_in("my zip is 33101")
+    assert ic.PHONE_RETRY_REPLY.endswith(ic.PHONE_ASK)  # the consent wording, exactly
+    assert "country code" in ic.PHONE_RETRY_REPLY

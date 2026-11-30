@@ -125,7 +125,13 @@ export default async function OutreachCallsPage({ searchParams }: { searchParams
                     </Link>
                   </TableCell>
                   <TableCell>{humanize(c.direction)}</TableCell>
-                  <TableCell>{humanize(c.outcome ?? c.status)}</TableCell>
+                  <TableCell>
+                    {humanize(c.outcome ?? c.status)}
+                    {/* Why it was never placed (live 2026-11-28: just "Failed"). */}
+                    {c.status === "failed" && c.summary ? (
+                      <span className="block max-w-[320px] text-[12px] text-muted-foreground">{c.summary}</span>
+                    ) : null}
+                  </TableCell>
                   <TableCell>{formatDuration(c.durationS)}</TableCell>
                   <TableCell>{formatWhen(c.createdAt)}</TableCell>
                 </TableRow>

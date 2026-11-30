@@ -1015,3 +1015,38 @@ async def test_after_email_and_number_the_expert_call_is_offered_and_yes_opens_t
     assert card.intent == "scheduling_request"
     assert card.prefill == {"name": "Kaustubh", "email": "kaustubh@example.com",
                             "phone": "+17868233553"}
+
+
+async def test_a_number_that_cant_exist_is_asked_again_and_the_real_one_is_consent(
+    chat: dict[str, Any],
+) -> None:
+    """Live 2026-11-30: "9321865108" (an Indian mobile, no +91) was saved as +1 932-186-5108;
+    Rebecca's call was refused. Now it's asked again with the country code -- and the
+    disclosure -- and the number given then is the call consent."""
+    from api.agents.repository import AgentSettings, upsert_agent_settings
+
+    db, visitor, tenant = chat["db"], chat["visitor"], chat["tenant"]
+    await upsert_agent_settings(db, AuthClaims(subject="admin", role=Role.CLIENT_ADMIN,
+                                               tenant_id=tenant), AgentSettings(
+        enabled_channels=("call", "email"), inbound_auto_enabled=True,
+        physical_address="1 Main St"))
+
+    async def say(text: str, conversation_id: str | None) -> Any:
+        return await service.answer_turn(db, visitor, message=text,
+                                         conversation_id=conversation_id,
+                                         timezone="Asia/Kolkata")
+
+    conv = (await say("Do you fix leaks?", None)).conversation_id
+    await say("Jane", conv)
+    assert (await say("jane@example.com", conv)).reply.endswith(ic.PHONE_ASK)
+    again = await say("9321865108", conv)
+    assert again.reply == ic.PHONE_RETRY_REPLY
+    assert await db.fetchval("SELECT phone FROM leads WHERE visitor_id = $1",
+                             visitor.subject) is None
+    await say("+91 93218 65108", conv)
+    assert await db.fetchval("SELECT phone FROM leads WHERE visitor_id = $1",
+                             visitor.subject) == "+919321865108"
+    await dispatch.dispatch_events(db, limit=500)
+    call = await db.fetchrow("SELECT wording FROM contact_consents "
+                             "WHERE tenant_id = $1 AND channel = 'call'", tenant)
+    assert call is not None and call["wording"] == ic.PHONE_ASK

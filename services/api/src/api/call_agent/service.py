@@ -303,9 +303,10 @@ async def place_call(db: Database, claims: AuthClaims, task: ClaimedTask, run_id
                 to_e164=phone, from_e164=from_number,
                 answer_url=call_url(call_id, "answer"), hangup_url=call_url(call_id, "hangup"),
                 machine_url=call_url(call_id, "machine"), time_limit=config.max_call_seconds)
-    except Exception:
+    except Exception as exc:
         await repo.update_session(db, claims, call_id, status="failed", outcome="failed",
-                                  ended_at=datetime.now(UTC))
+                                  ended_at=datetime.now(UTC),
+                                  summary=script.dial_failed_line(getattr(exc, "code", None)))
         raise
     await repo.update_session(
         db, claims, call_id, provider_request_uuid=placed.request_uuid,
@@ -719,13 +720,22 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
 
     provider = None
     if kind == "recording_objection":
+        gone = True
         if state.recording_started and session.recording_id:
             provider = await telephony_for(db, str(claims.tenant_id), config, session.to_e164)
-            if session.provider_call_uuid:
-                await provider.stop_recording(call_uuid=session.provider_call_uuid)
-            await provider.delete_recording(recording_id=session.recording_id)
+            try:
+                if session.provider_call_uuid:
+                    await provider.stop_recording(call_uuid=session.provider_call_uuid)
+                await provider.delete_recording(recording_id=session.recording_id)
+            except (AppException, TransientExecutorError) as exc:
+                # Live 2026-11-30: Plivo refused (the recording was still being made) and the
+                # call ended. The call goes on; after_call deletes it once the call is over.
+                gone = False
+                _log.warning("call recording not deleted yet", extra={
+                    "event": "call_recording_delete_deferred", "reason": type(exc).__name__})
         await repo.update_session(db, claims, call_id, recording_consent=False,
-                                  recording_id=None, recording_url=None)
+                                  **({"recording_id": None, "recording_url": None} if gone
+                                     else {}))
         state.recording_started = True  # never start it again on this call
         return await say(f"{script.RECORDING_STOPPED} {script.ANYTHING_ELSE}")
     if kind == "recording_why":  # the code says why -- never the model (live 2026-11-30)
@@ -765,6 +775,9 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         return await say(script.reopen_line(state.first_name, config.company_name))
     if script.just_hello(speech) and len(state.history) > 2 and said:
         return await say(script.still_here_line(said))
+    before = state.history[-3] if len(state.history) >= 3 else ["", ""]
+    if kind == "other" and said and before[0] == "user" and script.echoes(speech, before[1]):
+        return await say(said)  # an echo talked over her: her line again (live 2026-11-30)
     # Cancelling their booked call (owner, 2026-11-27): moving it is offered first; it is
     # cancelled only when they still want that. A question here is answered below and the
     # booking stands.
@@ -976,16 +989,20 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
                                               state.booked["tz"]))
     if state.stage == "qualifying" and state.qual_key:  # plan 1.2: they were asked a question
         key, state.qual_key, state.stage = state.qual_key, None, "talking"
+        # She has said something else since asking ("why is this recorded?" was answered):
+        # what comes now isn't its answer (live 2026-11-30: "recorded." was saved as one).
+        still_asked = said.rstrip().endswith("?")
         # "Okay." to "roughly how many jobs a month?" isn't the answer (live 2026-11-30):
         # asked once more; still none, on to the next question -- nothing saved.
-        if kind == "yes" and script.asks_open(said):
+        if still_asked and kind == "yes" and script.asks_open(said):
             if not said.startswith(script.AGAIN_PREFIX):
                 state.qual_key, state.stage = key, "qualifying"
                 return await say(script.ask_again_line(said))
             return await say(ask_next() if state.qual_todo else script.ANYTHING_ELSE_AFTER_PAUSE)
         # A question or a booking request isn't the answer: handled below, the question dropped.
         # A date alone is ("about fifteen a month", "next spring" to "when would you start?").
-        if not (kind == "book" or script.is_question(speech) or script.wants_info(speech)):
+        elif still_asked and not (kind == "book" or script.is_question(speech)
+                                  or script.wants_info(speech)):
             state.qual_heard[key] = speech  # mapped to a choice after the call
             if state.qual_todo:
                 return await say(f"Got it. {ask_next()}")
@@ -1549,10 +1566,22 @@ async def after_call(db: Database, claims: AuthClaims, payload: dict[str, Any]) 
         if sentiment not in ("positive", "neutral", "negative"):
             sentiment = None
         summary = " ".join(x for x in lines if x is not sentiment_line)[:1000] or None
-    recording_ok = session.recording_consent
+    keep = session.recording_consent  # its link stays only with consent
+    if not keep and session.recording_id:  # they asked her to stop; the delete on the
+        config = await repo.get_call_config(db, claims)  # call was refused (live 2026-11-30)
+        try:
+            if config is None:
+                raise ValidationError("No call config.", code="CALL_NOT_READY")
+            phone = await recording_provider(db, str(claims.tenant_id), config,
+                                             session.recording_url, session.recording_id)
+            await phone.delete_recording(recording_id=session.recording_id)
+        except (AppException, TransientExecutorError) as exc:  # kept for the purge, loudly
+            keep = True
+            _log.error("objected-to recording not deleted", extra={
+                "event": "call_recording_delete_failed", "reason": type(exc).__name__})
     await repo.update_session(
         db, claims, call_id, summary=summary, sentiment=sentiment,
-        **({} if recording_ok else {"recording_url": None, "recording_id": None}))
+        **({} if keep else {"recording_url": None, "recording_id": None}))
     duration = (session.ended_at - session.answered_at).total_seconds() if (
         session.ended_at and session.answered_at) else 0
     minutes = max(1, -(-int(duration) // 60)) if duration else 0

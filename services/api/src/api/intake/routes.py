@@ -20,6 +20,7 @@ from typing import Any
 from common.auth import AuthClaims, Role
 from common.errors import NotFoundError, ValidationError
 from common.logging import get_logger
+from common.phone import to_e164
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
@@ -38,11 +39,14 @@ from api.intake.parsers import (
     label_values,
     normalise,
     notification_text,
+    real_number,
     trusted_sender,
 )
 from api.intake.service import receive
 
 _log = get_logger(__name__)
+_PHONE_FIX = ("That number doesn't look right. Please check it and pick your country code "
+              "(for example +1 for the US or +91 for India).")
 
 public_router = APIRouter(prefix="/public/intake", tags=["intake"])
 router = APIRouter(prefix="/admin/intake", tags=["intake"])
@@ -102,6 +106,12 @@ async def form_submission(token: str, request: Request) -> JSONResponse:
     fields = {str(k)[:120]: str(v)[:2000] for k, v in body.items()
               if isinstance(v, str | int | float | bool)}
     lead = normalise(fields)
+    # A number that can't exist goes back to the form to fix (live 2026-11-28: +1 555-123-4567
+    # and Indian mobiles without +91 became leads, and Rebecca's calls were refused).
+    e164 = to_e164(lead.values.get("phone") or "")
+    if e164 and not real_number(e164):
+        return JSONResponse({"error_code": "PHONE_INVALID", "errors": {"phone": _PHONE_FIX}},
+                            status_code=422)
     external_id = lead.submission_id or hashlib.sha256(
         json.dumps(fields, sort_keys=True).encode()).hexdigest()
     status = await receive(request.app.state.db, system_claims(tenant_id), source="web_form",

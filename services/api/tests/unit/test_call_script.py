@@ -1019,14 +1019,16 @@ def test_the_booked_goodbye_skips_the_time_just_said() -> None:
 @pytest.mark.parametrize("text", [
     "I just wanna know why why is this call being recorded?",
     "No. No. I wanna know why this call is being recorded.",
-    "why are you recording this", "What do you record the calls for?"])
+    "why are you recording this", "What do you record the calls for?",
+    "1st, I want to ask the advice this call being recording."])  # "why is", misheard
 def test_asking_why_the_call_is_recorded_is_its_own_kind(text: str) -> None:
     assert script.classify(text) == "recording_why"
 
 
 def test_asking_her_to_stop_recording_is_still_an_objection() -> None:
     assert script.classify("Please don't record this call") == "recording_objection"
-    assert script.RECORDING_WHY_LINE.endswith("just say so.")
+    # owner, 2026-11-30: the reason only -- never an offer to stop (the team needs the call)
+    assert "stop" not in script.RECORDING_WHY_LINE.lower()
 
 
 def test_hello_after_the_opening_asks_again_not_how_can_i_help() -> None:
@@ -1067,3 +1069,17 @@ def test_the_open_question_asked_again_is_just_the_question() -> None:
     said = "If you don't mind me asking, roughly how many roofing jobs do you do a month?"
     assert script.ask_again_line(said) == (
         "Just a rough idea is fine. Roughly how many roofing jobs do you do a month?")
+
+
+def test_wanting_to_ask_something_is_wanting_information() -> None:
+    assert script.wants_info("First, I want to ask something")
+
+
+@pytest.mark.parametrize(("text", "before", "echo"), [
+    ("recorded.", "I I was asking that why is this call being recorded.", True),
+    ("being recorded", "why is this call being recorded?", True),
+    ("Yes.", "Yes.", False),  # a short turn before it: a real yes
+    ("Google ads.", "We want more leads from Meta ads.", False),
+    ("I mean recorded and kept", "why is this call being recorded", False)])
+def test_what_counts_as_an_echo_of_their_last_words(text: str, before: str, echo: bool) -> None:
+    assert script.echoes(text, before) is echo

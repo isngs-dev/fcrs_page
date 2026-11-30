@@ -112,6 +112,21 @@ describe("Outreach pages (A8)", () => {
     expect(html).not.toContain("plivo.com");
   });
 
+  it("a failed call says why on its row (live 2026-11-28: just 'Failed')", async () => {
+    as("CLIENT_ADMIN");
+    const failed = {
+      call_id: "c2", direction: "outbound", contact_id: "x", from_e164: "+17865550000", to_e164: "+15551234567",
+      status: "failed", outcome: "failed", has_recording: false, recording_consent: true, transfer_reason: null,
+      summary: "Not placed: the phone provider refused this number. It may not be a real number, or it may be missing its country code.",
+      sentiment: null, created_at: "2026-11-28T16:23:00Z", duration_s: null,
+    };
+    const answered = { ...failed, call_id: "c3", status: "completed", outcome: "booked", summary: "Booked a roof inspection." };
+    backend({ "/calls": [failed, answered] });
+    const html = renderToStaticMarkup(await CallsPage(params({})));
+    expect(html).toContain("may be missing its country code");
+    expect(html).not.toContain("Booked a roof inspection."); // other summaries stay in the call panel
+  });
+
   it("agents can start outreach but don't get the campaign list", async () => {
     as("CLIENT_AGENT");
     const spy = backend({});

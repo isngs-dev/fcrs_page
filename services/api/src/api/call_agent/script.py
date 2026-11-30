@@ -32,7 +32,7 @@ _RECORDING = re.compile(r"\b(?:don'?t|do not|stop|not|no)\b.{0,15}\brecord", re.
 # "Why is this call being recorded?" -- answered by the code (live 2026-11-30: handed to the
 # marketing expert three times).
 _RECORDING_WHY = re.compile(r"\bwhy\b.{0,30}\brecord|\brecord\w* (?:the |this |my )?"
-                            r"(?:calls? )?for\b", re.I)
+                            r"(?:calls? )?for\b|\bbeing record", re.I)
 _ROBOT = re.compile(r"\b(?:are you|is this|am i (?:talking|speaking) (?:to|with))\b.{0,12}"
                     r"\b(?:robot|bot|machine|ai|a\.i\.|real person|human|recording|computer)\b",
                     re.I)
@@ -77,7 +77,7 @@ def is_question(text: str) -> bool:
 
 
 _WANTS_INFO = re.compile(
-    r"\b(?:want|wanna|like|need|love|have) to (?:know|learn|understand|hear)\b"
+    r"\b(?:want|wanna|like|need|love|have) to (?:know|learn|understand|hear|ask)\b"
     r"|\btell me\b|\bexplain\b|\bwalk me through\b|\bmore (?:about|info|information|details)\b"
     r"|\binfo(?:rmation)? (?:about|on)\b|\bcurious (?:about|how|what)\b", re.I)
 
@@ -321,10 +321,21 @@ def who_line(company: str) -> str:
     return f"I'm Rebecca, the AI assistant at {company}. How can I help you today?"
 
 
+def dial_failed_line(code: str | None) -> str:
+    """Why a call was never placed, for the calls page (live 2026-11-28: just "Failed").
+    A 4xx from the provider is almost always the number: one that can't exist, or a mobile
+    typed without its country code."""
+    if code and re.search(r"_4(?:00|03|04|22)$", code):
+        return ("Not placed: the phone provider refused this number. It may not be a real "
+                "number, or it may be missing its country code.")
+    return f"Not placed: a phone provider error ({code or 'no response'})."
+
+
 RECORDING_STOPPED = "No problem, I've stopped the recording."
+# The reason only -- never an offer to stop: the team works from the recording (owner,
+# 2026-11-30). A caller who asks her to stop is still honoured (recording_objection).
 RECORDING_WHY_LINE = ("We record calls so our team has the details of what we talked about and "
-                      "to keep our service quality high. If you'd rather I stop recording, "
-                      "just say so.")
+                      "to keep our service quality high.")
 NOT_RECORDED_LINE = "This call isn't being recorded."
 
 
@@ -463,6 +474,14 @@ def thanks(text: str) -> bool:
     "Yep. Thank you." got "Great! What questions can I answer?")."""
     return (bool(_THANKS.search(text)) and len(text.split()) <= 7
             and not is_question(text) and not re.search(r"\bbut\b", text, re.I))
+
+
+def echoes(text: str, before: str) -> bool:
+    """ "recorded." a second after "...why is this call being recorded.": the speech-to-text
+    repeating the end of their last words. It talked over her reply (live 2026-11-30)."""
+    words, last = re.findall(r"[a-z0-9']+", text.lower()), re.findall(r"[a-z0-9']+",
+                                                                      before.lower())
+    return 0 < len(words) <= 2 and len(last) >= 4 and last[-len(words):] == words
 
 
 def just_hello(text: str) -> bool:

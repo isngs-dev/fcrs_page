@@ -739,3 +739,33 @@ transcripts and logs (read-only):
   `language_code`. The server's `ELEVENLABS_MODEL` must be changed to take effect (owner action).
 - *Content gaps (owner action):* where the company is based, and whether they work with residential and
   commercial roofers, aren't in the Roof-Engine knowledge base -- both were handed off correctly.
+
+**T12 — test call of 2026-11-30 evening (3ac09421, 60 s, Roof-Engine, India route).**
+- *"Yes. Stop the recording." ended the call.* Plivo refused the stop/delete (the recording was still
+  being made: `CallProviderError`) and the realtime turn ends the call on any exception. The objection
+  path now catches provider errors: consent is withdrawn, she says the recording is stopped, the call goes
+  on, and `after_call` deletes the recording once the call is over (with the provider that made it, from
+  `recording_url`, now on `CallSessionRow`). If that delete fails too, it's logged as an error
+  (`call_recording_delete_failed`) and left for the retention purge.
+- *Owner: never offer to stop the recording.* `RECORDING_WHY_LINE` is the reason only. A caller who asks
+  her to stop is still honoured.
+- *"I want to ask the advice this call being recording" ("why is" misheard)* was taken as the answer to her
+  opening question. "being record..." is now a recording question, and "want to ask" is a request for
+  information, never an answer.
+- *A stray echo* ("recorded." a second after "...why is this call being recorded.") talked over her answer
+  and was saved as the jobs-a-month answer. A 1-2 word turn that repeats the end of their last words gets
+  her last line again (`echoes`), and a qualification answer counts only while her last line is still the
+  question.
+
+**T13 — calls that were never placed (2026-11-28/30).** Every "Failed" call that week was `TELNYX_403`: the
+number couldn't exist. One was +1 555-123-4567 (a dummy, from the website form); three were Indian
+mobiles typed without +91, which the 10-digit rule (`common.phone.to_e164`) made into +1 992..., +1
+932... (one, +1 983..., is a real Colorado area code and still passes: nothing can tell it apart).
+- `api.intake.parsers.real_number` (phonenumbers `is_valid_number`): the area code is in use.
+- Chat: a number that can't exist isn't saved; the reply asks again with the country code and repeats
+  `PHONE_ASK` word for word (intent `ask_phone`), so the corrected number is call consent exactly as
+  before.
+- Website form (`/public/intake/forms/{token}`): 422 `PHONE_INVALID` with `errors.phone`, nothing
+  recorded; the Roof-Engine landing form shows it under the phone field.
+- A refused dial saves why on the call (`script.dial_failed_line`: a provider 4xx is "may not be a real
+  number, or missing its country code"), shown on the failed row of the admin calls page.

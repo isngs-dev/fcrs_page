@@ -824,6 +824,23 @@ async def _resolve_turn(
             elif wrapped_up and (name := identity_capture.name_in_details(message)):
                 lead = await identity_capture.save_name(db, claims, lead, name)
         phone = identity_capture.phone_in(message)
+        # A number that can't exist (a mobile without its country code, live 2026-11-30):
+        # asked again with the disclosure, so the real number is consent as before.
+        if (phone is None and not (lead and lead.phone) and identity_capture.is_only_phone(message)
+                and identity_capture.bad_phone_in(message)):
+            await provider.aclose()
+            return _FixedOutcome(
+                conversation_id=conversation_id,
+                assistant_id=assistant_id,
+                reply=identity_capture.PHONE_RETRY_REPLY,
+                decision="answer",
+                confidence=None,
+                sources=[],
+                intent=identity_capture.ASK_PHONE_INTENT,
+                action=None,
+                grounded=False,
+                tokens=None,
+            )
         if phone and not (lead and lead.phone):
             consented = number_asked_last
             lead = await identity_capture.save_phone(

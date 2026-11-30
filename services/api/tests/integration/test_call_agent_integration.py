@@ -3242,3 +3242,101 @@ async def test_okay_to_a_question_that_needs_a_number_is_asked_once_more(
     session = await repo.get_session(db, claims, call_id)
     assert session is not None and session.session["qual_heard"] == {
         "start": "probably in the spring"}
+
+
+# -- Test call of 2026-11-30 evening: "Stop the recording." ended the call -------------------
+
+
+async def test_stop_the_recording_never_ends_the_call_when_the_provider_refuses(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Plivo refused to delete the recording while it was still being made; the error ended the
+    call. Now the call goes on and the recording is deleted after it, never kept."""
+    from api.call_agent.telephony import CallProviderError
+
+    db, a, plivo = env["db"], env["a"], env["plivo"]
+    claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a)
+    call_id = await _answered(env, a)
+    await _recording_saved(db, call_id)
+    refused: list[bool] = []
+
+    async def delete_recording(**kw: Any) -> None:
+        plivo.calls.append(("delete_recording", kw))
+        if not refused:
+            refused.append(True)
+            raise CallProviderError("Recording in progress.", code="PLIVO_404")
+
+    monkeypatch.setattr(plivo, "delete_recording", delete_recording)
+    said = await _say(env, call_id, "Yes. Stop the recording.")
+    assert service.spoken_text(said).startswith(script.RECORDING_STOPPED)
+    assert not said.endswith("<Hangup/></Response>")  # the call goes on
+    row = await db.fetchrow("SELECT recording_consent, recording_id FROM call_sessions "
+                            "WHERE call_id = $1", call_id)
+    assert row["recording_consent"] is False and row["recording_id"] == "rec-1"  # still to go
+
+    await service.after_call(db, claims, {"call_id": call_id, "outcome": "completed"})
+    row = await db.fetchrow("SELECT recording_id, recording_url FROM call_sessions "
+                            "WHERE call_id = $1", call_id)
+    assert (row["recording_id"], row["recording_url"]) == (None, None)
+    assert plivo.names().count("delete_recording") == 2
+
+
+async def test_a_stray_echo_gets_her_line_again_and_is_never_an_answer(
+        env: dict[str, Any]) -> None:
+    """"...why is this call being recorded." then "recorded." a second later: it cut off her
+    answer and was saved as the jobs-a-month answer."""
+    db, a = env["db"], env["a"]
+    claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a)
+    call_id, _ = await _dial(env, a)
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "Yes.")
+    asked = service.spoken_text(await _say(env, call_id, "we want more roofing leads"))
+    assert asked.endswith(_JOBS)
+    why = service.spoken_text(await _say(env, call_id, "I was asking that why is this call "
+                                                       "being recorded."))
+    assert why == script.RECORDING_WHY_LINE
+    again = service.spoken_text(await _say(env, call_id, "recorded."))
+    assert again == script.RECORDING_WHY_LINE  # her line again: the echo talked over it
+    await _say(env, call_id, "Okay. How much is a repair?")
+    session = await repo.get_session(db, claims, call_id)
+    assert session is not None and session.session["qual_heard"] == {}
+
+
+async def test_a_refused_dial_says_why_on_the_call(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live 2026-11-28: the calls page showed "Failed" and nothing more -- the number was one
+    that can't exist and the phone provider refused it (TELNYX_403)."""
+    from api.call_agent.telephony import CallProviderError
+
+    db, a, plivo = env["db"], env["a"], env["plivo"]
+
+    async def refuse(**kw: Any) -> PlacedCall:
+        raise CallProviderError("Forbidden.", code="PLIVO_403")
+
+    monkeypatch.setattr(plivo, "place_call", refuse)
+    _, task_id = await _contact_with_call_task(env, a)
+    await dispatch.dispatch_due_tasks(db, limit=10)
+    row = await db.fetchrow("SELECT status, summary FROM call_sessions WHERE task_id = $1",
+                            task_id)
+    assert row is not None and row["status"] == "failed"
+    assert row["summary"] == script.dial_failed_line("PLIVO_403")
+    assert "country code" in row["summary"]
+    assert "provider error" in script.dial_failed_line(None)
+
+
+async def test_the_failed_reason_is_on_the_calls_list_for_that_tenant_only(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from api.call_agent.telephony import CallProviderError
+
+    db, a, b, plivo = env["db"], env["a"], env["b"], env["plivo"]
+
+    async def refuse(**kw: Any) -> PlacedCall:
+        raise CallProviderError("Forbidden.", code="TELNYX_403")
+
+    monkeypatch.setattr(plivo, "place_call", refuse)
+    await _contact_with_call_task(env, a)
+    await dispatch.dispatch_due_tasks(db, limit=10)
+    mine = await env["client"].get("/admin/outreach/calls", cookies=_cookie(a))
+    assert mine.status_code == 200
+    assert [c["summary"] for c in mine.json()] == [script.dial_failed_line("TELNYX_403")]
+    theirs = await env["client"].get("/admin/outreach/calls", cookies=_cookie(b))
+    assert theirs.json() == []  # tenant B never sees A's failed call
