@@ -535,7 +535,7 @@ async def test_a_zone_the_caller_names_is_honoured(env: dict[str, Any]) -> None:
     assert await db.fetchval("SELECT starts_at FROM schedule_events WHERE tenant_id = $1", a) == slot
 
 
-async def test_a_taken_time_is_declined_and_nothing_is_proposed(env: dict[str, Any]) -> None:
+async def test_a_taken_time_is_declined_and_another_time_is_heard(env: dict[str, Any]) -> None:
     db, a, b = env["db"], env["a"], env["b"]
     claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a)
     tomorrow = (datetime.now(_NY) + timedelta(days=1)).date()
@@ -552,7 +552,8 @@ async def test_a_taken_time_is_declined_and_nothing_is_proposed(env: dict[str, A
                        name=None, consent={"granted": True})
     call_id = await _answered(env, a)
     await _say(env, call_id, "I'd like to book a time")
-    assert service.spoken_text(await _say(env, call_id, "tomorrow at 3 pm")) == script.TAKEN_LINE
+    taken = service.spoken_text(await _say(env, call_id, "tomorrow at 3 pm"))
+    assert taken.startswith(script.TAKEN_LINE.split(" What")[0])  # free times offered (11-30)
     # The day is kept: they only need to give another time.
     final = service.spoken_text(await _say(env, call_id, "4 pm"))
     assert final == _final(three + timedelta(hours=1), "America/New_York",
@@ -569,7 +570,10 @@ async def test_a_time_outside_business_hours_is_not_called_booked(env: dict[str,
     call_id = await _answered(env, a)
     await _say(env, call_id, "I'd like to book a time")
     declined = service.spoken_text(await _say(env, call_id, "tomorrow at 6:30 pm EST"))
-    assert declined == script.not_open_line([["09:00", "17:00"]], "America/New_York")
+    four = datetime.combine((datetime.now(_NY) + timedelta(days=1)).date(), dtime(16),
+                            tzinfo=_NY)
+    assert declined == script.not_open_line([["09:00", "17:00"]], "America/New_York",
+                                            [four, four + timedelta(minutes=30)])
     assert await db.fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1", a) == 0
 
 
@@ -3130,3 +3134,111 @@ async def test_go_ahead_and_book_it_books_it(env: dict[str, Any]) -> None:
     call_id, _, _ = await _at_final_check(env, env["a"])
     booked = service.spoken_text(await _say(env, call_id, "You can go ahead and book it."))
     assert booked.startswith("You're booked for")
+
+
+# -- Live calls of 2026-11-30 afternoon: Rahat's booking, Dinesh's call before his meeting ---
+
+
+async def test_hello_after_the_opening_gets_the_opening_question_again(
+        env: dict[str, Any]) -> None:
+    """"Hello." right after the opening got "Hello, this is Rebecca... How can I help you
+    today?" -- on a call she made, with the opening question lost."""
+    await _no_questions(env, env["a"])
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    again = service.spoken_text(await _say(env, call_id, "Hello."))
+    assert again == script.reopen_line("Jane", "Acme Roofing")
+    assert service.spoken_text(await _say(env, call_id, "Yeah.")) == f"Great. {_QUESTION}"
+
+
+async def test_hello_after_are_you_still_there_is_the_same(env: dict[str, Any]) -> None:
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    assert service.spoken_text(await _say(env, call_id, "")) == script.SILENCE_LINE
+    again = service.spoken_text(await _say(env, call_id, "Hello?"))
+    assert again == script.reopen_line("Jane", "Acme Roofing")
+
+
+async def test_why_is_this_call_recorded_is_answered_never_handed_off(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    async def answer(db: Any, claims: Any, question: str, *args: Any, **kwargs: Any) -> Any:
+        asked.append(question)
+        return "We charge two hundred dollars for that."
+
+    call_id = await _answered(env, env["a"])
+    monkeypatch.setattr(service, "answer_from_knowledge", answer)
+    said = service.spoken_text(await _say(env, call_id, "I just wanna know why why is this "
+                                                        "call being recorded?"))
+    assert said == script.RECORDING_WHY_LINE and asked == []
+    stopped = service.spoken_text(await _say(env, call_id, "Please don't record this."))
+    assert stopped.startswith(script.RECORDING_STOPPED)
+    after = service.spoken_text(await _say(env, call_id, "Why are you recording this?"))
+    assert after == script.NOT_RECORDED_LINE  # never claims a recording that was stopped
+
+
+async def test_a_taken_time_offers_the_free_ones_and_the_first_one_is_taken(
+        env: dict[str, Any]) -> None:
+    """Four times "What other time would suit you?" -- never a time that was free."""
+    db, a = env["db"], env["a"]
+    claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a)
+    from api.scheduling.repository import create_event
+
+    tomorrow = (datetime.now(_NY) + timedelta(days=1)).date()
+    three = datetime.combine(tomorrow, dtime(15), tzinfo=_NY)
+    await create_event(db, claims, starts_at=three, ends_at=three + timedelta(minutes=30),
+                       timezone="America/New_York", visitor_id=None, lead_id=None, email=None,
+                       name=None, consent={"granted": True})
+    call_id = await _answered(env, a)
+    await _say(env, call_id, "I'd like to book a time")
+    found = await booking.next_open_slots(db, claims, datetime.now(UTC), count=None, on=three)
+    assert found is not None
+    options = script.nearest(found[0], three)
+    offered = service.spoken_text(await _say(env, call_id, "tomorrow at 3 pm"))
+    assert offered == script.taken_line(options, "America/New_York") != script.TAKEN_LINE
+    final = service.spoken_text(await _say(env, call_id, "The first one."))
+    assert final == _final(options[0], "America/New_York", "jane@example.com")
+
+
+async def test_the_booked_time_is_not_said_with_every_question_she_cant_answer(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dinesh's call: "on your call on Monday, November 30 at 12 PM Eastern time" six times."""
+    from api.voice_agent.agent import MissReply
+
+    async def answer(db: Any, claims: Any, question: str, *args: Any, **kwargs: Any) -> Any:
+        return MissReply("Our marketing expert will be able to answer that more precisely.")
+
+    call_id, _ = await _booked_call(env, env["a"])  # "keep it" -> "you're all set for <time>"
+    monkeypatch.setattr(service, "answer_from_knowledge", answer)
+    first = service.spoken_text(await _say(env, call_id, "Where is your company based?"))
+    assert first.endswith("They'll go over it with you in detail on your call.")
+    second = service.spoken_text(await _say(env, call_id, "Is it based in China?"))
+    assert " at " not in second.split("precisely.")[-1]
+    bye = service.spoken_text(await _say(env, call_id, "No. I got it."))
+    assert bye == f"Our team will go over everything in more detail on your call. {script.CLOSING}"
+
+
+async def test_okay_to_a_question_that_needs_a_number_is_asked_once_more(
+        env: dict[str, Any]) -> None:
+    """"How many roofing jobs do you do a month?" -> "Okay." was saved as the answer."""
+    from api.qualification import repository as qrepo
+
+    db, a = env["db"], env["a"]
+    claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a)
+    cid0, _ = await _contact_with_call_task(env, a)
+    for key in ("jobs_per_month", "marketing_spend", "decision_maker", "improve"):
+        await qrepo.save_answer(db, claims, cid0, key, choice="x", heard="x", channel="chat",
+                                at=datetime.now(UTC))
+    await dispatch.dispatch_due_tasks(db, limit=10)
+    call_id = str(await db.fetchval("SELECT call_id FROM call_sessions WHERE contact_id = $1",
+                                    cid0))
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "How much does a repair cost?")
+    asked = service.spoken_text(await _say(env, call_id, ""))
+    again = service.spoken_text(await _say(env, call_id, "Okay."))
+    assert again == script.ask_again_line(asked)
+    await _say(env, call_id, "probably in the spring")
+    session = await repo.get_session(db, claims, call_id)
+    assert session is not None and session.session["qual_heard"] == {
+        "start": "probably in the spring"}

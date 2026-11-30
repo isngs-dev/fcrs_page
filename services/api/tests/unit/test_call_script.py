@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, time
+from zoneinfo import ZoneInfo
 
 import pytest
 from common.errors import ValidationError
@@ -1010,3 +1011,59 @@ def test_the_booked_goodbye_skips_the_time_just_said() -> None:
     assert "December 2" in full
     short = script.booked_goodbye_line(at, "America/New_York", said_already=True)
     assert "December" not in short and short.endswith("Goodbye.")
+
+
+# -- Live calls of 2026-11-30 afternoon (Rahat, Dinesh) ---------------------------------------
+
+
+@pytest.mark.parametrize("text", [
+    "I just wanna know why why is this call being recorded?",
+    "No. No. I wanna know why this call is being recorded.",
+    "why are you recording this", "What do you record the calls for?"])
+def test_asking_why_the_call_is_recorded_is_its_own_kind(text: str) -> None:
+    assert script.classify(text) == "recording_why"
+
+
+def test_asking_her_to_stop_recording_is_still_an_objection() -> None:
+    assert script.classify("Please don't record this call") == "recording_objection"
+    assert script.RECORDING_WHY_LINE.endswith("just say so.")
+
+
+def test_hello_after_the_opening_asks_again_not_how_can_i_help() -> None:
+    line = script.reopen_line("Rahat", "iSN Global Solutions")
+    assert line == ("Hi Rahat, it's Rebecca, the AI assistant at iSN Global Solutions. "
+                    "Is now a good time?")
+    assert "help you today" not in script.reopen_line(None, "Acme")
+
+
+def test_the_booked_time_is_said_once_then_only_your_call() -> None:
+    at = datetime(2026, 11, 30, 17, 0, tzinfo=UTC)
+    assert script.on_your_call_line(at, "America/New_York", said_already=True) == (
+        "They'll go over it with you in detail on your call.")
+
+
+def test_a_taken_time_offers_the_nearest_open_ones() -> None:
+    ny = ZoneInfo("America/New_York")
+    asked = datetime(2026, 12, 1, 9, 0, tzinfo=ny)
+    slots = [datetime(2026, 12, 1, h, m, tzinfo=ny) for h, m in ((9, 30), (13, 0), (10, 30))]
+    assert script.nearest(slots, asked) == [slots[0], slots[2]]
+    assert script.taken_line(slots[:1] + slots[2:], "America/New_York") == (
+        "I'm sorry, we already have a meeting scheduled at that time. I have 9:30 AM or "
+        "10:30 AM free that day. Would one of those work?")
+    assert script.taken_line([], "America/New_York") == script.TAKEN_LINE
+    hours = script.not_open_line([["09:00", "18:00"]], "America/New_York", [slots[0]])
+    assert hours.endswith("I have 9:30 AM free that day. Would that work?")
+
+
+@pytest.mark.parametrize(("asked", "open_"), [
+    ("If you don't mind me asking, roughly how many roofing jobs do you do a month?", True),
+    ("Got it. What do you spend on marketing a month?", True),
+    ("Do you have a website?", False), ("Are you the owner?", False)])
+def test_which_questions_a_bare_okay_cannot_answer(asked: str, open_: bool) -> None:
+    assert script.asks_open(asked) is open_
+
+
+def test_the_open_question_asked_again_is_just_the_question() -> None:
+    said = "If you don't mind me asking, roughly how many roofing jobs do you do a month?"
+    assert script.ask_again_line(said) == (
+        "Just a rough idea is fine. Roughly how many roofing jobs do you do a month?")

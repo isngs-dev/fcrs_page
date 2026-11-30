@@ -278,9 +278,10 @@ def elevenlabs_voice(client: httpx.AsyncClient, api_key: str, voice_id: str,
                 "POST", ELEVENLABS_URL.format(voice=voice_id),
                 params={"output_format": "ulaw_8000"},
                 headers={"xi-api-key": api_key},
-                # Multilingual v2 takes no language_code (ElevenLabs' API reference).
+                # Only the v2.5 models take a language_code (ElevenLabs' API reference); the
+                # English-only Flash v2 can't drift (live 2026-11-30: "Chinese in between").
                 json={"text": speakable(text), "model_id": model,
-                      **({} if "multilingual_v2" in model else {"language_code": "en"})},
+                      **({"language_code": "en"} if "v2_5" in model else {})},
                 ) as response:
             response.raise_for_status()
             async for chunk in response.aiter_bytes():
@@ -332,6 +333,7 @@ class RealtimeCall:
         self._bridges = 0
         self._turn_no = 0  # caller turns answered
         self._bridged_at = -BRIDGE_EVERY  # the turn the last bridge was said on
+        self._unheard = ""  # words whose reply was dropped unsaid: answered with what follows
         self._frames = 0  # caller audio frames passed to the listener
         self._heard = 0  # listener events (any kind) -- with _frames, says who went quiet
         self._last_heard: float | None = None
@@ -512,6 +514,9 @@ class RealtimeCall:
             await asyncio.wait({self._opening_task})  # her reply follows the whole opening
         self._cut_off = False
         self._turn_no += 1
+        if self._unheard and speech:  # live 2026-11-30: "based in China?" + "value based"
+            speech = f"{self._unheard} {speech}"
+        self._unheard = ""
         lines: asyncio.Queue[str | None] = asyncio.Queue()
         said: list[str] = []
         first_line_at: list[float] = []
@@ -558,6 +563,8 @@ class RealtimeCall:
             for task in bridging:  # the answer is in: a bridge now would only be late
                 task.cancel()
         stale = not self._turns.empty() and not end  # they kept talking
+        if stale and not said and speech:  # nothing of the reply was said: answered next turn
+            self._unheard = speech
         self._ending = self._ending or end
         rest = "" if stale or self._cut_off else remainder(text, said)
         if rest:

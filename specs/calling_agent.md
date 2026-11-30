@@ -707,3 +707,35 @@ me on Tuesday?" went into meeting booking. Now, on a call:
 - *"Do you serve across the USA?" was handed off.* The knowledge base covers targeting by city/ZIP but
   never says where they serve, so the bot correctly didn't invent it. Fix is content: add the Q&A to the
   Roof-Engine knowledge base (owner action), not code.
+
+**T11 — the two live calls of 2026-11-30 afternoon (Roof-Engine, on the T10 build).** Rahat (1775691,
+218 s, booked) and Dinesh (b31d7b1, 468 s, a call before his booked meeting). Read from the server
+transcripts and logs (read-only):
+- *"Hello?" after the opening got "Hello, this is Rebecca... How can I help you today?"* (both calls).
+  Their first words being a bare hello (straight after the opening, or after "are you still there?") on
+  an outbound call now get `reopen_line`: who she is and "Is now a good time?" again, keeping the
+  opening's follow-up question for the yes.
+- *"Why is this call being recorded?" was handed to the marketing expert three times.* New kind
+  `recording_why`, answered by the code (`RECORDING_WHY_LINE`: why, and that they can ask her to stop);
+  "This call isn't being recorded." when it isn't. "Don't record" stays the objection that stops it.
+- *Four rejected times, never a free one offered.* A taken time, or one outside the hours, now offers the
+  two nearest free times that day ("I have 9:30 AM or 10:30 AM free that day. Would one of those
+  work?"). "The first one" / "the later one", or a yes to a single offer, picks it
+  (`CallState.options`). The "busy" 10 AM / 9 AM were the connected Google calendar's, not our bookings.
+- *Answers to the wrong half.* "Are you based in China, India or the Philippines?" + "value based" a
+  second later: the first reply was dropped unheard and only "value based" was answered. In the realtime
+  path, words whose reply was never said are now answered together with what follows.
+- *The booked time six times.* "They'll go over it with you in detail on your call on Monday, November 30
+  at 12 PM Eastern time" after every miss, then the goodbye. Once the time is in her recent lines (the
+  saved last 12), the miss line and the goodbye say "your call" without it.
+- *"Okay." saved as the jobs-per-month answer.* A bare yes/okay to a question that wants a number or a
+  description (`asks_open`) gets it asked once more ("Just a rough idea is fine. ..."); still none, on to
+  the next question, nothing saved.
+- *Hand-offs echoed the question* ("Thanks for asking whether the company is based in China"). The voice
+  prompt now says to acknowledge in a few words without repeating the question back.
+- *"Did you speak Chinese in between?" / "a lot of gravel language".* No voice errors in the logs; both
+  came during long answers on ElevenLabs Flash v2.5, which is multilingual and drifts (as on 11-28 with
+  the Indian name). Default is now `eleven_flash_v2` (English only, same speed); only v2.5 models are sent
+  `language_code`. The server's `ELEVENLABS_MODEL` must be changed to take effect (owner action).
+- *Content gaps (owner action):* where the company is based, and whether they work with residential and
+  commercial roofers, aren't in the Roof-Engine knowledge base -- both were handed off correctly.

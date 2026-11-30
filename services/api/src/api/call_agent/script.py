@@ -17,7 +17,8 @@ from email_validator import EmailNotValidError, validate_email
 
 from api.voice_agent.agent import _GOODBYE_RE, _PERSON_RE, DEFAULT_EXPERT
 
-Kind = Literal["recording_objection", "opt_out", "wrong_number", "robot", "who", "why", "hold",
+Kind = Literal["recording_objection", "recording_why", "opt_out", "wrong_number", "robot", "who",
+               "why", "hold",
                "callback",
                "person",
                "goodbye", "not_interested", "book", "yes", "no", "other"]
@@ -28,6 +29,10 @@ _OPT_OUT = re.compile(
 _WRONG = re.compile(r"\bwrong number\b|\bno one (?:here )?(?:by|named|called) that\b"
                     r"|\bthere'?s no \w+ here\b", re.I)
 _RECORDING = re.compile(r"\b(?:don'?t|do not|stop|not|no)\b.{0,15}\brecord", re.I)
+# "Why is this call being recorded?" -- answered by the code (live 2026-11-30: handed to the
+# marketing expert three times).
+_RECORDING_WHY = re.compile(r"\bwhy\b.{0,30}\brecord|\brecord\w* (?:the |this |my )?"
+                            r"(?:calls? )?for\b", re.I)
 _ROBOT = re.compile(r"\b(?:are you|is this|am i (?:talking|speaking) (?:to|with))\b.{0,12}"
                     r"\b(?:robot|bot|machine|ai|a\.i\.|real person|human|recording|computer)\b",
                     re.I)
@@ -219,6 +224,8 @@ def classify(text: str) -> Kind:
     """What the caller said, by fixed rules, in priority order."""
     if _RECORDING.search(text):
         return "recording_objection"
+    if _RECORDING_WHY.search(text):
+        return "recording_why"
     if _OPT_OUT.search(_BOOKING_A_CALL.sub(" ", text)):
         return "opt_out"
     if _WRONG.search(text):
@@ -315,6 +322,17 @@ def who_line(company: str) -> str:
 
 
 RECORDING_STOPPED = "No problem, I've stopped the recording."
+RECORDING_WHY_LINE = ("We record calls so our team has the details of what we talked about and "
+                      "to keep our service quality high. If you'd rather I stop recording, "
+                      "just say so.")
+NOT_RECORDED_LINE = "This call isn't being recorded."
+
+
+def reopen_line(first_name: str | None, company: str) -> str:
+    """ "Hello?" right after the opening: they missed it -- who she is and the question again,
+    never "How can I help you today?" on a call she made (live 2026-11-30, twice)."""
+    who = f" {first_name}" if first_name else ""
+    return f"Hi{who}, it's Rebecca, the AI assistant at {company}. Is now a good time?"
 OPT_OUT_LINE = "Understood. I've removed your number and we won't call again. Goodbye."
 WRONG_NUMBER_LINE = "I'm sorry for the trouble. I'll remove this number. Goodbye."
 CALLBACK_LINE = "No problem, I'll call back another time. Have a good day, goodbye."
@@ -474,6 +492,23 @@ def qualify_line(first_name: str | None, ask: str) -> str:
     return f"Thanks{f', {first_name}' if first_name else ''}, that's really helpful. {ask}"
 
 
+# "Okay." to "roughly how many jobs do you do a month?" isn't an answer (live 2026-11-30).
+_OPEN_QUESTION = re.compile(r"\b(?:how many|how much|how often|how long|what|which|when|where"
+                            r"|roughly)\b", re.I)
+AGAIN_PREFIX = "Just a rough idea is fine."
+
+
+def asks_open(said: str) -> bool:
+    """Her last question wants a number or a description, not a yes."""
+    return bool(_OPEN_QUESTION.search(re.split(r"(?<=[.!])\s+", said.strip())[-1]))
+
+
+def ask_again_line(said: str) -> str:
+    question = re.split(r"(?<=[.!])\s+", said.strip())[-1]
+    question = re.sub(r"^if you don't mind me asking,\s*", "", question, flags=re.I)
+    return f"{AGAIN_PREFIX} {question[:1].upper()}{question[1:]}"
+
+
 def pause_question(ask: str) -> str:
     """The one follow-up after a pause (R33), spent on a question she still needs (plan 1.2)."""
     return f"If you don't mind me asking, {ask[:1].lower()}{ask[1:]}"
@@ -551,8 +586,11 @@ def booked_goodbye_line(at: datetime, timezone: str, *, said_already: bool = Fal
             f"{say_time(at, timezone)}. {CLOSING}")
 
 
-def on_your_call_line(at: datetime, timezone: str) -> str:
-    """After a question she can't answer, with a call booked: where it will be answered."""
+def on_your_call_line(at: datetime, timezone: str, *, said_already: bool = False) -> str:
+    """After a question she can't answer, with a call booked: where it will be answered.
+    ``said_already``: the time was said on this call -- not again (live 2026-11-30: 6 times)."""
+    if said_already:
+        return "They'll go over it with you in detail on your call."
     return f"They'll go over it with you in detail on your call on {say_time(at, timezone)}."
 
 
@@ -620,11 +658,52 @@ def _clock(hhmm: str) -> str:
     return f"{hour % 12 or 12}{f':{minute:02}' if minute else ''} {'AM' if hour < 12 else 'PM'}"
 
 
-def not_open_line(windows: list[list[str]], timezone: str) -> str:
-    """Outside the hours: say what they are (not a slot) and let the caller pick."""
-    return (f"I'm sorry, we're not available at that time. That day we're open from "
-            f"{_clock(windows[0][0])} to {_clock(windows[-1][1])} "
-            f"{_ZONE_NAMES.get(timezone, timezone)} time. What other time would suit you?")
+def nearest(slots: list[datetime], asked: datetime, count: int = 2) -> list[datetime]:
+    """The open times closest to the one they asked for, in time order."""
+    return sorted(sorted(slots, key=lambda s: abs((s - asked).total_seconds()))[:count])
+
+
+def _options(options: list[datetime], timezone: str) -> str:
+    """ "I have 9:30 AM or 11 AM free that day. Would one of those work?" (live 2026-11-30:
+    four times "What other time would suit you?" and never a time that was free)."""
+    said = " or ".join(_clock(f"{o.astimezone(ZoneInfo(timezone)):%H:%M}") for o in options)
+    ask = "Would one of those work?" if len(options) > 1 else "Would that work?"
+    return f"I have {said} free that day. {ask}"
+
+
+_FIRST = re.compile(r"\b(?:first|earlier|earliest|former)\b", re.I)
+_SECOND = re.compile(r"\b(?:second|later|latter|last)\b", re.I)
+
+
+def picked_option(text: str, options: list[str]) -> str | None:
+    """Which of the free times she offered they took: "the first one", "the later one", or a
+    yes when she offered one. ``None``: not a pick (a time they name is read as usual)."""
+    if not options or len(text.split()) > 8 or _NO.search(text):
+        return None
+    if _FIRST.search(text):
+        return options[0]
+    if _SECOND.search(text):
+        return options[-1]
+    if len(options) == 1 and (_YES.search(text) or re.search(r"\bthat works\b", text, re.I)):
+        return options[0]
+    return None
+
+
+def taken_line(options: list[datetime], timezone: str) -> str:
+    if not options:
+        return TAKEN_LINE
+    return (f"I'm sorry, we already have a meeting scheduled at that time. "
+            f"{_options(options, timezone)}")
+
+
+def not_open_line(windows: list[list[str]], timezone: str,
+                  options: list[datetime] | None = None) -> str:
+    """Outside the hours: say what they are, and the nearest free times that day if any."""
+    hours = (f"I'm sorry, we're not available at that time. That day we're open from "
+             f"{_clock(windows[0][0])} to {_clock(windows[-1][1])} "
+             f"{_ZONE_NAMES.get(timezone, timezone)} time.")
+    then = _options(options, timezone) if options else "What other time would suit you?"
+    return f"{hours} {then}"
 
 
 def final_check_line(slot: datetime, timezone: str, email: str | None, *,
@@ -1129,6 +1208,7 @@ class CallState:
     callback_at: str | None = None  # her call they asked for (ISO, UTC): when the next call goes
     checked: str | None = None  # the slot whose day and time were read back (2026-11-30)
     email_part: str | None = None  # an address spelled up to a pause: the rest comes next
+    options: list[str] = field(default_factory=list)  # free times she offered (ISO, UTC)
 
     def to_json(self) -> dict[str, Any]:
         return {"stage": self.stage, "day": self.day, "at": self.at, "zone": self.zone,
@@ -1145,7 +1225,7 @@ class CallState:
                 "qual_heard": self.qual_heard, "qual_named": self.qual_named,
                 "qual_offer": self.qual_offer, "callback_day": self.callback_day,
                 "callback_at": self.callback_at, "checked": self.checked,
-                "email_part": self.email_part}
+                "email_part": self.email_part, "options": self.options}
 
     @classmethod
     def from_json(cls, data: dict[str, Any] | None) -> CallState:
@@ -1174,4 +1254,5 @@ class CallState:
                    qual_named=bool(data.get("qual_named", False)),
                    qual_offer=bool(data.get("qual_offer", False)),
                    callback_day=data.get("callback_day"), callback_at=data.get("callback_at"),
-                   checked=data.get("checked"), email_part=data.get("email_part"))
+                   checked=data.get("checked"), email_part=data.get("email_part"),
+                   options=list(data.get("options") or []))

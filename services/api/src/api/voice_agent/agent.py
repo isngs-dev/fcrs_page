@@ -92,7 +92,10 @@ _VOICE_SYSTEM_PROMPT = (
     "with what it says, and don't hand the question to our team or their call. Only if the "
     "context says nothing about what they asked, or the question has nothing to do with the "
     "business, reply with exactly NO_ANSWER_FOUND | followed by one or two short sentences "
-    "that warmly acknowledge what they asked (name its topic) and say our marketing expert "
+    # Live 2026-11-30: "Thanks for asking whether the company is based in China." -- the
+    # question said back to them, every time.
+    "that warmly acknowledge what they asked in a few words, never repeating their question "
+    "back to them, and say our marketing expert "
     "will be able to answer it more precisely -- in your own words, offering no call, time "
     "or price. "
     "Never guess, never promise, never say anything is booked, and never "

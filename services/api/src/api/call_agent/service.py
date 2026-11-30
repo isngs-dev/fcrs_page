@@ -629,6 +629,11 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         await repo.update_session(db, claims, call_id, session=state.to_json(), outcome=outcome)
         return TurnResult(_hangup(text, voice), outcome, True)
 
+    def time_said(at: datetime, timezone: str) -> bool:
+        """The booked time was said lately on this call: not again (live 2026-11-30: 6 times)."""
+        when = script.say_time(at, timezone)
+        return any(when in text for role, text in state.history if role == "assistant")
+
     def ask_next() -> str:
         """Plan 1.2: the next question she still needs; its answer is the caller's next turn."""
         key, ask = state.qual_todo.pop(0)
@@ -723,6 +728,9 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
                                   recording_id=None, recording_url=None)
         state.recording_started = True  # never start it again on this call
         return await say(f"{script.RECORDING_STOPPED} {script.ANYTHING_ELSE}")
+    if kind == "recording_why":  # the code says why -- never the model (live 2026-11-30)
+        recording = config.recording_enabled and session.recording_consent
+        return await say(script.RECORDING_WHY_LINE if recording else script.NOT_RECORDED_LINE)
 
     # L4: recording starts after the disclosure has been heard, i.e. on the first turn.
     if (config.recording_enabled and session.recording_consent and not state.recording_started
@@ -749,6 +757,12 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             return await bye(script.OPT_OUT_LINE, "opted_out")
         return await bye(script.WRONG_NUMBER_LINE, "wrong_number")
     # "Hello?" mid-call (the line lagged): she's here, and her question again (live 11-23/24).
+    # Their first words are "Hello?": they missed the opening -- asked again, never "How can
+    # I help you today?" on a call she made (live 2026-11-30, twice).
+    if (script.just_hello(speech) and session.direction == "outbound"
+            and not any(r == "user" for r, _ in state.history[:-1])):
+        state.question = opening_question
+        return await say(script.reopen_line(state.first_name, config.company_name))
     if script.just_hello(speech) and len(state.history) > 2 and said:
         return await say(script.still_here_line(said))
     # Cancelling their booked call (owner, 2026-11-27): moving it is offered first; it is
@@ -857,9 +871,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         polite offer to book it -- then goodbye (owner, 2026-11-14)."""
         if state.booked and not state.rescheduling:
             at, booked_tz = datetime.fromisoformat(state.booked["at"]), state.booked["tz"]
-            when = script.say_time(at, booked_tz)  # just said: not a third time (live 11-30)
-            said = any(when in text for role, text in state.history[-4:] if role == "assistant")
-            return await bye(script.booked_goodbye_line(at, booked_tz, said_already=said),
+            return await bye(script.booked_goodbye_line(at, booked_tz,
+                                                        said_already=time_said(at, booked_tz)),
                              "completed")
         if not (state.close_offered or acked_farewell or session.outcome == "booked"
                 or len(state.history) <= 2):
@@ -963,6 +976,13 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
                                               state.booked["tz"]))
     if state.stage == "qualifying" and state.qual_key:  # plan 1.2: they were asked a question
         key, state.qual_key, state.stage = state.qual_key, None, "talking"
+        # "Okay." to "roughly how many jobs a month?" isn't the answer (live 2026-11-30):
+        # asked once more; still none, on to the next question -- nothing saved.
+        if kind == "yes" and script.asks_open(said):
+            if not said.startswith(script.AGAIN_PREFIX):
+                state.qual_key, state.stage = key, "qualifying"
+                return await say(script.ask_again_line(said))
+            return await say(ask_next() if state.qual_todo else script.ANYTHING_ELSE_AFTER_PAUSE)
         # A question or a booking request isn't the answer: handled below, the question dropped.
         # A date alone is ("about fifteen a month", "next spring" to "when would you start?").
         if not (kind == "book" or script.is_question(speech) or script.wants_info(speech)):
@@ -1092,6 +1112,11 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             return await say(script.CONFIRM_CLARIFY_LINE if said == final_check()
                              else final_check())
     elif state.stage == "asking_time":
+        picked = None if named_time else script.picked_option(speech, state.options)
+        state.options = []
+        if picked:  # "Yes." / "The first one." to the free times she offered
+            state.chosen = picked
+            return await ready()
         if named_time or script.asks_what_is_open(speech):
             return await pick_time()
         if kind == "no" or script.declines_booking(speech):
@@ -1162,8 +1187,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             await memory.remember(db, claims, session.contact_id, channel="call", kind="asked",
                                   text=speech)
         if back is None and held and state.booked:  # their booked call is where it's answered
-            back = script.on_your_call_line(datetime.fromisoformat(state.booked["at"]),
-                                            state.booked["tz"])
+            b_at, b_tz = datetime.fromisoformat(state.booked["at"]), state.booked["tz"]
+            back = script.on_your_call_line(b_at, b_tz, said_already=time_said(b_at, b_tz))
         elif back is None and not state.close_offered and not has_booking:
             # Owner, 2026-11-23: the expert who can answer it -- offered once a call.
             back, state.close_offered = script.EXPERT_CALL_OFFER, True
@@ -1275,7 +1300,7 @@ async def _pick_time(db: Database, claims: AuthClaims, state: script.CallState, 
         state.time_tries += 1
         if state.time_tries >= script.TIME_TRIES:
             return await give_link()  # type: ignore[no-any-return]
-    state.stage, state.chosen = "asking_time", None
+    state.stage, state.chosen, state.options = "asking_time", None, []
     state.day = day.isoformat() if day else state.day
     state.at = list(at) if at else state.at
     asked = (datetime.combine(date.fromisoformat(state.day), dtime(*(state.at or (12, 0))),
@@ -1307,8 +1332,10 @@ async def _pick_time(db: Database, claims: AuthClaims, state: script.CallState, 
         return await ready()  # type: ignore[no-any-return]
     state.at = None
     hours = await next_open_slots(db, claims, now, count=None, ignore_bookings=True, on=asked)
+    options = script.nearest(slots, asked)  # live 2026-11-30: a free time, not "another?"
+    state.options = [o.astimezone(UTC).isoformat() for o in options]
     if hours and asked in hours[0]:
-        return await say(script.TAKEN_LINE)  # type: ignore[no-any-return]
+        return await say(script.taken_line(options, tz))  # type: ignore[no-any-return]
     availability = await get_availability(db, claims)
     rules = availability.rules if availability else {}
     weekday = f"{asked.astimezone(ZoneInfo(business_tz)):%a}".lower()
@@ -1316,7 +1343,8 @@ async def _pick_time(db: Database, claims: AuthClaims, state: script.CallState, 
     if not windows:
         state.day = None
         return await say(script.DAY_FULL)  # type: ignore[no-any-return]
-    return await say(script.not_open_line(windows, business_tz))  # type: ignore[no-any-return]
+    return await say(  # type: ignore[no-any-return]
+        script.not_open_line(windows, business_tz, options))
 
 
 # -- Voicemail + hangup -------------------------------------------------------------------------

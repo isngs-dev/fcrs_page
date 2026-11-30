@@ -188,7 +188,9 @@ async def test_a_pause_mid_sentence_never_cuts_her_thinking_short() -> None:
     await asyncio.sleep(0.02)
     first_done.set()
     await _until(lambda: len(plivo.events("checkpoint")) == 2)
-    assert finished == ["go with fifteen November.", "three thirty PM EST."]
+    # the first reply was never said: the rest is answered with it (live 2026-11-30)
+    assert finished == ["go with fifteen November.",
+                        "go with fifteen November. three thirty PM EST."]
     assert voice.said == ["Hi, Rebecca here.",
                           "Just to confirm, Sunday, November 15 at 3:30 PM Eastern time?"]
     plivo.push(event="stop")
@@ -876,5 +878,46 @@ async def test_multilingual_v2_is_never_sent_a_language_code() -> None:
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         voice = realtime.elevenlabs_voice(client, "k", "v", "eleven_multilingual_v2")
+        _ = [chunk async for chunk in voice("Hi.")]
+    assert "language_code" not in seen[0]
+
+
+async def test_words_said_while_she_was_thinking_are_answered_with_what_came_before() -> None:
+    """Live 2026-11-30: "Are you based in China, India or the Philippines?" then "value based"
+    a second later -- the first reply was dropped unheard and only "value based" was answered."""
+    heard: list[str] = []
+    first = asyncio.Event()
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        heard.append(speech)
+        if len(heard) == 1:
+            await first.wait()  # still thinking when they carry on
+        return "We're based in the US.", False
+
+    _, plivo, flux, voice, task = await _opened(brain, fragment_wait=0.05)
+    flux.hear("EndOfTurn", "Are you based in China or India?")
+    await _until(lambda: len(heard) == 1)
+    flux.hear("EndOfTurn", "value based")
+    await asyncio.sleep(0.02)
+    first.set()
+    await _until(lambda: len(heard) == 2)
+    assert heard[1] == "Are you based in China or India? value based"
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+
+
+async def test_an_english_only_voice_is_never_sent_a_language_code() -> None:
+    """Live 2026-11-30: "Did you speak Chinese in between?" on Flash v2.5 -- the English-only
+    Flash v2 can't drift; it takes no language_code (ElevenLabs' API reference)."""
+    import httpx
+
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, content=b"\xff")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        voice = realtime.elevenlabs_voice(client, "k", "v", "eleven_flash_v2")
         _ = [chunk async for chunk in voice("Hi.")]
     assert "language_code" not in seen[0]

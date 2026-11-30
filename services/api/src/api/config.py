@@ -363,7 +363,7 @@ class ApiSettings(Settings):
     deepgram_keyterms: str | None = None
     elevenlabs_api_key: str | None = None
     elevenlabs_voice_id: str | None = None
-    elevenlabs_model: str = "eleven_flash_v2_5"
+    elevenlabs_model: str = "eleven_flash_v2"  # English only (2026-11-30)
     # Claude for those tenants' streamed calls only (the chatbot keeps the tenant's own AI
     # setting). Both set -> call answers and openings use this model; either unset -> off.
     anthropic_api_key: str | None = None
