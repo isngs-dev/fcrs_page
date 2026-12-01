@@ -41,7 +41,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Literal
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from common.auth import AuthClaims
 from common.db import Database
@@ -49,6 +49,7 @@ from common.errors import ValidationError
 from common.logging import get_logger
 
 from api.agents import hooks as agent_hooks
+from api.agents.repository import get_agent_settings
 from api.call_agent.repository import get_call_config
 from api.config import get_api_settings
 from api.contacts.repository import get_contact_id_by_identity
@@ -244,7 +245,7 @@ _FORMATTING_RULES = (
     "(- or *), headings (#), blockquotes (>), or numbered-list markdown; when "
     "listing or comparing options, write them as short sentences or as plain "
     'lines like "1) ..." on separate lines. Keep the whole reply concise -- '
-    "roughly 3-5 sentences, and well under 1000 characters. Cover only what "
+    "roughly 2-4 sentences, and well under 1000 characters. Cover only what "
     "directly answers the question; do not restate the question, pad with "
     "filler, or add generic caveats. Still give a specific, useful answer -- "
     "do not cut real substance just to hit a shorter length."
@@ -305,6 +306,47 @@ _ESCALATE_REPLY = (
     "your name and email below and I'll make sure it gets to the right "
     "person. Happy to help with anything else in the meantime, too."
 )
+
+# The same hand-off for a visitor who already gave their details (tester feedback 2026-12-01:
+# "share your name and email below" after they had -- asked twice).
+_ESCALATE_KNOWN_REPLY = (
+    "I'd like to get you a proper answer from someone on the team. You can book a call below, "
+    "or I'll pass your question on and they'll reach you at {email}. Happy to help with "
+    "anything else in the meantime, too."
+)
+
+
+async def _calls_chat_leads(db: Database, claims: AuthClaims, timezone: str | None) -> bool:
+    """The calling agent can ring this chat lead right now: calls are an enabled channel for
+    inbound leads and it's inside the calling hours where they are (browser zone)."""
+    from api.agents.compliance import in_window  # noqa: PLC0415 -- agents import orchestrator
+
+    settings = await get_agent_settings(db, claims)
+    try:
+        zone = ZoneInfo(timezone or "America/New_York")
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = ZoneInfo("America/New_York")
+    return ("call" in settings.enabled_channels and settings.inbound_auto_enabled
+            and in_window(datetime.now(zone), settings))
+
+
+async def _known_visitor(db: Database, claims: AuthClaims, reply: str, action: str | None,
+                         prefill: dict[str, str] | None) -> tuple[str, dict[str, str] | None]:
+    """A booking card or lead form for a visitor we know: their details filled in and never
+    asked for again (tester feedback 2026-12-01)."""
+    if action not in ("schedule_cta", "lead_form"):
+        return reply, prefill
+    lead = await identity_capture.visitor_lead(db, claims)
+    if lead is None:
+        return reply, prefill
+    known = {k: v for k, v in (("name", lead.name), ("email", lead.email),
+                               ("phone", lead.phone)) if v}
+    if not known:
+        return reply, prefill
+    if reply == _ESCALATE_REPLY and lead.email:
+        reply = _ESCALATE_KNOWN_REPLY.format(email=lead.email)
+    return reply, {**known, **(prefill or {})}
+
 
 # Off-topic questions (general knowledge, other companies, ...): say so
 # plainly and steer back -- no booking push for a question the business
@@ -894,20 +936,27 @@ async def _resolve_turn(
             # expert (once, and never with a call already booked); "yes" opens the card.
             offer = (identity_capture.BOOKING_OFFER_INTENT not in recent_bot
                      and identity_capture.NUMBER_OFFER_INTENT not in recent_bot
+                     and identity_capture.CALL_OFFER_INTENT not in recent_bot
                      and await get_upcoming_booking(db, claims, claims.subject) is None)
             call_cfg = await get_call_config(db, claims) if offer else None
+            # Tester feedback 2026-12-01: a call now, when the calling agent can make it and
+            # the number was given after the call disclosure (consent).
+            call_now = bool(offer and number_asked_last and call_cfg and call_cfg.enabled
+                            and await _calls_chat_leads(db, claims, timezone))
             return _FixedOutcome(
                 conversation_id=conversation_id,
                 assistant_id=assistant_id,
                 reply=(identity_capture.booking_offer_reply(
                     first_name, expert=call_cfg.expert_title if call_cfg else None,
-                    business=call_cfg.ask_company if call_cfg else True) if offer
+                    business=call_cfg.ask_company if call_cfg else True,
+                    call_now=call_now) if offer
                        else identity_capture.phone_ack_reply(first_name,
                                                              consented=number_asked_last)),
                 decision="answer",
                 confidence=None,
                 sources=[],
-                intent=(identity_capture.NUMBER_OFFER_INTENT if offer
+                intent=(identity_capture.CALL_OFFER_INTENT if call_now
+                        else identity_capture.NUMBER_OFFER_INTENT if offer
                         else identity_capture.PHONE_CAPTURED_INTENT),
                 action=None,
                 grounded=False,
@@ -1041,8 +1090,19 @@ async def _resolve_turn(
     # Step 5.57 (plan 1.5): the reply to our booking offer. "Yes" opens the booking card filled
     # in from what they already gave (only missing details are asked for); "no" is respected;
     # anything else (a question) falls through and is answered.
-    if last_intent in (identity_capture.BOOKING_OFFER_INTENT,
-                       identity_capture.NUMBER_OFFER_INTENT) and "?" not in message:
+    if (last_intent == identity_capture.CALL_OFFER_INTENT
+            and identity_capture.wants_call_now(message)):
+        lead_now = await identity_capture.visitor_lead(db, claims)
+        if lead_now is not None and lead_now.phone:
+            await provider.aclose()
+            await agent_hooks.chat_ended(db, claims, lead_id=lead_now.lead_id)  # ring now
+            return _FixedOutcome(
+                conversation_id=conversation_id, assistant_id=assistant_id,
+                reply=identity_capture.call_now_reply(lead_now.phone), decision="answer",
+                confidence=None, sources=[], intent=identity_capture.CALL_NOW_INTENT,
+                action=None, grounded=False, tokens=None)
+    if last_intent in (identity_capture.BOOKING_OFFER_INTENT, identity_capture.NUMBER_OFFER_INTENT,
+                       identity_capture.CALL_OFFER_INTENT) and "?" not in message:
         answer = _yes_no(message)
         if answer == "no":
             await provider.aclose()
@@ -1195,8 +1255,11 @@ async def _resolve_turn(
     suffix_intent = identity_capture.ASK_PHONE_INTENT if phone_ask else None
 
     def _personal(prompt: list[ChatMessage]) -> list[ChatMessage]:
+        # A code-owned question (the number, a booking offer, a qualification question)
+        # already ends the answer: the model asks none of its own (one question a reply).
         return identity_capture.personalize(prompt, first_name=first_name, deferred=deferred,
-                                            ask_email=ask_email)
+                                            ask_email=ask_email,
+                                            discover=cfg.identity_gate_enabled and suffix is None)
 
     if turns > cfg.turn_cap:
         action = await _schedule_action(db, claims)
@@ -1611,12 +1674,14 @@ async def answer_turn(
         )
 
     if isinstance(plan, _FixedOutcome):
+        fixed_reply, fixed_prefill = await _known_visitor(db, claims, plan.reply, plan.action,
+                                                          plan.prefill)
         stored_message_id = await append_message(
             db,
             claims,
             plan.conversation_id,
             role="bot",
-            content=plan.reply,
+            content=fixed_reply,
             intent=plan.intent,
             decision=plan.decision,
             grounded=plan.grounded,
@@ -1630,14 +1695,14 @@ async def answer_turn(
         return TurnResult(
             conversation_id=plan.conversation_id,
             message_id=stored_message_id,
-            reply=plan.reply,
+            reply=fixed_reply,
             decision=plan.decision,
             confidence=plan.confidence,
             sources=plan.sources,
             intent=plan.intent,
             action=plan.action,
             guardrail_flag=None,
-            prefill=plan.prefill,
+            prefill=fixed_prefill,
         )
 
     # _GeneratePlan -- the two generate branches (grounded answer, chitchat).
@@ -1658,6 +1723,7 @@ async def answer_turn(
     elif final.decision == "clarify":
         _log.info("post-generation no-answer clarify", extra={"event": "chat_no_answer_clarify"})
     reply, intent = _with_suffix(final, plan)
+    reply, prefill = await _known_visitor(db, claims, reply, action, None)
 
     stored_message_id = await append_message(
         db,
@@ -1686,6 +1752,7 @@ async def answer_turn(
         intent=intent,
         action=action,
         guardrail_flag=final.guardrail_flag,
+        prefill=prefill,
     )
 
 
@@ -1807,12 +1874,14 @@ async def answer_turn_stream(
         return
 
     if isinstance(plan, _FixedOutcome):
+        fixed_reply, fixed_prefill = await _known_visitor(db, claims, plan.reply, plan.action,
+                                                          plan.prefill)
         stored_message_id = await append_message(
             db,
             claims,
             plan.conversation_id,
             role="bot",
-            content=plan.reply,
+            content=fixed_reply,
             intent=plan.intent,
             decision=plan.decision,
             grounded=plan.grounded,
@@ -1826,14 +1895,14 @@ async def answer_turn_stream(
         yield StreamEvent.done(
             conversation_id=plan.conversation_id,
             message_id=stored_message_id,
-            reply=plan.reply,
+            reply=fixed_reply,
             decision=plan.decision,
             confidence=plan.confidence,
             sources=_sources_to_payload(plan.sources),
             action=plan.action,
             intent=plan.intent,
             guardrail_flag=None,
-            prefill=plan.prefill,
+            prefill=fixed_prefill,
         )
         return
 
@@ -1870,6 +1939,8 @@ async def answer_turn_stream(
     reply, intent = _with_suffix(final, plan)
     if reply != final.reply:
         yield StreamEvent.delta(reply[len(final.reply):])
+    # A known visitor's hand-off (12-01): ``done`` carries the reply the widget shows.
+    reply, prefill = await _known_visitor(db, claims, reply, action, None)
 
     stored_message_id = await append_message(
         db,
@@ -1913,6 +1984,7 @@ async def answer_turn_stream(
         action=action,
         intent=intent,
         guardrail_flag=final.guardrail_flag,
+        prefill=prefill,
     )
 
 

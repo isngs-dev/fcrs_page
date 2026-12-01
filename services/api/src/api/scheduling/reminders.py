@@ -29,6 +29,10 @@ OFFSETS: dict[str, timedelta] = {
     "3d": timedelta(days=3),
     "24h": timedelta(hours=24),
     "1h": timedelta(hours=1),
+    # After the call (tester feedback 2026-12-01: a missed call, then silence): a follow-up an
+    # hour after a 30-minute call -- ``run_at = starts_at - offset`` with a negative offset.
+    # ponytail: assumes the 30-minute slot; read the event's own end if slots get longer.
+    "followup": -timedelta(minutes=90),
 }
 
 

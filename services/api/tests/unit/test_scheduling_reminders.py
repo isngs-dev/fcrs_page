@@ -32,8 +32,8 @@ def test_reminder_run_ats_returns_exactly_three_offsets() -> None:
     result = reminder_run_ats(starts_at)
 
     offsets = {offset for offset, _run_at in result}
-    assert offsets == {"3d", "24h", "1h"}
-    assert len(result) == 3
+    assert offsets == {"3d", "24h", "1h", "followup"}  # + after the call (12-01)
+    assert len(result) == 4
 
 
 def test_reminder_run_ats_computes_correct_utc_run_ats() -> None:
@@ -146,3 +146,12 @@ def test_reminder_sink_for_unknown_raises_deterministic_config_error() -> None:
         reminder_sink_for("not-a-real-sink")
 
     assert exc_info.value.code == "REMINDER_SINK_NOT_SUPPORTED"
+
+
+def test_a_follow_up_goes_out_after_the_call() -> None:
+    """Tester feedback 2026-12-01: missed the call and heard nothing afterwards. A follow-up
+    goes an hour after a 30-minute call."""
+    from api.scheduling.reminders import reminder_run_ats
+
+    starts_at = datetime(2026, 7, 20, 14, 0, 0, tzinfo=UTC)
+    assert dict(reminder_run_ats(starts_at))["followup"] == starts_at + timedelta(minutes=90)

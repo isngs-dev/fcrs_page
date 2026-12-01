@@ -106,6 +106,9 @@ async def test_every_downstream_call_carries_tenant_a_claims() -> None:
         patch("api.orchestrator.service.tenant_has_approved_pricing",
               tenant_has_approved_pricing),
         patch("api.orchestrator.service.provider_for", provider_for),
+        # 12-01: a known visitor's card is filled in from their own lead -- tenant A's too.
+        patch("api.orchestrator.identity_capture.visitor_lead",
+              (visitor_lead := AsyncMock(return_value=None))),
     ):
         result = await answer_turn(db=object(), claims=_claims_a(), message="hello", message_id="turn-1")
 
@@ -119,6 +122,7 @@ async def test_every_downstream_call_carries_tenant_a_claims() -> None:
         get_availability,
         retrieve_hybrid,
         tenant_has_approved_pricing,
+        visitor_lead,
     ):
         for call in mock.await_args_list:
             claims_arg = call.args[1] if len(call.args) > 1 else call.kwargs.get("claims")
@@ -195,6 +199,9 @@ async def test_guardrail_block_still_carries_tenant_a_claims_scan_output_tenant_
         patch("api.orchestrator.service.tenant_has_approved_pricing",
               AsyncMock(return_value=False)),
         patch("api.orchestrator.service.provider_for", provider_for),
+        # 12-01: a known visitor's card is filled in from their own lead -- tenant A's too.
+        patch("api.orchestrator.identity_capture.visitor_lead",
+              AsyncMock(return_value=None)),
         patch("api.orchestrator.service.scan_output", wraps=real_scan_output) as spy_scan,
     ):
         await answer_turn(db=object(), claims=_claims_a(), message="hello", message_id="turn-1")
@@ -258,6 +265,9 @@ async def test_cross_tenant_conversation_id_invisible_404_no_classify_rag_or_gen
         patch("api.orchestrator.service.tenant_has_approved_pricing",
               AsyncMock(return_value=False)),
         patch("api.orchestrator.service.provider_for", provider_for),
+        # 12-01: a known visitor's card is filled in from their own lead -- tenant A's too.
+        patch("api.orchestrator.identity_capture.visitor_lead",
+              AsyncMock(return_value=None)),
     ):
         with pytest.raises(NotFoundError) as exc_info:
             await answer_turn(
@@ -325,6 +335,9 @@ async def test_stream_every_downstream_call_carries_tenant_a_claims() -> None:
         patch("api.orchestrator.service.tenant_has_approved_pricing",
               AsyncMock(return_value=False)),
         patch("api.orchestrator.service.provider_for", provider_for),
+        # 12-01: a known visitor's card is filled in from their own lead -- tenant A's too.
+        patch("api.orchestrator.identity_capture.visitor_lead",
+              (visitor_lead := AsyncMock(return_value=None))),
     ):
         events = [
             event
@@ -345,6 +358,7 @@ async def test_stream_every_downstream_call_carries_tenant_a_claims() -> None:
         count_messages,
         get_availability,
         retrieve_hybrid,
+        visitor_lead,
     ):
         for call in mock.await_args_list:
             claims_arg = call.args[1] if len(call.args) > 1 else call.kwargs.get("claims")
@@ -408,6 +422,9 @@ async def test_stream_cross_tenant_conversation_id_invisible_404_before_any_stre
         patch("api.orchestrator.service.tenant_has_approved_pricing",
               AsyncMock(return_value=False)),
         patch("api.orchestrator.service.provider_for", provider_for),
+        # 12-01: a known visitor's card is filled in from their own lead -- tenant A's too.
+        patch("api.orchestrator.identity_capture.visitor_lead",
+              AsyncMock(return_value=None)),
     ):
         with pytest.raises(NotFoundError) as exc_info:
             events = [

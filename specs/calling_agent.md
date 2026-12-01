@@ -769,3 +769,27 @@ mobiles typed without +91, which the 10-digit rule (`common.phone.to_e164`) made
   recorded; the Roof-Engine landing form shows it under the phone field.
 - A refused dial saves why on the call (`script.dial_failed_line`: a provider 4xx is "may not be a real
   number, or missing its country code"), shown on the failed row of the admin calls page.
+
+**T14 — tester feedback of 2026-12-01 (Roof-Engine chat + form, booked as "Patricia").** Read from
+the server (read-only):
+- *"I thought there would be a phone call."* Rebecca did try both, and both were refused (`TELNYX_403`):
+  the form gave an Indian mobile without +91 (dialled as +1 992...), the chat gave +1 555-123-4567. T13
+  (numbers that can't exist are asked again / sent back) is the fix.
+- *"There was no option of getting on a call, only to schedule."* With the calling agent on, the number
+  given after the call disclosure, and inside the calling hours where the visitor is, the offer after
+  the number is now "a quick call from our AI assistant right now, or book a short call with our
+  <expert>" (`CALL_OFFER_INTENT`). "Call me now" rings at once (`CALL_NOW_INTENT`: the chat call isn't
+  held until the chat goes quiet). Outside the calling hours only the booking is offered.
+- *Name and email asked again before booking.* The hand-off ("share your name and email below") went to
+  a visitor who had given both. For a known visitor it now says the team will reach them at their
+  email, and the booking card / lead form comes filled in (`_known_visitor`, every reply path).
+- *"Ask about my business first, not a paragraph."* While no code-owned question ends the answer, the
+  chat prompt asks for two or three short sentences and one question about their situation until the
+  conversation shows it (`DISCOVERY_GUIDANCE`); never two questions in one reply. The shared length rule
+  is now 2-4 sentences.
+- *"No follow-up email after the call I missed."* A fourth reminder, `followup`, an hour after a
+  30-minute call: thanks, and "if we missed each other, reply with a time" (migration 0084 widens the
+  offset check).
+- *"I attended the 8 PM call but nothing happened."* The booking, its Meet link, the 24 h and 1 h
+  reminders and the "new call booked" email to the calendar owner all went out; nobody from the team
+  joined. That is the team's process, not code.

@@ -146,7 +146,7 @@ async def test_create_reminder_jobs_inserts_three_rows_with_correct_run_ats(
         stub_db, claims, event_id="event-1", starts_at=starts_at, now=_NOW
     )
 
-    assert len(jobs) == 3
+    assert len(jobs) == 4  # + the follow-up after the call (12-01)
     by_offset = {j.offset: j for j in jobs}
     assert by_offset["3d"].run_at == starts_at - timedelta(days=3)
     assert by_offset["24h"].run_at == starts_at - timedelta(hours=24)
@@ -182,8 +182,9 @@ async def test_create_reminder_jobs_past_offset_is_skipped(stub_db: _StubDatabas
         stub_db, claims, event_id="event-1", starts_at=starts_at, now=_NOW
     )
 
-    assert len(jobs) == 3
-    assert {j.status for j in jobs} == {"skipped"}
+    assert len(jobs) == 4  # + the follow-up after the call (12-01)
+    status = {j.offset: j.status for j in jobs}
+    assert status == {"3d": "skipped", "24h": "skipped", "1h": "skipped", "followup": "pending"}
 
 
 async def test_create_reminder_jobs_mixed_past_and_future_offsets(stub_db: _StubDatabase) -> None:
@@ -217,7 +218,7 @@ async def test_create_reminder_jobs_idempotent_rerun_still_three_rows(stub_db: _
         stub_db, claims, event_id="event-1", starts_at=starts_at, now=_NOW
     )
 
-    assert len(second) == 3
+    assert len(second) == 4
     assert {j.job_id for j in first} == {j.job_id for j in second}
 
 

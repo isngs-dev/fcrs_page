@@ -130,10 +130,14 @@ async def chat_call_wait(db: Database, claims: AuthClaims, task: outreach_reposi
         return None
     from api.agents.memory import visitor_ids  # noqa: PLC0415 -- cycle
     from api.conversation_store.repository import latest_chat_message  # noqa: PLC0415
-    from api.orchestrator.identity_capture import GOODBYE_INTENT  # noqa: PLC0415
+    from api.orchestrator.identity_capture import (  # noqa: PLC0415
+        CALL_NOW_INTENT,
+        GOODBYE_INTENT,
+    )
 
     last = await latest_chat_message(db, claims, await visitor_ids(db, claims, task.contact_id))
-    if last is None or last.intent == GOODBYE_INTENT:
+    # Our goodbye, or "call me now" (12-01): ring now, without waiting for them to go quiet.
+    if last is None or last.intent in (GOODBYE_INTENT, CALL_NOW_INTENT):
         return None
     quiet_at = last.created_at + planner.CHAT_IDLE
     return quiet_at if quiet_at > now else None

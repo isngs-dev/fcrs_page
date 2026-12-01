@@ -64,6 +64,15 @@ PHONE_ASK = ("And what's the best number to reach you? If you share it, our team
 EMAIL_ASK = ("Our team can follow up with more details on this. What's the best email to "
              "reach you?")
 # Shown to the model on every turn until they've shared an email: it picks the moment.
+# Tester feedback 2026-12-01: a paragraph for every question. A person asks about them first,
+# then says briefly how we'd help -- which makes them want to know more.
+DISCOVERY_GUIDANCE = (
+    "Talk like a person on the team, not a brochure: answer in two or three short sentences. "
+    "If the conversation doesn't yet show their situation (for a business: what they do, "
+    "where, and how they get customers today; for a homeowner: what's going on at their "
+    "home), end with one short, friendly question about it so you can tailor what you say "
+    "next. Once they've told you, tie your answers to what they said. Never ask more than "
+    "one question in a reply: if you ask about their situation, don't also ask for an email.")
 EMAIL_GUIDANCE = (
     "Until they've shared an email: when it would genuinely help them -- they want a price, "
     "a quote, availability, details to look over, or seem ready for a next step -- end your "
@@ -105,6 +114,9 @@ BOOKING_OFFER_DECLINED_REPLY = "No problem! What else can I help you with?"
 # The offer right after their number (2026-11-30): its own intent, so the readiness offer above
 # can still come once when they show they're ready; "yes"/"no" are handled the same way.
 NUMBER_OFFER_INTENT = "booking_offer_number"
+# The same offer with a call from the AI assistant now as the first choice (12-01).
+CALL_OFFER_INTENT = "call_or_book_offer"
+CALL_NOW_INTENT = "call_now"  # "call me now": the chat call rings without waiting
 _READY_RE = re.compile(
     r"\b(?:get(?:ting)? started|sign(?:ing)? up|go ahead|move forward|ready to"
     r"|(?:when|how soon|how quickly|how fast) (?:can|could|would) (?:you|we) "
@@ -313,14 +325,36 @@ def phone_ack_reply(first_name: str | None, *, consented: bool) -> str:
     return f"Thanks{who}, got it! What else can I help you with?"
 
 
-def booking_offer_reply(first_name: str | None, *, expert: str | None, business: bool) -> str:
+def booking_offer_reply(first_name: str | None, *, expert: str | None, business: bool,
+                        call_now: bool = False) -> str:
     """Their number is in (tester feedback 2026-11-30: "Our team will be in touch" let the chat
     go flat): offer the call with this chatbot's expert. "Yes" opens the booking card filled in.
-    ``business=False``: a chatbot for people, not businesses (homeowners)."""
+    ``business=False``: a chatbot for people, not businesses (homeowners). ``call_now``: the
+    calling agent is on and the number is call consent -- a call now is offered first
+    (tester feedback 2026-12-01: "There was no option of getting on a call")."""
     who = f", {first_name}" if first_name else ""
     about = "a strategy tailored to your business" if business else "exactly what you need"
+    if call_now:
+        return (f"Thanks{who}! Would you like a quick call from our AI assistant right now, or "
+                f"would you rather book a short call with our {expert or 'team'} to talk "
+                f"through {about}?")
     return (f"Thanks{who}! Would you like to book a short call with our {expert or 'team'} "
             f"to talk through {about}?")
+
+
+_CALL_NOW = re.compile(r"\b(?:now|right away|straight away|asap|quick call|the first(?: one)?"
+                       r"|call me|ai assistant)\b", re.I)
+_LATER = re.compile(r"\b(?:book|schedule|later|another (?:day|time)|tomorrow|meeting)\b", re.I)
+
+
+def wants_call_now(message: str) -> bool:
+    """Their answer to "a call now, or book one?" picks the call now."""
+    return bool(_CALL_NOW.search(message)) and not _LATER.search(message)
+
+
+def call_now_reply(phone: str) -> str:
+    return (f"Great! Our AI assistant will call you at {phone} in a moment. Talk to you "
+            "shortly!")
 
 
 async def visitor_lead(db: Database, claims: AuthClaims) -> Lead | None:
@@ -405,12 +439,16 @@ def deferred_question(messages: list[Any]) -> str | None:
 
 
 def personalize(prompt: list[ChatMessage], *, first_name: str | None,
-                deferred: str | None, ask_email: bool) -> list[ChatMessage]:
-    """Add name/email-ask guidance to the system message; re-ask the deferred question."""
+                deferred: str | None, ask_email: bool,
+                discover: bool = False) -> list[ChatMessage]:
+    """Add name/email-ask guidance to the system message; re-ask the deferred question.
+    ``discover``: no code-owned question follows the answer, so it may ask about them."""
     notes = []
     if first_name:
         notes.append(f"The visitor's first name is {first_name}. Use it naturally now and "
                      "then (not in every message).")
+    if discover:
+        notes.append(DISCOVERY_GUIDANCE)
     if ask_email:
         notes.append(EMAIL_GUIDANCE)
     if not notes and not deferred:

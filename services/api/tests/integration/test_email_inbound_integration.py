@@ -388,7 +388,7 @@ async def test_email_booking_exact_slot_with_authenticated_sender(env: dict[str,
     event = await db.fetchrow("SELECT starts_at, email FROM schedule_events")
     assert event is not None and event["starts_at"] == llm.start
     assert event["email"] == "jane@example.com"
-    assert await db.fetchval("SELECT count(*) FROM reminder_jobs") == 3
+    assert await db.fetchval("SELECT count(*) FROM reminder_jobs") == 4  # + follow-up
     assert "You're booked for" in mailer.sent[-1].body_text  # sent despite review mode
 
     # 2026-11-03: a college domain with a broken SPF record and no DKIM key kept getting

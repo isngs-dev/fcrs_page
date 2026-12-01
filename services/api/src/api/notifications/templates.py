@@ -162,9 +162,18 @@ def reminder_message(
     business = (business_name or "").strip()
     with_business = f" with {business}" if business else ""
     first_name = (visitor_name or "").strip().split(" ")[0]
+    signature = f"Rebecca\nAI assistant for {business}" if business else "Rebecca"
+    if offset == "followup":  # after the call (tester feedback 2026-12-01)
+        return (f"Following up on your call{with_business}", (
+            f"Hi {first_name or 'there'},\n\n"
+            f"Thank you for booking a call{with_business} ({when}). We hope it was helpful.\n\n"
+            "If we missed each other, or you'd like to talk again, just reply to this email "
+            "with a day and time that suits you and we'll set it up.\n\n"
+            "And if any questions came up after the call, reply here and our team will get "
+            "back to you.\n\n"
+            f"Kind regards,\n{signature}"))
     subject = f"Reminder: your call{with_business} is in {label}"
     meet_line = f"\nJoin the call: {meet_url}" if meet_url else ""
-    signature = f"Rebecca\nAI assistant for {business}" if business else "Rebecca"
     body = (
         f"Hi {first_name or 'there'},\n\n"
         f"This is a friendly reminder that your call{with_business} is coming up in "

@@ -415,7 +415,9 @@ async def test_a_call_booked_on_the_form_is_recorded_and_the_lead_is_rung(
     # 2026-11-16: Rebecca sends this call's reminders too (the site's own were broken).
     reminders = {r["offset"]: (r["status"], r["run_at"]) for r in await db.fetch(
         'SELECT "offset", status, run_at FROM reminder_jobs WHERE tenant_id = $1', a)}
-    assert set(reminders) == {"3d", "24h", "1h"}
+    assert set(reminders) == {"3d", "24h", "1h", "followup"}
+    # 12-01: and a follow-up an hour after the 30-minute call
+    assert reminders["followup"] == ("pending", starts + timedelta(minutes=90))
     assert reminders["24h"] == ("pending", starts - timedelta(hours=24))
     assert reminders["1h"] == ("pending", starts - timedelta(hours=1))
     assert await db.fetchval("SELECT count(*) FROM reminder_jobs WHERE tenant_id = $1", b) == 0

@@ -1050,3 +1050,155 @@ async def test_a_number_that_cant_exist_is_asked_again_and_the_real_one_is_conse
     call = await db.fetchrow("SELECT wording FROM contact_consents "
                              "WHERE tenant_id = $1 AND channel = 'call'", tenant)
     assert call is not None and call["wording"] == ic.PHONE_ASK
+
+
+async def test_a_known_visitor_is_never_asked_for_their_details_again(
+    chat: dict[str, Any],
+) -> None:
+    """Tester feedback 2026-12-01: name and email given at the start, then "share your name and
+    email below" when the bot couldn't answer -- the same details asked for twice. The card is
+    filled in, and the reply says where the team will reach them."""
+    db, visitor, provider = chat["db"], chat["visitor"], chat["provider"]
+
+    async def say(text: str, conversation_id: str | None) -> Any:
+        return await service.answer_turn(db, visitor, message=text,
+                                         conversation_id=conversation_id)
+
+    conv = (await say("Do you fix leaks?", None)).conversation_id
+    await say("Patricia", conv)
+    await say("patricia@example.com", conv)
+
+    async def no_answer(messages: list[Any], **_: Any) -> Completion:
+        return Completion(text=service._NO_ANSWER_SENTINEL, model="m", input_tokens=1,
+                          output_tokens=1)
+
+    provider.generate = no_answer
+    turn = await say("I have a set call on the 30th", conv)
+    assert turn.decision == "escalate"
+    assert "name and email" not in turn.reply and "patricia@example.com" in turn.reply
+    assert turn.prefill is not None
+    assert (turn.prefill["name"], turn.prefill["email"]) == ("Patricia", "patricia@example.com")
+
+
+async def test_a_new_visitor_still_gets_the_plain_escalate(chat: dict[str, Any]) -> None:
+    db, visitor, provider = chat["db"], chat["visitor"], chat["provider"]
+
+    async def no_answer(messages: list[Any], **_: Any) -> Completion:
+        return Completion(text=service._NO_ANSWER_SENTINEL, model="m", input_tokens=1,
+                          output_tokens=1)
+
+    provider.generate = no_answer
+    conv = (await service.answer_turn(db, visitor, message="Hi")).conversation_id
+    turn = await service.answer_turn(db, visitor, message="Can you do my state?",
+                                     conversation_id=conv)
+    assert turn.reply == service._ESCALATE_REPLY and turn.prefill is None
+
+
+async def test_answers_ask_about_them_unless_another_question_is_already_added(
+    chat: dict[str, Any],
+) -> None:
+    db, visitor, provider = chat["db"], chat["visitor"], chat["provider"]
+
+    async def say(text: str, conversation_id: str | None) -> Any:
+        return await service.answer_turn(db, visitor, message=text,
+                                         conversation_id=conversation_id)
+
+    conv = (await say("How do you get me more roof inspections?", None)).conversation_id
+    await say("Patricia", conv)  # the deferred question is answered now
+    assert ic.DISCOVERY_GUIDANCE in provider.prompts[-1][0].content
+    await say("Sure, it's patricia@example.com -- and how much is it?", conv)  # number asked
+    assert ic.DISCOVERY_GUIDANCE not in provider.prompts[-1][0].content
+
+
+async def _calls_on(db: Database, tenant: str) -> None:
+    from api.call_agent.repository import upsert_call_config
+
+    admin = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=tenant)
+    await upsert_call_config(db, admin, auth_token=uuid4().hex, values={
+        "enabled": True, "plivo_auth_id": "MAXXXXXXXXXXXXXXXXXX", "from_number": "+17865550000",
+        "transfer_number": None, "company_name": "Roof Engine", "voice": "Polly.Joanna-Neural",
+        "voice_model": None, "voicemail_policy": "hangup", "voicemail_message": None,
+        "max_call_seconds": 300, "max_concurrent_calls": 2, "recording_enabled": True,
+        "expert_title": "marketing expert"})
+    from datetime import time as dtime
+
+    from api.agents.repository import AgentSettings, upsert_agent_settings
+
+    await upsert_agent_settings(db, admin, AgentSettings(  # calling hours: all day
+        enabled_channels=("call", "email"), inbound_auto_enabled=True,
+        physical_address="1 Main St", call_window_start=dtime(0, 0),
+        call_window_end=dtime(23, 59)))
+
+
+async def test_with_calls_on_a_call_now_is_offered_and_rings_at_once(
+    chat: dict[str, Any],
+) -> None:
+    """Tester feedback 2026-12-01: "There was no option of getting on a call. It was only to
+    schedule." With the calling agent on and the number given after the disclosure, the offer
+    is a call from the AI assistant now or a booking; "call me now" rings without waiting for
+    the chat to go quiet."""
+    from datetime import UTC, datetime
+
+    db, visitor, tenant = chat["db"], chat["visitor"], chat["tenant"]
+    await _calls_on(db, tenant)
+    say = _sayer(db, visitor)
+    for text in ("Do you fix leaks?", "Patricia", "patricia@example.com"):
+        await say(text)
+    offer = await say("786 823 3553")
+    assert offer.reply == ic.booking_offer_reply("Patricia", expert="marketing expert",
+                                                 business=True, call_now=True)
+    assert offer.intent == ic.CALL_OFFER_INTENT
+    now = await say("Call me now please")
+    assert now.reply == ic.call_now_reply("+17868233553") and now.intent == ic.CALL_NOW_INTENT
+    await dispatch.dispatch_events(db, limit=500)  # the chat call is planned
+    task = await db.fetchrow(
+        "SELECT t.task_id, t.scheduled_at FROM outreach_tasks t JOIN outreach_plans p "
+        "USING (tenant_id, plan_id) WHERE p.tenant_id = $1 AND t.channel = 'call' "
+        "ORDER BY t.step_index LIMIT 1", tenant)
+    assert task is not None and task["scheduled_at"] <= datetime.now(UTC)
+    from api.agents.outreach_repository import ClaimedTask
+
+    row = await db.fetchrow(
+        "SELECT t.tenant_id, t.task_id, t.plan_id, p.contact_id, t.channel, t.goal, t.intent, "
+        "t.attempts, t.max_attempts, t.step_index FROM outreach_tasks t "
+        "JOIN outreach_plans p USING (tenant_id, plan_id) WHERE t.task_id = $1", task["task_id"])
+    assert row is not None
+    wait = await dispatch.chat_call_wait(db, AuthClaims(subject="system", role=Role.CLIENT_ADMIN,
+                                                        tenant_id=tenant),
+                                         ClaimedTask(**dict(row)), datetime.now(UTC))
+    assert wait is None  # rings now: not held until the chat goes quiet
+
+
+async def test_with_calls_off_only_the_booking_is_offered(chat: dict[str, Any]) -> None:
+    db, visitor = chat["db"], chat["visitor"]
+    say = _sayer(db, visitor)
+    for text in ("Do you fix leaks?", "Patricia", "patricia@example.com"):
+        await say(text)
+    offer = await say("786 823 3553")
+    assert offer.reply == ic.booking_offer_reply("Patricia", expert=None, business=True)
+    assert offer.intent == ic.NUMBER_OFFER_INTENT
+
+
+async def test_outside_the_calling_hours_only_the_booking_is_offered(
+    chat: dict[str, Any],
+) -> None:
+    """"Right now" can't be promised when the call would wait until morning."""
+    from datetime import UTC, datetime, timedelta
+    from datetime import time as dtime
+    from zoneinfo import ZoneInfo
+
+    from api.agents.repository import AgentSettings, upsert_agent_settings
+
+    db, visitor, tenant = chat["db"], chat["visitor"], chat["tenant"]
+    await _calls_on(db, tenant)
+    later = (datetime.now(UTC).astimezone(ZoneInfo("America/New_York")) + timedelta(hours=3))
+    await upsert_agent_settings(db, AuthClaims(subject="admin", role=Role.CLIENT_ADMIN,
+                                               tenant_id=tenant), AgentSettings(
+        enabled_channels=("call", "email"), inbound_auto_enabled=True,
+        physical_address="1 Main St", call_window_start=dtime(later.hour, 0),
+        call_window_end=dtime(later.hour, 30)))
+    say = _sayer(db, visitor)
+    for text in ("Do you fix leaks?", "Patricia", "patricia@example.com"):
+        await say(text)
+    offer = await say("786 823 3553")
+    assert offer.intent == ic.NUMBER_OFFER_INTENT and "right now" not in offer.reply

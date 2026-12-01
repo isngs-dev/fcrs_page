@@ -313,7 +313,7 @@ async def test_full_call_disclosure_recording_booking_and_settlement(env: dict[s
     assert booked.startswith("You're booked for")
     assert await db.fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1", a) == 1
     assert await db.fetchval("SELECT count(*) FROM reminder_jobs r JOIN schedule_events e "
-                             "USING (tenant_id, event_id) WHERE e.tenant_id = $1", a) == 3
+                             "USING (tenant_id, event_id) WHERE e.tenant_id = $1", a) == 4
 
     await _webhook(env, call_id, "hangup", {"CallUUID": "uuid-1", "Duration": "95",
                                             "CallStatus": "completed"})

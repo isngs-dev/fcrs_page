@@ -248,3 +248,13 @@ def test_a_number_that_cant_exist_is_not_taken_and_is_asked_again() -> None:
     assert not ic.bad_phone_in("my zip is 33101")
     assert ic.PHONE_RETRY_REPLY.endswith(ic.PHONE_ASK)  # the consent wording, exactly
     assert "country code" in ic.PHONE_RETRY_REPLY
+
+
+def test_discovery_guidance_asks_about_them_once_and_never_with_another_question() -> None:
+    """Tester feedback 2026-12-01: a paragraph for every question; a person would first ask
+    about their business, then say briefly how we'd help."""
+    prompt = [ChatMessage(role="system", content="Rules."), ChatMessage(role="user", content="Hi")]
+    out = ic.personalize(prompt, first_name=None, deferred=None, ask_email=False, discover=True)
+    assert ic.DISCOVERY_GUIDANCE in out[0].content
+    assert "one question" in ic.DISCOVERY_GUIDANCE and "short" in ic.DISCOVERY_GUIDANCE
+    assert ic.personalize(prompt, first_name=None, deferred=None, ask_email=False) is prompt

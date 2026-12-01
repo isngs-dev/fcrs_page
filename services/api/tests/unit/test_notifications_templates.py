@@ -225,3 +225,14 @@ def test_a_manage_link_is_preferred_over_calendly_and_nothing_empty_is_shown() -
     assert "https://api.example.com/public/bookings/tok" in body
     assert "calendly.com" not in body
     assert "What we'll cover" not in body and "help us prepare" not in body
+
+
+def test_the_follow_up_after_the_call_thanks_them_and_offers_a_new_time() -> None:
+    """Tester feedback 2026-12-01: "I did not attend ... I have not received any update"."""
+    subject, body = reminder_message(
+        offset="followup", starts_at=datetime(2026, 11, 30, 17, 0, tzinfo=UTC),
+        timezone="America/New_York", business_name="Roof Engine", visitor_name="Patricia Lee")
+    assert subject == "Following up on your call with Roof Engine"
+    assert body.startswith("Hi Patricia,")
+    assert "missed each other" in body and "reply to this email" in body
+    assert "coming up" not in body and "Reminder" not in subject

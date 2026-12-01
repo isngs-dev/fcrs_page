@@ -819,8 +819,8 @@ async def test_post_book_creates_three_reminder_jobs() -> None:
     assert response.status_code == 201
     event_id = response.json()["event_id"]
     reminders = [j for j in db._reminder_jobs.values() if j["event_id"] == event_id]
-    assert len(reminders) == 3
-    assert {j["offset"] for j in reminders} == {"3d", "24h", "1h"}
+    assert len(reminders) == 4  # + the follow-up (12-01)
+    assert {j["offset"] for j in reminders} == {"3d", "24h", "1h", "followup"}
     assert all(j["tenant_id"] == _TENANT_ID for j in reminders)
 
 
@@ -903,7 +903,7 @@ async def test_post_book_no_calendar_configured_still_creates_three_reminder_row
     assert response.status_code == 201
     event_id = response.json()["event_id"]
     reminders = [j for j in db._reminder_jobs.values() if j["event_id"] == event_id]
-    assert len(reminders) == 3
+    assert len(reminders) == 4  # + the follow-up (12-01)
 
 
 # ---------------------------------------------------------------------------
