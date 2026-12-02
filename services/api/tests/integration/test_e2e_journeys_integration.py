@@ -363,7 +363,7 @@ async def test_h2_outbound_csv_to_ai_call_to_booked(env: dict[str, Any]) -> None
     await _plivo(env, call_id, "turn", {"Speech": "the earliest you have", "CallUUID": "u-1"})
     booked = call_service.spoken_text(await _plivo(env, call_id, "turn", {
         "Speech": "yes", "CallUUID": "u-1"}))  # the one final check, ana@example.com included
-    assert booked.startswith("You're booked for")
+    assert booked.startswith("You're booked")
     await _plivo(env, call_id, "hangup", {"CallUUID": "u-1", "Duration": "120",
                                           "CallStatus": "completed"})
 

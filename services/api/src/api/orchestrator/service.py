@@ -278,7 +278,19 @@ _GROUNDING_SYSTEM_PROMPT = (
     "are made in the booking form, which opens when they ask to book. When the visitor tells "
     "you what they need rather than asking a question (for example, more leads for their "
     "business) and the context shows we offer it, open with one short line such as \"Sure, "
-    "we can help with that.\" and then explain how -- this one line is not filler."
+    "we can help with that.\" and then explain how -- this one line is not filler. "
+    # Owner, 2026-12-02: as on the calls (T16) -- "how exactly will you help me?" gets one
+    # example walked through, not the feature list again.
+    "When the visitor asks how it works or how exactly you would help them, or asks again "
+    "about something already explained in this conversation, don't repeat what you said "
+    "before: walk them through one short example of it working for someone like them, step "
+    "by step, in 3 or 4 short sentences, using only what the context says the service does: "
+    "for a business, one customer it wants to win -- how that person finds them, what happens "
+    "when they reach out, and what the business ends up with; for anyone else, what they "
+    "would do and what happens next. Make it a little story, not a list of features: start "
+    "with the everyday moment that person needs it (what just happened to them) and follow "
+    "them through. Present it as an example, never as a real customer, and add no numbers, "
+    "results, names or promises the context doesn't give."
     + _FORMATTING_RULES
 )
 

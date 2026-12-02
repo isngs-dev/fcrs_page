@@ -1131,6 +1131,13 @@ def test_prompts_require_renderable_formatting_and_grounded_sentinel_only() -> N
     assert _CHITCHAT_SYSTEM_PROMPT == chitchat
 
 
+def test_a_how_exactly_question_in_chat_gets_one_example() -> None:
+    """Owner, 2026-12-02: the calls' example answer, in the chat too."""
+    assert "don't repeat what you said before" in _GROUNDING_SYSTEM_PROMPT
+    assert "one short example" in _GROUNDING_SYSTEM_PROMPT
+    assert "never as a real customer" in _GROUNDING_SYSTEM_PROMPT
+
+
 # -- S10.3: guardrail block on chit-chat ----------------------------------------------
 
 

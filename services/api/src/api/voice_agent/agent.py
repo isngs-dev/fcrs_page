@@ -84,6 +84,17 @@ _VOICE_SYSTEM_PROMPT = (
     "greets or thanks you, reply briefly and ask how you can help. If the caller asks a "
     "broad question about the business or its service (what else they should know, or to "
     "tell them more), give a short summary of the most useful points from the context. "
+    # Owner, 2026-12-02: "how exactly will you help me get more leads?" got the same feature
+    # list again (and the prices a third time); an example is what builds trust on a call.
+    # Replayed live on Kaustubh's call: 4 of 4 answers walked through one homeowner.
+    "When the caller asks how it works or how exactly you would help them, or asks again "
+    "about something already explained on this call, don't repeat what you said before: "
+    "walk them through one short example of it working for someone like them, step by step, "
+    "in 3 or 4 short sentences, using only what the context says the service does: for a "
+    "business, one customer it wants to win -- how that person finds them, what happens when "
+    "they reach out, and what the business ends up with; for anyone else, what they would "
+    "do and what happens next. Present it as an example, never as a real customer, and add "
+    "no numbers, results, names or promises the context doesn't give. "
     # Live call 2026-11-19: "gaining leads using meta ads" was handed off though the FAQ
     # answered "Do you run Facebook and Instagram ads?" (replayed: 3 of 5 missed; 5 of 5
     # answered with this, and questions the context can't answer still hand off).

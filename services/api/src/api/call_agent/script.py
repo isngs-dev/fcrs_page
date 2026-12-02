@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
+from difflib import SequenceMatcher
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -559,6 +560,9 @@ EMAIL_ASK_LINE = ("What email should I send the booking details to? "
 EMAIL_RETRY_LINE = ("Sorry, I want to get it exactly right. Could you spell the email for me, "
                     "letter by letter?")
 EMAIL_TRIES = 3  # then it is booked anyway and the team sends the details
+# They paused mid-spelling ("...i s n g s dot"): let them finish, don't ask for it all again
+# (live 2026-11-30: "Sorry, could you spell it" cut in twice).
+EMAIL_GO_ON_LINE = "Okay, go on."
 SYNC_FAILED_LINE = ("I couldn't confirm that time in our calendar, so our team will reach out to "
                     "book it with you. Thanks, goodbye.")
 
@@ -918,8 +922,9 @@ def spoken_name(text: str) -> str | None:
 
 
 def booked_line(slot: datetime, timezone: str, *, emailed: bool = True,
-                link: bool = False) -> str:
-    when = f"You're booked for {say_time(slot, timezone)}."
+                link: bool = False, said_already: bool = False) -> str:
+    """``said_already``: the final check just read the time -- not straight back (2026-12-02)."""
+    when = "You're booked." if said_already else f"You're booked for {say_time(slot, timezone)}."
     if not emailed:
         return f"{when} Our team will send you the meeting details. {INVITE}"
     if link:
@@ -1108,6 +1113,27 @@ _EMAIL_WORDS = {"dot": ".", "period": ".", "point": ".", "at": "@", "underscore"
                 "dash": "-", "hyphen": "-", "zero": "0", "one": "1", "two": "2", "three": "3",
                 "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9"}
 _EMAIL_FILLER = {"capital", "small", "lowercase", "uppercase", "letter"}
+# A spelled letter that came through as a word ("Kane, a u s e u b h": live 2026-11-30) -- only
+# right before another spelled letter, so "kane dot smith" stays a name.
+_LETTER_WORDS = {"kay": "k", "kane": "k", "jay": "j", "bee": "b", "cee": "c", "dee": "d",
+                 "gee": "g", "pee": "p", "tee": "t", "vee": "v", "zee": "z", "zed": "z",
+                 "eye": "i", "aitch": "h", "ess": "s", "cue": "q", "ex": "x"}
+_LETTER_WORD = re.compile(rf"\b({'|'.join(_LETTER_WORDS)})\b,?(?=\s+[a-z0-9]\b(?!'))")
+
+
+def match_name(email: str, name: str | None) -> str:
+    """The address with a spelled start close to their first name put right: the phone line
+    garbles single letters, so "kaustubh" was heard as kausdubn / kauspubh / kauseubh (live
+    2026-11-30) and the booking went to the wrong address. The read-back still checks it."""
+    first = re.sub(r"[^a-z]", "", (name or "").split(" ")[0].lower())
+    local, _, domain = email.partition("@")
+    lead = re.match(r"[a-z]+", local)
+    if len(first) < 5 or not lead or lead.group() == first:
+        return email
+    said = lead.group()
+    close = (said[0] == first[0] and abs(len(said) - len(first)) <= 1
+             and SequenceMatcher(None, said, first).ratio() >= 0.75)
+    return f"{first}{local[len(said):]}@{domain}" if close else email
 
 
 def parse_spoken_email(text: str) -> str | None:
@@ -1124,6 +1150,7 @@ def parse_spoken_email(text: str) -> str | None:
     t = re.sub(r"\bat (?:the )?rate(?: of)?\b", " at ", t)
     t = re.sub(r"\b([a-z0-9]) as in \w+", r"\1", t)
     t = re.sub(r"\bdouble ([a-z0-9])\b", r"\1\1", t)
+    t = _LETTER_WORD.sub(lambda m: _LETTER_WORDS[m.group(1)], t)
     parts: list[str] = []
     for raw in t.split():
         word = raw.strip(",;:!?")
@@ -1160,6 +1187,25 @@ def email_fragment(text: str) -> str | None:
     while tail and tail[0] in ("at", "dot"):  # "...send it to" -- "to" ended it, "at" isn't theirs
         tail.pop(0)
     return " ".join(tail) if sum(len(w) == 1 for w in tail) >= 3 else None
+
+
+_TLDS = {"com", "net", "org", "in", "io", "co", "us", "edu", "gov", "info", "biz", "ai", "uk"}
+
+
+def spoken_domain(text: str) -> str | None:
+    """A domain said on its own -- the fix to the address just read back ("a different one.
+    It's i s n g s dot com": live 2026-11-30, the name part was right and only the domain
+    was misheard). ``None`` unless it ends in a known ending and has no "at"."""
+    tail: list[str] = []
+    for word in reversed([w.strip(",.;:!?") for w in text.lower().split()]):
+        if not re.fullmatch(r"[a-z0-9]+", word) or word in _NOT_EMAIL_WORDS:
+            break
+        tail.insert(0, word)
+    if "dot" not in tail or "at" in tail:
+        return None
+    email = parse_spoken_email("x at " + " ".join(tail))
+    domain = email.partition("@")[2] if email else ""
+    return domain if domain.rsplit(".", 1)[-1] in _TLDS else None
 
 
 # Said as words; any other domain is spelled out like the rest of the address.
@@ -1228,6 +1274,7 @@ class CallState:
     checked: str | None = None  # the slot whose day and time were read back (2026-11-30)
     email_part: str | None = None  # an address spelled up to a pause: the rest comes next
     options: list[str] = field(default_factory=list)  # free times she offered (ISO, UTC)
+    offered: list[str] = field(default_factory=list)  # emails read back: never re-guessed
 
     def to_json(self) -> dict[str, Any]:
         return {"stage": self.stage, "day": self.day, "at": self.at, "zone": self.zone,
@@ -1244,7 +1291,7 @@ class CallState:
                 "qual_heard": self.qual_heard, "qual_named": self.qual_named,
                 "qual_offer": self.qual_offer, "callback_day": self.callback_day,
                 "callback_at": self.callback_at, "checked": self.checked,
-                "email_part": self.email_part, "options": self.options}
+                "email_part": self.email_part, "options": self.options, "offered": self.offered}
 
     @classmethod
     def from_json(cls, data: dict[str, Any] | None) -> CallState:
@@ -1274,4 +1321,5 @@ class CallState:
                    qual_offer=bool(data.get("qual_offer", False)),
                    callback_day=data.get("callback_day"), callback_at=data.get("callback_at"),
                    checked=data.get("checked"), email_part=data.get("email_part"),
-                   options=list(data.get("options") or []))
+                   options=list(data.get("options") or []),
+                   offered=list(data.get("offered") or []))

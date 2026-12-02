@@ -310,7 +310,7 @@ async def test_full_call_disclosure_recording_booking_and_settlement(env: dict[s
     confirm = service.spoken_text(await _say(env, call_id, "whatever is earliest"))
     assert confirm.startswith("Just to confirm") and script.say_email("jane@example.com") in confirm
     booked = service.spoken_text(await _say(env, call_id, "Yes please"))
-    assert booked.startswith("You're booked for")
+    assert booked.startswith("You're booked")
     assert await db.fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1", a) == 1
     assert await db.fetchval("SELECT count(*) FROM reminder_jobs r JOIN schedule_events e "
                              "USING (tenant_id, event_id) WHERE e.tenant_id = $1", a) == 4
@@ -401,7 +401,7 @@ async def test_caller_names_the_time_and_the_email_the_meet_link_goes_to(
                                                          "dot com"))
     assert heard == script.email_check_line("jane.doe@gmail.com")  # the time was read already
     booked = service.spoken_text(await _say(env, call_id, "yes"))
-    assert booked.startswith("You're booked for") and "meeting link" in booked
+    assert booked.startswith("You're booked") and "meeting link" in booked
 
     event = await db.fetchrow("SELECT event_id, email, timezone, meet_url, calendar_ref "
                               "FROM schedule_events WHERE tenant_id = $1", a)
@@ -432,7 +432,8 @@ async def test_the_callers_own_time_is_booked_with_one_confirmation(env: dict[st
     assert final == _final(slot, "America/New_York", "jane@example.com")
 
     end = await _say(env, call_id, "yes")
-    assert service.spoken_text(end) == script.booked_line(slot, "America/New_York")
+    assert service.spoken_text(end) == script.booked_line(
+        slot, "America/New_York", said_already=True)  # the check just said it (12-02)
     # Owner, 2026-11-14: booked, then she invites their questions instead of hanging up.
     assert not end.endswith("<Hangup/></Response>")
     event = await db.fetchrow("SELECT starts_at, timezone, email FROM schedule_events "
@@ -600,7 +601,7 @@ async def test_a_day_weeks_away_can_be_booked(env: dict[str, Any]) -> None:
     final = service.spoken_text(await _say(env, call_id, f"{day:%B} {day.day} at 3 pm"))
     slot = datetime.combine(day, dtime(15), tzinfo=_NY)
     assert final == _final(slot, "America/New_York", "jane@example.com")
-    assert service.spoken_text(await _say(env, call_id, "yes")).startswith("You're booked for")
+    assert service.spoken_text(await _say(env, call_id, "yes")).startswith("You're booked")
 
 
 async def test_the_earliest_time_is_given_only_when_they_ask_for_it(env: dict[str, Any]) -> None:
@@ -1013,15 +1014,17 @@ async def test_the_final_check_confirms_name_company_and_email_and_a_new_email_s
         env, call_id, "no, use k a u s t u b h dot b one at gmail dot com instead"))
     assert heard == script.email_check_line("kaustubh.b1@gmail.com")  # the email alone (11-30)
     assert service.spoken_text(await _say(env, call_id, "yes that's right")).startswith(
-        "You're booked for")
+        "You're booked")
     assert await db.fetchval("SELECT email FROM schedule_events WHERE tenant_id = $1",
                              a) == "kaustubh.b1@gmail.com"
     assert await db.fetchval("SELECT email FROM contacts WHERE contact_id = $1",
                              cid) == "kaustubh.b1@gmail.com"  # the follow-ups use it too
 
 
-async def _at_final_check(env: dict[str, Any], tenant: str) -> tuple[str, str, datetime]:
-    call_id, cid = await _form_call(env, tenant, {"service": "SEO", "company": "Lee Roofing"})
+async def _at_final_check(env: dict[str, Any], tenant: str, name: str = "Jane Doe"
+                          ) -> tuple[str, str, datetime]:
+    call_id, cid = await _form_call(env, tenant, {"service": "SEO", "company": "Lee Roofing"},
+                                    name=name)
     await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
     await _say(env, call_id, "Sure, how much is a repair?")
     await _say(env, call_id, "I'd like to book a time")
@@ -1029,7 +1032,7 @@ async def _at_final_check(env: dict[str, Any], tenant: str) -> tuple[str, str, d
     three = datetime.combine(day, dtime(15), tzinfo=_NY)
     final = service.spoken_text(await _say(env, call_id, "tomorrow at 3 pm"))
     assert final == script.final_check_line(three, "America/New_York", "jane@example.com",
-                                            who="Jane Doe from Lee Roofing")
+                                            who=f"{name} from Lee Roofing")
     return call_id, cid, three
 
 
@@ -1044,7 +1047,7 @@ async def test_also_send_it_to_my_other_mail_asks_for_it_and_both_get_the_detail
     assert asked == script.EXTRA_EMAIL_ASK
     both = service.spoken_text(await _say(env, call_id, "v i n i t h at isngs dot com"))
     assert both == script.email_check_line("jane@example.com", extra="vinith@isngs.com")
-    assert service.spoken_text(await _say(env, call_id, "yes")).startswith("You're booked for")
+    assert service.spoken_text(await _say(env, call_id, "yes")).startswith("You're booked")
     sent = {r["recipient"] for r in await db.fetch(
         "SELECT recipient FROM notification_jobs WHERE tenant_id = $1 AND "
         "payload->>'kind' = 'booking_confirm'", a)}
@@ -1098,7 +1101,7 @@ async def test_a_call_booking_confirms_with_their_agenda_a_prep_question_and_a_m
     await _say(env, call_id, "I'd like to book a time")
     await _say(env, call_id, "tomorrow at 3 pm")
     assert service.spoken_text(await _say(env, call_id, "yes that's right")).startswith(
-        "You're booked for")
+        "You're booked")
     body = await db.fetchval("SELECT body FROM notification_jobs WHERE tenant_id = $1 AND "
                              "payload->>'kind' = 'booking_confirm'", a)
     assert "What we'll cover:\n- SEO\n- We need more leads" in body
@@ -1310,7 +1313,7 @@ async def test_a_failed_notice_to_the_owner_never_loses_the_booking(
     monkeypatch.setattr(service, "enqueue_notification", picky)
     call_id = await _book_on_a_call(env, monkeypatch)
     end = await _say(env, call_id, "yes")
-    assert service.spoken_text(end).startswith("You're booked for")
+    assert service.spoken_text(end).startswith("You're booked")
     assert await db.fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1", a) == 1
     assert await db.fetchval("SELECT count(*) FROM notification_jobs WHERE tenant_id = $1 "
                              "AND recipient = 'jane@example.com'", a) == 1
@@ -1561,7 +1564,7 @@ async def test_rescheduling_books_the_new_time_and_asks_the_team_to_cancel_the_o
     final = service.spoken_text(await _say(env, call_id, f"{new_day:%B} {new_day.day} at 4 pm"))
     assert final == _final(new, "America/New_York", "jane@example.com")
     booked = service.spoken_text(await _say(env, call_id, "yes"))
-    assert booked.startswith("You're booked for")
+    assert booked.startswith("You're booked")
 
     rows = {r["event_id"]: (r["status"], r["source"], r["starts_at"]) for r in await db.fetch(
         "SELECT event_id, status, source, starts_at FROM schedule_events WHERE tenant_id = $1", a)}
@@ -2993,7 +2996,7 @@ async def test_no_its_the_right_email_books_it(env: dict[str, Any]) -> None:
     await _say(env, call_id, "I'd like to book a time")
     await _say(env, call_id, "tomorrow at 3 pm")
     booked = service.spoken_text(await _say(env, call_id, "No. It's the right email."))
-    assert booked.startswith("You're booked for")
+    assert booked.startswith("You're booked")
 
 
 async def test_two_questions_she_cannot_answer_never_end_the_call(env: dict[str, Any]) -> None:
@@ -3123,7 +3126,7 @@ async def test_the_tester_call_of_11_30_confirms_the_email_alone_and_books_on_go
     joined = service.spoken_text(await _say(env, call_id, "dot b 1 at i s n g s dot com."))
     assert joined == script.email_check_line("kaustubh.b1@isngs.com")  # the email alone
     assert service.spoken_text(await _say(env, call_id, "That's the right 1.")).startswith(
-        "You're booked for")
+        "You're booked")
     assert await db.fetchval("SELECT email FROM schedule_events WHERE tenant_id = $1",
                              a) == "kaustubh.b1@isngs.com"
     bye = service.spoken_text(await _say(env, call_id, "No. That would be all."))
@@ -3133,7 +3136,7 @@ async def test_the_tester_call_of_11_30_confirms_the_email_alone_and_books_on_go
 async def test_go_ahead_and_book_it_books_it(env: dict[str, Any]) -> None:
     call_id, _, _ = await _at_final_check(env, env["a"])
     booked = service.spoken_text(await _say(env, call_id, "You can go ahead and book it."))
-    assert booked.startswith("You're booked for")
+    assert booked.startswith("You're booked")
 
 
 # -- Live calls of 2026-11-30 afternoon: Rahat's booking, Dinesh's call before his meeting ---
@@ -3340,3 +3343,46 @@ async def test_the_failed_reason_is_on_the_calls_list_for_that_tenant_only(
     assert [c["summary"] for c in mine.json()] == [script.dial_failed_line("TELNYX_403")]
     theirs = await env["client"].get("/admin/outreach/calls", cookies=_cookie(b))
     assert theirs.json() == []  # tenant B never sees A's failed call
+
+
+# -- Kaustubh's call of 2026-11-30, from the recording (owner, 2026-12-02) -------------------
+
+async def test_kaustubhs_misheard_spelling_is_put_right_from_his_name(env: dict[str, Any]) -> None:
+    """The recording: "k a u s d u b n?" / "dot b 1 at ..." -- letters garbled by the line, and
+    the booking went to kaneauseubh.b1@isngs.com. Now a pause gets "Okay, go on.", the name
+    he gave puts the letters right, and the booked line doesn't repeat the time."""
+    db, a = env["db"], env["a"]
+    call_id, _, three = await _at_final_check(env, a, name="Kaustubh B")
+    go_on = service.spoken_text(await _say(
+        env, call_id, "It's actually different. Can you send it to k a u s d u b n?"))
+    assert go_on == script.EMAIL_GO_ON_LINE
+    heard = service.spoken_text(await _say(env, call_id, "dot b 1 at i s n g s dot com."))
+    assert heard == script.email_check_line("kaustubh.b1@isngs.com")
+    booked = service.spoken_text(await _say(env, call_id, "That's the right 1."))
+    assert booked.startswith("You're booked.") and f"{three:%B}" not in booked
+    assert await db.fetchval("SELECT email FROM schedule_events WHERE tenant_id = $1",
+                             a) == "kaustubh.b1@isngs.com"
+    assert await db.fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1",
+                             env["b"]) == 0  # tenant B untouched
+
+
+async def test_only_the_domain_fixes_the_address_just_read_back(env: dict[str, Any]) -> None:
+    """The recording: "I'd like you to use a different one. It's i s n g s dot" / "com." -- he
+    was fixing the domain; she asked him to spell the whole address again."""
+    call_id, _, _ = await _at_final_check(env, env["a"], name="Kaustubh B")
+    await _say(env, call_id, "no, use k a u s t u b h dot b 1 at gmail dot com")
+    go_on = service.spoken_text(await _say(
+        env, call_id, "I'd like you to use a different 1. It's i s n g s dot"))
+    assert go_on == script.EMAIL_GO_ON_LINE
+    fixed = service.spoken_text(await _say(env, call_id, "com."))
+    assert fixed == script.email_check_line("kaustubh.b1@isngs.com")
+
+
+async def test_a_name_guess_they_turned_down_is_not_guessed_again(env: dict[str, Any]) -> None:
+    """Their address really is close to, not equal to, their name: once the guess was read back
+    and they spelled it again, what they spell is used."""
+    call_id, _, _ = await _at_final_check(env, env["a"], name="Kaustubh B")
+    guess = service.spoken_text(await _say(env, call_id, "no, use k a u s t u b at gmail dot com"))
+    assert guess == script.email_check_line("kaustubh@gmail.com")
+    theirs = service.spoken_text(await _say(env, call_id, "no, it's k a u s t u b at gmail dot com"))
+    assert theirs == script.email_check_line("kaustub@gmail.com")

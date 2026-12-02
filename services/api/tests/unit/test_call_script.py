@@ -1083,3 +1083,31 @@ def test_wanting_to_ask_something_is_wanting_information() -> None:
     ("I mean recorded and kept", "why is this call being recorded", False)])
 def test_what_counts_as_an_echo_of_their_last_words(text: str, before: str, echo: bool) -> None:
     assert script.echoes(text, before) is echo
+
+
+# -- Kaustubh's call of 2026-11-30, from the recording (owner, 2026-12-02) -------------------
+
+def test_a_letter_heard_as_a_word_before_spelled_letters_is_that_letter() -> None:
+    """Live: "K" came through as "Kane" ("Kane, a u s e u b h dot b 1 at ...")."""
+    assert script.parse_spoken_email("Kane, a u s e u b h dot b 1 at i s n g s dot com.") == (
+        "kauseubh.b1@isngs.com")
+    assert script.parse_spoken_email("kane dot smith at gmail dot com") == "kane.smith@gmail.com"
+
+
+def test_a_spelled_address_close_to_their_name_is_their_name() -> None:
+    """The phone line garbles single letters (t -> d / p / e, h -> n): three spellings of
+    "kaustubh" all came out wrong, and the booking went to kaneauseubh.b1@isngs.com."""
+    for heard in ("kausdubn.b1@isngs.com", "kauspubh.b1@isngs.com", "kauseubh.b1@isngs.com"):
+        assert script.match_name(heard, "Kaustubh") == "kaustubh.b1@isngs.com"
+    assert script.match_name("kaustubh.b1@isngs.com", "Kaustubh") == "kaustubh.b1@isngs.com"
+    assert script.match_name("kaushik.b1@isngs.com", "Kaustubh") == "kaushik.b1@isngs.com"
+    assert script.match_name("dan@x.com", "Don") == "dan@x.com"  # too short to guess
+    assert script.match_name("info@roofing.com", "Kaustubh") == "info@roofing.com"
+    assert script.match_name("kausdubn@x.com", None) == "kausdubn@x.com"
+
+
+def test_the_booked_line_leaves_out_a_time_just_said() -> None:
+    slot, tz = datetime(2026, 12, 2, 14, tzinfo=UTC), "America/New_York"
+    line = script.booked_line(slot, tz, link=True, said_already=True)
+    assert line.startswith("You're booked.") and "December" not in line
+    assert "meeting link" in line

@@ -793,3 +793,37 @@ the server (read-only):
 - *"I attended the 8 PM call but nothing happened."* The booking, its Meet link, the 24 h and 1 h
   reminders and the "new call booked" email to the calendar owner all went out; nobody from the team
   joined. That is the team's process, not code.
+
+**T15 — Kaustubh's recording (call 2ff0a6c8, 2026-11-30, re-checked 2026-12-02 on the T14 build).**
+T10 already covered "at the rate", "the right 1", "go ahead and book it", email-only re-checks and
+the goodbye without the time. Replaying the call's turns on the current build still booked a wrong
+address, because the phone line garbles single spelled letters (t -> d / p / e, h -> n, "K" -> "Kane"):
+- *Letters put right from their name.* A spelled start close to their first name (same first letter,
+  length +-1, similarity >= 0.75, names of 5+ letters) becomes the name: kausdubn / kauspubh /
+  kauseubh -> kaustubh (`script.match_name`). The read-back still checks it. A guess that was read back
+  and then spelled again is not made a second time (`CallState.offered`).
+- *A letter heard as a word* ("Kane", "kay", "bee", "tee", ...) right before another spelled letter is
+  that letter; "kane dot smith" stays a name.
+- *Only the domain.* "A different one. It's i s n g s dot com" after a read-back keeps the name part
+  and swaps the domain (`script.spoken_domain`, known endings only, no "at").
+- *A pause mid-spelling gets "Okay, go on."* in place of "Sorry, could you spell it letter by
+  letter?", which cut in twice. A second pause in a row gets the spell-it ask.
+- *The time once.* After "yes" to the final check (which just read the time), "You're booked." without
+  the time again. With the T10/T11 rules she now says the booked time once, in the final check.
+
+**T16 — an example, not the same answer again (owner, 2026-12-02).** Kaustubh's "How exactly will you
+help me get more leads?" got the feature list a second time; "how does it work for a company like
+mine?" also repeated the prices. The voice prompt (`_VOICE_SYSTEM_PROMPT`, calls and the voice agent)
+now answers "how does it work / how exactly / asked again" with one short example walked through step
+by step (for a business: one customer it wants to win, how they find them, what happens when they reach
+out, what the business ends up with), only from the knowledge base, said as an example, never a real
+customer, no invented numbers or results. Generic wording: the knowledge base makes it about roofing.
+Replayed live on Kaustubh's call (Roof-Engine knowledge, the calls' model): before, 4 of 4 feature
+lists (2 with the prices again); after, 4 of 4 walked through a homeowner with a leak -> the ad -> the
+page -> the AI assistant -> the inspection on the calendar -> the lead in the CRM.
+- *The chat too (owner, 2026-12-02).* The same rule is in the chat's grounding prompt
+  (`orchestrator._GROUNDING_SYSTEM_PROMPT`), plus "make it a little story, not a list of features:
+  start with the everyday moment that person needs it": the chat's model took "example" literally and
+  still listed features. Replayed live, read-only (Roof-Engine knowledge, the chat's model, nothing
+  saved): before, 4 of 4 feature lists; after, 4 of 4 walked through a homeowner ("Imagine a homeowner
+  needs roofing work and sees your Google or Meta ad..."), no prices repeated.

@@ -945,6 +945,16 @@ def test_the_prompt_says_an_answer_ends_without_offering_a_call() -> None:
     assert "never end an answer by offering a call" in _VOICE_SYSTEM_PROMPT
 
 
+def test_a_how_exactly_question_gets_one_example_not_the_same_answer_again() -> None:
+    """Owner, 2026-12-02: "how exactly will you help me get more leads?" got the feature list a
+    second time. Replayed live: with this rule, 4 of 4 answers walked through one homeowner."""
+    from api.voice_agent.agent import _VOICE_SYSTEM_PROMPT
+
+    assert "don't repeat what you said before" in _VOICE_SYSTEM_PROMPT
+    assert "one short example" in _VOICE_SYSTEM_PROMPT
+    assert "never as a real customer" in _VOICE_SYSTEM_PROMPT
+
+
 def test_she_may_still_describe_what_she_can_do() -> None:
     from api.voice_agent.agent import without_call_pushes
 

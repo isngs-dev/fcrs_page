@@ -919,10 +919,22 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         joined = script.parse_spoken_email(f"{part} {speech}") if part else None
         if joined and (alone is None or re.match(r"\W*(?:dot|at|underscore|dash)\b", speech,
                                                  re.I)):
-            return joined
-        if alone is None:
-            state.email_part = script.email_fragment(speech)
-        return alone
+            heard = joined
+        elif alone:
+            heard = alone
+        else:  # only the domain, fixing the one just read back (2026-12-02)
+            domain = script.spoken_domain(f"{part} {speech}" if part else speech)
+            base = state.email or (state.offered[-1] if state.offered else None)
+            if not (domain and base):  # a second pause in a row: ask for it again instead
+                state.email_part = None if part else script.email_fragment(speech)
+                return None
+            heard = f"{base.partition('@')[0]}@{domain}"
+        # Letters the line garbled, put right from their name -- unless that guess was read
+        # back already and they spelled it again (then it's not their address).
+        named = script.match_name(heard, state.first_name)
+        heard = heard if named in state.offered else named
+        state.offered.append(heard)
+        return heard
 
     async def ready() -> TurnResult:
         """The slot is open: the email it goes to is the last detail, then one final check."""
@@ -974,7 +986,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         state.rescheduling, state.stage = False, "talking"
         state.chosen = state.day = state.at = None
         await repo.update_session(db, claims, call_id, outcome="booked")
-        return await say(script.booked_line(chosen, tz, emailed=bool(email), link=bool(meet_url)))
+        return await say(script.booked_line(chosen, tz, emailed=bool(email), link=bool(meet_url),
+                                            said_already=time_said(chosen, tz)))
 
     # They booked already (the website form): keep it or move it -- never a second booking.
     if (state.booked and not state.rescheduling and state.stage in ("talking", "booked_check")
@@ -1075,6 +1088,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         if heard:
             state.email = heard
             return await confirm(email_only=True)
+        if state.email_part:  # paused mid-spelling: the rest is coming
+            return await say(script.EMAIL_GO_ON_LINE)
         state.email_tries += 1
         if state.email_tries >= script.EMAIL_TRIES:  # book anyway; the team sends the details
             return await confirm()
@@ -1084,6 +1099,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         if heard and heard != state.email:
             state.extra_email = heard
             return await confirm(email_only=True)
+        if state.email_part:
+            return await say(script.EMAIL_GO_ON_LINE)
         state.email_tries += 1
         if state.email_tries >= script.EMAIL_TRIES:  # the copy is dropped, the booking isn't
             return await confirm()
@@ -1099,9 +1116,9 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             else:
                 state.email = heard
             return await confirm(email_only=True)
-        if state.email_part:  # spelled up to a pause: the rest is coming, or spelled again
-            state.stage, state.email, state.email_tries = "email_ask", None, 0
-            return await say(script.EMAIL_RETRY_LINE)
+        if state.email_part:  # spelled up to a pause: let them finish (2026-12-02)
+            state.stage, state.email_tries = "email_ask", 0
+            return await say(script.EMAIL_GO_ON_LINE)
         if change == "add":
             state.stage, state.email_tries = "email_extra_ask", 0
             return await say(script.EXTRA_EMAIL_ASK)
