@@ -370,8 +370,21 @@ async def test_yes_to_the_opening_gets_a_question_about_what_they_need(
     assert _QUESTION not in ask
 
 
-async def _answered(env: dict[str, Any], tenant: str) -> str:
+async def _in_zone(env: dict[str, Any], tenant: str, call_id: str,
+                   zone: str = "America/New_York") -> None:
+    """Put the called contact in ``zone`` once dialled: the dial needs a zone where it's
+    mid-day (calling hours), but times on the call are heard in the contact's own zone."""
+    contact_id = await env["db"].fetchval("SELECT contact_id FROM call_sessions WHERE "
+                                          "call_id = $1", call_id)
+    await set_contact_timezone(env["db"], AuthClaims(subject="admin", role=Role.CLIENT_ADMIN,
+                                                     tenant_id=tenant), str(contact_id), zone)
+
+
+async def _answered(env: dict[str, Any], tenant: str, *, zone: str = "America/New_York") -> str:
+    """An answered call. The dial needs the contact in a zone where it's mid-day (calling
+    hours); times on the call are then in ``zone``, the contact's own (Eastern by default)."""
     call_id, _ = await _dial(env, tenant)
+    await _in_zone(env, tenant, call_id, zone)
     await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
     await _say(env, call_id, "Sure, how much is a repair?")
     return call_id
@@ -495,6 +508,33 @@ async def test_a_time_she_cant_make_out_doesnt_loop_forever(env: dict[str, Any])
     assert await db.fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1", a) == 0
 
 
+async def test_the_current_time_and_a_bare_1_30_are_heard_as_times(env: dict[str, Any]) -> None:
+    """Live 2026-12-02: "The current time." got "Sorry, I didn't catch the time", then "1 30?"
+    got a knowledge answer ("I can't book a call from here")."""
+    db, a, b = env["db"], env["a"], env["b"]
+    call_id = await _answered(env, a)
+    await _say(env, call_id, "I'd like to book a time")
+    day = (datetime.now(_NY) + timedelta(days=1)).date()
+    assert service.spoken_text(await _say(env, call_id, "Can you, like, book a call tomorrow?")) \
+        == script.ask_hour_line(day)
+    before = script.now_slot(datetime.now(_NY).time(), 30)
+    said = service.spoken_text(await _say(env, call_id, "The the current time."))
+    after = script.now_slot(datetime.now(_NY).time(), 30)
+    assert said in {_final(datetime.combine(day, dtime(*at), tzinfo=_NY), "America/New_York",
+                           "jane@example.com") for at in (before, after)}
+    assert await db.fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1", b) == 0
+
+
+async def test_a_bare_1_30_is_heard_as_a_time(env: dict[str, Any]) -> None:
+    other = await _answered(env, env["a"])
+    day = (datetime.now(_NY) + timedelta(days=1)).date()
+    await _say(env, other, "I'd like to book a time")
+    await _say(env, other, "tomorrow")
+    final = service.spoken_text(await _say(env, other, "1 30?"))
+    assert final == _final(datetime.combine(day, dtime(13, 30), tzinfo=_NY), "America/New_York",
+                           "jane@example.com")
+
+
 async def test_a_time_given_with_a_yes_is_kept(env: dict[str, Any]) -> None:
     """Live: "yes 6:30 p.m. EST" to "find a time?" counted as a bare yes and the time was lost."""
     call_id = await _answered(env, env["a"])
@@ -506,21 +546,35 @@ async def test_a_time_given_with_a_yes_is_kept(env: dict[str, Any]) -> None:
                                             "America/New_York", "jane@example.com")
 
 
-async def test_times_are_in_the_fixed_zone_not_the_contacts_browser_zone(
-        env: dict[str, Any]) -> None:
-    """US product: no zone is asked for, and an Indian test browser doesn't make it India time."""
+async def test_times_are_in_the_contacts_own_zone(env: dict[str, Any]) -> None:
+    """Owner, 2026-12-02: an India contact's "tomorrow at 9:30 pm" is 9:30 PM India time (it
+    was read as Eastern: "1:30 PM" was booked for midnight in India). No zone is asked for."""
+    db, a, b = env["db"], env["a"], env["b"]
+    india = ZoneInfo("Asia/Kolkata")
+    call_id = await _answered(env, a, zone="Asia/Kolkata")
+    await _say(env, call_id, "I'd like to book a time")
+    day = (datetime.now(india) + timedelta(days=1)).date()
+    final = service.spoken_text(await _say(env, call_id, "tomorrow at 9:30 pm"))
+    assert final == _final(datetime.combine(day, dtime(21, 30), tzinfo=india), "Asia/Kolkata",
+                           "jane@example.com")
+    assert "India time" in final and "Eastern" not in final
+    assert await db.fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1", b) == 0
+
+
+async def test_hours_and_free_times_are_said_in_the_contacts_zone(env: dict[str, Any]) -> None:
+    """1:30 PM in India is 3 AM Eastern: outside 9-5 Eastern, the hours and the nearest free
+    times are said in India time."""
     db, a = env["db"], env["a"]
     claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a)
-    call_id = await _answered(env, a)
-    contact_id = await db.fetchval("SELECT contact_id FROM call_sessions WHERE call_id = $1",
-                                   call_id)
-    await set_contact_timezone(db, claims, str(contact_id), "Asia/Kolkata")
+    await upsert_availability(db, claims, timezone="America/New_York", rules={
+        "slot_minutes": 30, "buffer_minutes": 0,
+        "weekly_hours": {d: [["09:00", "17:00"]] for d in
+                         ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}})
+    call_id = await _answered(env, a, zone="Asia/Kolkata")
     await _say(env, call_id, "I'd like to book a time")
-    day = (datetime.now(_NY) + timedelta(days=1)).date()
-    final = service.spoken_text(await _say(env, call_id, "tomorrow at 3 pm"))
-    assert final == _final(datetime.combine(day, dtime(15), tzinfo=_NY),
-                                            "America/New_York", "jane@example.com")
-    assert "Eastern time" in final and "India" not in final
+    said = service.spoken_text(await _say(env, call_id, "the day after tomorrow at 1:30 pm"))
+    assert "open from 7:30 PM to 3:30 AM India time" in said, said
+    assert "7:30 PM" in said.split("India time.")[1]  # the nearest free time, in India time
 
 
 async def test_a_zone_the_caller_names_is_honoured(env: dict[str, Any]) -> None:
@@ -1002,6 +1056,7 @@ async def test_the_final_check_confirms_name_company_and_email_and_a_new_email_s
     one, and take a different one precisely -- the booking and the follow-ups go to it."""
     db, a = env["db"], env["a"]
     call_id, cid = await _form_call(env, a, {"service": "SEO", "company": "Lee Roofing"})
+    await _in_zone(env, a, call_id)
     await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
     await _say(env, call_id, "Sure, how much is a repair?")
     await _say(env, call_id, "I'd like to book a time")
@@ -1025,6 +1080,7 @@ async def _at_final_check(env: dict[str, Any], tenant: str, name: str = "Jane Do
                           ) -> tuple[str, str, datetime]:
     call_id, cid = await _form_call(env, tenant, {"service": "SEO", "company": "Lee Roofing"},
                                     name=name)
+    await _in_zone(env, tenant, call_id)
     await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
     await _say(env, call_id, "Sure, how much is a repair?")
     await _say(env, call_id, "I'd like to book a time")
@@ -1118,6 +1174,7 @@ async def test_a_corrected_name_or_company_is_noted_and_never_read_back_wrong(
     db, a = env["db"], env["a"]
     claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a)
     call_id, cid = await _form_call(env, a, {"company": "Lee Roofing"})
+    await _in_zone(env, a, call_id)
     await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
     await _say(env, call_id, "Sure, how much is a repair?")
     await _say(env, call_id, "I'd like to book a time")
@@ -1554,6 +1611,7 @@ async def test_rescheduling_books_the_new_time_and_asks_the_team_to_cancel_the_o
     old = await _form_booking(env, a, datetime.combine(day, dtime(15), tzinfo=_NY))
     other = await _form_booking(env, b, datetime.combine(day, dtime(16), tzinfo=_NY))
     call_id, _ = await _dial(env, a)
+    await _in_zone(env, a, call_id)
     await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
 
     # Straight to it, without the "have you got a minute?" yes.
@@ -2593,6 +2651,7 @@ async def test_rescheduling_to_the_same_time_on_another_day(env: dict[str, Any])
     day = (datetime.now(_NY) + timedelta(days=2)).date()
     await _form_booking(env, a, datetime.combine(day, dtime(10), tzinfo=_NY))
     call_id, _ = await _dial(env, a)
+    await _in_zone(env, a, call_id)
     await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
     new_day = day + timedelta(days=3)
     new = datetime.combine(new_day, dtime(10), tzinfo=_NY)
@@ -2606,6 +2665,7 @@ async def test_same_time_answers_the_what_time_question(env: dict[str, Any]) -> 
     day = (datetime.now(_NY) + timedelta(days=2)).date()
     await _form_booking(env, a, datetime.combine(day, dtime(10), tzinfo=_NY))
     call_id, _ = await _dial(env, a)
+    await _in_zone(env, a, call_id)
     await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
     new_day = day + timedelta(days=3)
     ask = service.spoken_text(await _say(env, call_id, f"move it to {new_day:%B} {new_day.day}"))

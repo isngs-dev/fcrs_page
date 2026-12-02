@@ -1013,7 +1013,24 @@ _HOUR_MINUTES = re.compile(
     rf"\b({'|'.join(_NUMBERS)}|\d{{1,2}})[\s-]+(o'?clock|fifteen|thirty|forty[\s-]+five)\b")
 _DAY_WORD = re.compile(rf"\b({_alternation(_DAY_WORDS)})\b")
 _SPACED_CLOCK = re.compile(r"\b(\d{1,2})\s?(\d{2})(\s*[ap]\.?\s?m\b)")
+# "1 30?" with no AM/PM (live 2026-12-02): only alone or after "at" -- "2 30 leads" isn't a time.
+_BARE_CLOCK = re.compile(
+    r"(^\W*|\b(?:at|around|about|by)\s+)(1[0-2]|0?[1-9])\s([0-5]\d)\b(?=\s*[?.!]*\s*$|\s+\D)")
 _MINUTE_WORDS = {"fifteen": "15", "thirty": "30"}
+# "The current time." / "around this time" for the day they named (live 2026-12-02).
+_NOW = re.compile(r"\b(?:current|present) time\b|\bthis (?:same )?time\b|\bright now\b"
+                  r"|\b(?:time|same time) (?:as |right )?now\b", re.I)
+
+
+def means_now(text: str) -> bool:
+    return bool(_NOW.search(text))
+
+
+def now_slot(now: dtime, slot_minutes: int) -> tuple[int, int]:
+    """The bookable time nearest to the time of day it is now (1:35 -> 1:30), kept in the day."""
+    step = max(slot_minutes, 1)
+    minutes = min(round((now.hour * 60 + now.minute) / step) * step, 24 * 60 - step)
+    return divmod(minutes, 60)
 
 
 def _spoken_numbers(t: str) -> str:
@@ -1035,7 +1052,8 @@ def _spoken_numbers(t: str) -> str:
     t = _HOUR_MINUTES.sub(hour_minutes, t)
     t = _DAY_WORD.sub(lambda m: str(_DAY_WORDS[" ".join(m.group(1).replace("-", " ").split())]),
                       t)
-    return _SPACED_CLOCK.sub(lambda m: f"{m.group(1)}:{m.group(2)}{m.group(3)}", t)
+    t = _SPACED_CLOCK.sub(lambda m: f"{m.group(1)}:{m.group(2)}{m.group(3)}", t)
+    return _BARE_CLOCK.sub(lambda m: f"{m.group(1)}{m.group(2)}:{m.group(3)}", t)
 
 
 def parse_when(text: str, today: date) -> tuple[date | None, tuple[int, int] | None]:
@@ -1239,7 +1257,7 @@ class CallState:
     stage: Stage = "talking"
     day: str | None = None  # ISO date the caller asked for
     at: list[int] | None = None  # [hour, minute] the caller asked for
-    zone: str | None = None  # a time zone they named; else the business's
+    zone: str | None = None  # a time zone they named, else the contact's; else the business's
     chosen: str | None = None  # the open slot (ISO datetime) awaiting the final check
     email: str | None = None  # where the meeting details go
     extra_email: str | None = None  # a second address that gets a copy (2026-11-18)

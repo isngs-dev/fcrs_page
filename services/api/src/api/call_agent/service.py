@@ -50,6 +50,7 @@ from api.contacts.repository import (
     add_identity,
     get_contact,
     get_contact_id_by_identity,
+    get_contact_timezone,
     list_identities,
     update_contact,
 )
@@ -676,6 +677,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
     opening_question, state.question = state.question, None  # only right after the opening
     kind = script.classify(speech)
     # ponytail: any mention counts ("central Florida" -> Central time); the read-back catches it.
+    if not state.zone and session.contact_id:  # their own zone (owner, 2026-12-02)
+        state.zone = await get_contact_timezone(db, claims, session.contact_id)
     state.zone = script.parse_zone(speech) or state.zone
     tz = state.zone or await _business_tz(db, claims)
     when = script.parse_when(speech, _today(tz))
@@ -684,6 +687,14 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         # "the 20th, same time": the booked call's time of day, in the zone times are heard in
         kept = datetime.fromisoformat(state.booked["at"]).astimezone(ZoneInfo(tz))
         when = (when[0], (kept.hour, kept.minute))
+    if when[1] is None and script.means_now(speech) and (state.stage == "asking_time"
+                                                         or kind == "book"):
+        # "The current time." (live 2026-12-02): the bookable time nearest to now, on the day
+        # they named (else today); the read-back then asks if it's right.
+        availability = await get_availability(db, claims)
+        step = int((availability.rules if availability else {}).get("slot_minutes", 30))
+        day = when[0] or (None if state.day else _today(tz))
+        when = (day, script.now_slot(datetime.now(ZoneInfo(tz)).time(), step))
     named_time = when != (None, None)
     if kind == "callback" and state.stage in ("asking_time", "confirming") and named_time:
         kind = "other"  # "I'm busy Monday, how about Tuesday at 3" is a time, not a callback
@@ -1312,8 +1323,8 @@ def _last_said_offer(state: script.CallState) -> bool:
 
 
 async def _business_tz(db: Database, claims: AuthClaims) -> str:
-    """US product, one fixed zone: times are said and heard in the business's, unless the
-    caller names their own. Rebecca never asks (a browser's zone isn't used: 2026-10-30)."""
+    """The zone call times fall back to when the caller named none and the contact has none
+    (owner, 2026-12-02: the contact's own zone comes first). Rebecca never asks."""
     availability = await get_availability(db, claims)
     return availability.timezone if availability else "America/New_York"
 
@@ -1377,8 +1388,15 @@ async def _pick_time(db: Database, claims: AuthClaims, state: script.CallState, 
     if not windows:
         state.day = None
         return await say(script.DAY_FULL)  # type: ignore[no-any-return]
+    biz_day, biz, own = asked.astimezone(ZoneInfo(business_tz)).date(), ZoneInfo(business_tz), \
+        ZoneInfo(tz)
+
+    def in_own_zone(hhmm: str) -> str:  # the hours said in the zone they hear times in
+        hour, minute = (int(x) for x in hhmm.split(":"))
+        return f"{datetime.combine(biz_day, dtime(hour, minute), tzinfo=biz).astimezone(own):%H:%M}"
+
     return await say(  # type: ignore[no-any-return]
-        script.not_open_line(windows, business_tz, options))
+        script.not_open_line([[in_own_zone(s), in_own_zone(e)] for s, e in windows], tz, options))
 
 
 # -- Voicemail + hangup -------------------------------------------------------------------------

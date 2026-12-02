@@ -827,3 +827,28 @@ page -> the AI assistant -> the inspection on the calendar -> the lead in the CR
   still listed features. Replayed live, read-only (Roof-Engine knowledge, the chat's model, nothing
   saved): before, 4 of 4 feature lists; after, 4 of 4 walked through a homeowner ("Imagine a homeowner
   needs roofing work and sees your Google or Meta ad..."), no prices repeated.
+
+### T17 - "The current time" and "1 30" heard as times (live call, Vinith, 2026-12-02)
+- *"The current time."* to "What time would you like on Thursday?" got "Sorry, I didn't catch the
+  time." While she's asking for a time (or they ask to book), "current/present time", "this time",
+  "right now" or "same time as now" now mean the bookable time nearest to the time of day it is now
+  (rounded to the tenant's `slot_minutes`: 1:35 -> 1:30), on the day they named (else today). The
+  usual read-back then asks if that time is right; a time outside business hours gets the nearest
+  free times instead. ("Same time" alone still means the booked call's time when rescheduling.)
+- *"1 30?"* (no AM/PM) wasn't read as a time, and its "?" sent it to a knowledge answer ("I can't book
+  a call from here"). Two numbers like "1 30" are a time when said alone or after "at/around/about/by"
+  ("2 30 leads a week" isn't); 1-7 still mean the afternoon.
+- *Zone:* see T18. Booking hours still apply: 9-6 Eastern is 7:30 PM-4:30 AM India time, so an India
+  tester's "the current time tomorrow" at 1:35 PM IST gets the nearest open times, said in India time.
+
+### T18 - Booking times in the contact's own zone (owner, 2026-12-02)
+- On a call, times are heard and said in the zone the caller names, else **the contact's own zone**
+  (`contacts.timezone`), else the business's (`availability.timezone`). Before, the contact's zone was
+  ignored (decided 2026-10-30, when it came from a test browser): Vinith (India) said "1 30 PM" and
+  was booked for 1:30 PM Eastern, midnight in India. Rebecca still never asks for a zone.
+- The contact's zone is looked up once per call (kept in `CallState.zone`); a zone they name wins.
+- Outside business hours, the hours and the nearest free times are said in that zone too ("That day
+  we're open from 7:30 PM to 3:30 AM India time. I have 7:30 PM or 8 PM free that day.").
+- The booking is stored with that zone (the calendar invite and confirmation use it; reminders use the
+  contact's zone, as before). Missed-call
+  emails to the team stay in the business's zone.

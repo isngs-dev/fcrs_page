@@ -841,6 +841,28 @@ def test_a_time_said_alone_is_read_and_the_retry_line_gives_an_example() -> None
     """Live 2026-11-20: "2 30 PM" came after two misheard tries and got a hand-off."""
     assert script.parse_when("2 30 PM.", date(2026, 11, 20)) == (None, (14, 30))
     assert "for example" in script.TIME_EXAMPLE_LINE
+    # Live 2026-12-02: "1 30?" (no AM/PM) to "what time on Thursday?" went to a knowledge answer.
+    assert script.parse_when("1 30?", date(2026, 12, 2)) == (None, (13, 30))
+    assert script.parse_when("at 10 15 tomorrow", date(2026, 12, 2)) == (
+        date(2026, 12, 3), (10, 15))
+    assert script.parse_when("we get 2 30 leads a week", date(2026, 12, 2)) == (None, None)
+
+
+@pytest.mark.parametrize(("text", "now"), [
+    ("The the current time.", True), ("same time as now", True), ("around this time", True),
+    ("right now", True), ("now is a good time", False), ("same time", False),
+    ("the 3rd", False)])
+def test_the_current_time_is_heard_as_a_time(text: str, now: bool) -> None:
+    """Live 2026-12-02: "the current time" for tomorrow got "Sorry, I didn't catch the time"."""
+    assert script.means_now(text) is now
+
+
+@pytest.mark.parametrize(("hhmm", "slot", "expected"), [
+    ((13, 35), 30, (13, 30)), ((13, 50), 30, (14, 0)), ((13, 40), 15, (13, 45)),
+    ((23, 50), 30, (23, 30))])
+def test_now_rounds_to_the_nearest_slot(hhmm: tuple[int, int], slot: int,
+                                        expected: tuple[int, int]) -> None:
+    assert script.now_slot(time(*hhmm), slot) == expected
     assert "link" in script.TIME_LINK_LINE and script.TIME_LINK_LINE.endswith("?")
 
 
