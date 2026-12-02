@@ -1130,13 +1130,12 @@ async def _calls_on(db: Database, tenant: str) -> None:
         call_window_end=dtime(23, 59)))
 
 
-async def test_with_calls_on_a_call_now_is_offered_and_rings_at_once(
+async def test_with_calls_on_the_number_gets_the_ai_call_at_once_no_question(
     chat: dict[str, Any],
 ) -> None:
-    """Tester feedback 2026-12-01: "There was no option of getting on a call. It was only to
-    schedule." With the calling agent on and the number given after the disclosure, the offer
-    is a call from the AI assistant now or a booking; "call me now" rings without waiting for
-    the chat to go quiet."""
+    """Owner, 2026-12-02: with the calling agent on and the number given after the disclosure,
+    don't ask "a call now, or book one?" -- say the AI assistant will call, and ring without
+    waiting for the chat to go quiet (the call itself offers the expert)."""
     from datetime import UTC, datetime
 
     db, visitor, tenant = chat["db"], chat["visitor"], chat["tenant"]
@@ -1144,12 +1143,10 @@ async def test_with_calls_on_a_call_now_is_offered_and_rings_at_once(
     say = _sayer(db, visitor)
     for text in ("Do you fix leaks?", "Patricia", "patricia@example.com"):
         await say(text)
-    offer = await say("786 823 3553")
-    assert offer.reply == ic.booking_offer_reply("Patricia", expert="marketing expert",
-                                                 business=True, call_now=True)
-    assert offer.intent == ic.CALL_OFFER_INTENT
-    now = await say("Call me now please")
-    assert now.reply == ic.call_now_reply("+17868233553") and now.intent == ic.CALL_NOW_INTENT
+    now = await say("786 823 3553")
+    assert now.reply == ic.call_now_reply("Patricia", "+17868233553")
+    assert now.intent == ic.CALL_NOW_INTENT
+    assert "?" not in now.reply and "book" not in now.reply
     await dispatch.dispatch_events(db, limit=500)  # the chat call is planned
     task = await db.fetchrow(
         "SELECT t.task_id, t.scheduled_at FROM outreach_tasks t JOIN outreach_plans p "

@@ -948,26 +948,28 @@ async def _resolve_turn(
             # expert (once, and never with a call already booked); "yes" opens the card.
             offer = (identity_capture.BOOKING_OFFER_INTENT not in recent_bot
                      and identity_capture.NUMBER_OFFER_INTENT not in recent_bot
-                     and identity_capture.CALL_OFFER_INTENT not in recent_bot
                      and await get_upcoming_booking(db, claims, claims.subject) is None)
             call_cfg = await get_call_config(db, claims) if offer else None
-            # Tester feedback 2026-12-01: a call now, when the calling agent can make it and
-            # the number was given after the call disclosure (consent).
-            call_now = bool(offer and number_asked_last and call_cfg and call_cfg.enabled
-                            and await _calls_chat_leads(db, claims, timezone))
+            # Owner, 2026-12-02: when the calling agent can ring now and the number came
+            # after the call disclosure (consent), it just calls -- no "now or book?" question.
+            call_phone = (lead.phone if lead and offer and number_asked_last and call_cfg
+                          and call_cfg.enabled and await _calls_chat_leads(db, claims, timezone)
+                          else None)
+            if call_phone and lead:
+                await agent_hooks.chat_ended(db, claims, lead_id=lead.lead_id)  # ring now
             return _FixedOutcome(
                 conversation_id=conversation_id,
                 assistant_id=assistant_id,
-                reply=(identity_capture.booking_offer_reply(
-                    first_name, expert=call_cfg.expert_title if call_cfg else None,
-                    business=call_cfg.ask_company if call_cfg else True,
-                    call_now=call_now) if offer
+                reply=(identity_capture.call_now_reply(first_name, call_phone) if call_phone
+                       else identity_capture.booking_offer_reply(
+                           first_name, expert=call_cfg.expert_title if call_cfg else None,
+                           business=call_cfg.ask_company if call_cfg else True) if offer
                        else identity_capture.phone_ack_reply(first_name,
                                                              consented=number_asked_last)),
                 decision="answer",
                 confidence=None,
                 sources=[],
-                intent=(identity_capture.CALL_OFFER_INTENT if call_now
+                intent=(identity_capture.CALL_NOW_INTENT if call_phone
                         else identity_capture.NUMBER_OFFER_INTENT if offer
                         else identity_capture.PHONE_CAPTURED_INTENT),
                 action=None,
@@ -1102,19 +1104,8 @@ async def _resolve_turn(
     # Step 5.57 (plan 1.5): the reply to our booking offer. "Yes" opens the booking card filled
     # in from what they already gave (only missing details are asked for); "no" is respected;
     # anything else (a question) falls through and is answered.
-    if (last_intent == identity_capture.CALL_OFFER_INTENT
-            and identity_capture.wants_call_now(message)):
-        lead_now = await identity_capture.visitor_lead(db, claims)
-        if lead_now is not None and lead_now.phone:
-            await provider.aclose()
-            await agent_hooks.chat_ended(db, claims, lead_id=lead_now.lead_id)  # ring now
-            return _FixedOutcome(
-                conversation_id=conversation_id, assistant_id=assistant_id,
-                reply=identity_capture.call_now_reply(lead_now.phone), decision="answer",
-                confidence=None, sources=[], intent=identity_capture.CALL_NOW_INTENT,
-                action=None, grounded=False, tokens=None)
-    if last_intent in (identity_capture.BOOKING_OFFER_INTENT, identity_capture.NUMBER_OFFER_INTENT,
-                       identity_capture.CALL_OFFER_INTENT) and "?" not in message:
+    if last_intent in (identity_capture.BOOKING_OFFER_INTENT, identity_capture.NUMBER_OFFER_INTENT
+                       ) and "?" not in message:
         answer = _yes_no(message)
         if answer == "no":
             await provider.aclose()

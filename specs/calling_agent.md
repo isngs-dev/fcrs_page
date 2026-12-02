@@ -852,3 +852,12 @@ page -> the AI assistant -> the inspection on the calendar -> the lead in the CR
 - The booking is stored with that zone (the calendar invite and confirmation use it; reminders use the
   contact's zone, as before). Missed-call
   emails to the team stay in the business's zone.
+
+### T19 - The number in chat rings the AI call, no question (owner, 2026-12-02)
+- Replaces the "a quick call now, or book with the expert?" offer above (`CALL_OFFER_INTENT`, now
+  removed). With the calling agent on, the number given after the call disclosure, and inside the
+  calling hours where the visitor is, the reply to the number is just "Thanks, <name>! Our AI
+  assistant will call you at <number> in a few minutes to have a quick chat with you."
+  (`call_now_reply`, `CALL_NOW_INTENT`): the chat call rings at once, not held until the chat goes
+  quiet. The call itself offers the expert. Calls off, or outside the calling hours: the booking
+  offer, as before.
