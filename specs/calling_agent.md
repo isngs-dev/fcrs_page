@@ -861,3 +861,16 @@ page -> the AI assistant -> the inspection on the calendar -> the lead in the CR
   (`call_now_reply`, `CALL_NOW_INTENT`): the chat call rings at once, not held until the chat goes
   quiet. The call itself offers the expert. Calls off, or outside the calling hours: the booking
   offer, as before.
+
+### T20 - A short suggestion after the hot-lead questions (owner, 2026-12-02)
+- Rima's call: after "7" jobs, "hundred dollars" and "people should access my website", Rebecca said
+  "Is there anything you'd like to know about how we can help with that?". Now, once the last
+  answer of the questions round that follows their need is in (and nothing is booked yet), she
+  gives one short suggestion built on
+  what they said: their need and answers go to the knowledge answer (`script.suggestion_query`,
+  `answer_from_knowledge`, no booking push), followed by "Would you like to hear how that would work
+  for you?" (`SUGGESTION_FOLLOW_UP`). A "yes" is answered as her own question (one worked example).
+- Grounded only: the suggestion passes the same knowledge-only checks as any answer. When the
+  knowledge base holds nothing for it, or the model fails (logged `call_suggestion_failed`), she says
+  the thanks line as before. The call is never ended over a suggestion. A lone question asked after
+  a pause keeps "Got it, thanks. Is there anything else you'd like to know?".

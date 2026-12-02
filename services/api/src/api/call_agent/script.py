@@ -399,6 +399,17 @@ CLOSE_OFFER_LINE = ("Before you go, our team can walk you through this in more d
 DISCOVERY_THANKS_LINE = ("Thanks, that's really helpful. Is there anything you'd like to know "
                          "about how we can help with that?")
 WHAT_QUESTIONS_LINE = "Great! What questions can I answer?"
+# Rima's call, 2026-12-02: after the hot-lead questions, a short suggestion built on their
+# answers (from the knowledge base) instead of DISCOVERY_THANKS_LINE; "yes" to this follow-up
+# is answered as her own question (``her_question``).
+SUGGESTION_FOLLOW_UP = "Would you like to hear how that would work for you?"
+
+
+def suggestion_query(said: list[str]) -> str:
+    """What the knowledge answer is asked once their answers are in: their own words."""
+    told = " ".join(s.strip().rstrip(".") + "." for s in said if s.strip())
+    return (f"Here's what I've told you about my situation: {told} Based on that, give me one "
+            "short, specific suggestion of how you could help me.")
 # Roof-Engine call review (2026-11-28): an unclear reply to the cancel offer is asked once more.
 CANCEL_CLARIFY_LINE = "Sorry, should I cancel it, or move it to another time?"
 

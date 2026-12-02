@@ -964,7 +964,8 @@ async def test_rebecca_asks_three_missing_questions_after_their_need_and_scores_
     third = service.spoken_text(await _say(env, call_id, "around three thousand dollars"))
     assert third == f"Got it. {_DECIDER}"
     done = service.spoken_text(await _say(env, call_id, "yes I do, with my partner"))
-    assert done == script.DISCOVERY_THANKS_LINE  # the name is used only once in a while
+    # Owner, 2026-12-02: a short suggestion from what they said, not "anything to know?"
+    assert done == f"We charge two hundred dollars for that. {script.SUGGESTION_FOLLOW_UP}"
     assert await qrepo.get_record(db, claims, cid) == qrepo.Record()  # nothing yet: no waiting
 
     picker = _model_after_the_call(monkeypatch)
@@ -976,6 +977,58 @@ async def test_rebecca_asks_three_missing_questions_after_their_need_and_scores_
     signals = await qrepo.engagement_signals(db, claims, cid)
     assert record.score == score(DEFAULT_CONFIG, record.chosen, engagement(**signals))
     assert f"Question: {_JOBS}\nAnswer: about fifteen a month" in picker.seen
+
+
+async def test_after_the_hot_lead_questions_she_suggests_from_their_answers(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rima's call, 2026-12-02: 7 jobs, $100 a month, "people should access my website" got
+    "Is there anything you'd like to know about how we can help with that?". Now a short
+    suggestion from the knowledge base built on their answers; "yes" to her follow-up is
+    answered as her own question. Tenant B never sees A's answers."""
+    asked: list[tuple[str, str]] = []  # (tenant, query)
+
+    async def answer(db: Any, claims: Any, question: str, history: Any, **kw: Any) -> str:
+        asked.append((claims.tenant_id, question))
+        assert kw.get("can_book") is False or question.startswith("Yes, please")
+        return "A simple website with local search would bring you more calls."
+
+    monkeypatch.setattr(service, "answer_from_knowledge", answer)
+    a = env["a"]
+    call_id, _ = await _form_call(env, a, {"service": "SEO"})
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    await _say(env, call_id, "with Lee Roofing")
+    await _say(env, call_id, "it's a new business, I want people to find my website")
+    await _say(env, call_id, "7")
+    await _say(env, call_id, "hundred dollars")
+    done = service.spoken_text(await _say(env, call_id, "just me"))
+    assert done == ("A simple website with local search would bring you more calls. "
+                    f"{script.SUGGESTION_FOLLOW_UP}")
+    tenant, query = asked[-1]
+    assert tenant == a
+    for heard in ("find my website", "7", "hundred dollars", "just me"):
+        assert heard in query
+    more = service.spoken_text(await _say(env, call_id, "yes"))
+    assert asked[-1][1] == f"Yes, please. You asked me: {script.SUGGESTION_FOLLOW_UP}"
+    assert more.startswith("A simple website")
+    assert all(t == a for t, _ in asked)  # isolation: only tenant A's knowledge was asked
+
+
+async def test_with_no_suggestion_in_the_knowledge_base_the_thanks_line_stays(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    async def nothing(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(service, "answer_from_knowledge", nothing)
+    call_id, _ = await _form_call(env, env["a"], {"service": "SEO"})
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    await _say(env, call_id, "with Lee Roofing")
+    await _say(env, call_id, "we want more roof replacement jobs")
+    await _say(env, call_id, "about fifteen a month")
+    await _say(env, call_id, "around three thousand dollars")
+    done = service.spoken_text(await _say(env, call_id, "yes I do, with my partner"))
+    assert done == script.DISCOVERY_THANKS_LINE
 
 
 async def test_a_question_instead_of_an_answer_is_answered_and_nothing_is_saved(

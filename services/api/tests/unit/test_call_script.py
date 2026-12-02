@@ -837,6 +837,15 @@ def test_no_line_after_their_need_or_a_no_pushes_a_booking() -> None:
     assert "find a time" in script.CLOSE_OFFER_LINE  # the one offer, at the end
 
 
+def test_the_suggestion_asks_from_their_answers_and_a_yes_follows_it_up() -> None:
+    """Owner, 2026-12-02: after the hot-lead questions, a suggestion built on their answers."""
+    query = script.suggestion_query(["new business, more website visitors", "7", "$100"])
+    for heard in ("more website visitors", "7", "$100"):
+        assert heard in query
+    assert "book" not in script.SUGGESTION_FOLLOW_UP and "find a time" not in query
+    assert script.her_question(script.SUGGESTION_FOLLOW_UP) == script.SUGGESTION_FOLLOW_UP
+
+
 def test_a_time_said_alone_is_read_and_the_retry_line_gives_an_example() -> None:
     """Live 2026-11-20: "2 30 PM" came after two misheard tries and got a hand-off."""
     assert script.parse_when("2 30 PM.", date(2026, 11, 20)) == (None, (14, 30))

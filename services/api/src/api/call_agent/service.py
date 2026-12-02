@@ -642,6 +642,29 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         state.qual_key, state.stage = key, "qualifying"
         return ask
 
+    async def suggestion() -> str | None:
+        """Their answers are in: a short suggestion for them from the knowledge base (Rima's
+        call, 2026-12-02), or ``None`` when it holds none -- the scripted thanks line stays."""
+        theirs = [t for r, t in state.history if r == "user"][-(len(state.qual_heard) + 1):]
+        try:
+            about = (await memory.render(db, claims, session.contact_id)
+                     if session.contact_id else None)
+            calls = await realtime.calls_llm(db, claims)
+            reply = await answer_from_knowledge(
+                db, claims, script.suggestion_query(theirs),
+                [ChatMessage(role=r, content=t) for r, t in state.history[:-1]][-6:],
+                assistant=f"Rebecca, the AI assistant at {config.company_name}",
+                caller_name=state.first_name, expert=config.expert_title,
+                model=None if calls else config.voice_model, about_caller=about,
+                can_book=False, llm_config=calls)
+        except Exception as exc:  # noqa: BLE001 -- a suggestion is extra: say the thanks line
+            _log.warning("call suggestion failed", extra={"event": "call_suggestion_failed",
+                                                          "reason": type(exc).__name__})
+            return None
+        if not reply or isinstance(reply, MissReply) or reply == BOOK_A_TIME:
+            return None
+        return f"{reply} {script.SUGGESTION_FOLLOW_UP}"  # the answer first: a stream said it
+
     # The first thing "said" is a voicemail greeting ("please leave a message"): a machine,
     # whatever Plivo's detector said -- leave the approved message (live 2026-11-14).
     if (speech and not any(role == "user" for role, _ in state.history)
@@ -1030,7 +1053,10 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             state.qual_heard[key] = speech  # mapped to a choice after the call
             if state.qual_todo:
                 return await say(f"Got it. {ask_next()}")
-            if state.qual_offer and not state.booked:
+            if state.qual_offer and not state.booked:  # their need, then the questions round
+                suggested = await suggestion()
+                if suggested:
+                    return await say(suggested)
                 return await say(script.DISCOVERY_THANKS_LINE if state.qual_named
                                  else script.discovery_thanks_line(state.first_name))
             return await say(script.QUALIFY_DONE_LINE)
