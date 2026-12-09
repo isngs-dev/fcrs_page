@@ -694,6 +694,14 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
                     and not await repo.unheard_before(db, claims, session.task_id)):
                 return await bye(script.UNHEARD_LINE, "unheard")
             return await bye(script.GOODBYE_LINE, "completed")
+        # Booked, then "anything else you'd like to know?" and silence: that's their answer
+        # (live 2026-12-09: "Are you still there?" twice before the goodbye).
+        her_line = next((t for r, t in reversed(state.history) if r == "assistant"), "")
+        if state.booked and not state.rescheduling and script.asks_anything_else(her_line):
+            at, booked_tz = datetime.fromisoformat(state.booked["at"]), state.booked["tz"]
+            return await bye(script.booked_goodbye_line(at, booked_tz,
+                                                        said_already=time_said(at, booked_tz)),
+                             "completed")
         if state.answered:  # a pause after an answer: now, once, ask if there's more
             state.answered = False
             if state.qual_todo and state.stage == "talking":  # or a question she still needs
@@ -1217,10 +1225,14 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             return await say(script.CHANGE_LINE)
         if not script.is_question(speech):  # never the same read-back twice in a row
             said = state.history[-2][1] if len(state.history) >= 2 else ""
-            return await say(script.CONFIRM_CLARIFY_LINE if said == final_check()
-                             else final_check())
+            # Nor after "what should I change?" (live 2026-12-09: the whole read-back, the email
+            # spelled out, a second time for an unclear reply).
+            return await say(script.CONFIRM_CLARIFY_LINE
+                             if said in (final_check(), script.CHANGE_LINE) else final_check())
     elif state.stage == "asking_time":
-        picked = None if named_time else script.picked_option(speech, state.options)
+        picked = None if named_time else script.picked_option(speech, state.options, tz)
+        if not picked and not named_time and kind == "yes" and len(state.options) > 1:
+            return await say(script.which_option_line(state.options, tz))  # the times stay
         state.options = []
         if picked:  # "Yes." / "The first one." to the free times she offered
             state.chosen = picked

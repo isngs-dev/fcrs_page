@@ -3754,3 +3754,69 @@ async def test_a_caller_who_spoke_then_went_quiet_gets_the_usual_goodbye(
     await _say(env, call_id, "")
     await _say(env, call_id, "")
     assert service.spoken_text(await _say(env, call_id, "")) == script.GOODBYE_LINE
+
+
+# -- Intellishop live call, 2026-12-09 (Sandhya) --------------------------------------------
+
+
+async def test_yes_to_two_offered_times_asks_which_and_minutes_alone_pick_one(
+        env: dict[str, Any]) -> None:
+    """"8 PM or 8:30 PM -- would one of those work?" -> "Yes. Yes." got "Sorry, I didn't catch
+    the time"; then "I will be ready at 30 PM" (8:30, the hour lost) got it again."""
+    db, a = env["db"], env["a"]
+    claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a)
+    from api.scheduling.repository import create_event
+
+    tomorrow = (datetime.now(_NY) + timedelta(days=1)).date()
+    for hhmm in ((15, 0), (15, 30)):
+        at = datetime.combine(tomorrow, dtime(*hhmm), tzinfo=_NY)
+        await create_event(db, claims, starts_at=at, ends_at=at + timedelta(minutes=30),
+                           timezone="America/New_York", visitor_id=None, lead_id=None,
+                           email=None, name=None, consent={"granted": True})
+    call_id = await _answered(env, a)
+    await _say(env, call_id, "I'd like to book a time")
+    asked = datetime.combine(tomorrow, dtime(15, 30), tzinfo=_NY)
+    found = await booking.next_open_slots(db, claims, datetime.now(UTC), count=None, on=asked)
+    assert found is not None
+    options = script.nearest(found[0], asked)
+    assert len(options) == 2
+    offered = service.spoken_text(await _say(env, call_id, "tomorrow at 3 30 pm"))
+    assert offered == script.taken_line(options, "America/New_York")
+    which = service.spoken_text(await _say(env, call_id, "Yes. Yes."))
+    iso = [o.astimezone(UTC).isoformat() for o in options]
+    assert which == script.which_option_line(iso, "America/New_York")
+    # 2:30 and 4 PM (3 and 3:30 are taken): "at 30 PM" can only be 2:30.
+    assert sorted(o.astimezone(_NY).minute for o in options) == [0, 30]
+    half = next(o for o in options if o.astimezone(_NY).minute == 30)
+    final = service.spoken_text(await _say(env, call_id, "I will be ready at 30 PM."))
+    assert final == _final(half, "America/New_York", "jane@example.com")
+
+
+async def test_an_unclear_reply_to_what_should_i_change_is_not_the_whole_read_back_again(
+        env: dict[str, Any]) -> None:
+    """"No." -> "What should I change?" -> "Good idea, ma'am." got the full read-back (time,
+    name and the email spelled letter by letter) a second time."""
+    call_id = await _answered(env, env["a"])
+    await _say(env, call_id, "I'd like to book a time")
+    day = (datetime.now(_NY) + timedelta(days=1)).date()
+    final = service.spoken_text(await _say(env, call_id, f"{day:%B} {day.day} at 3 pm"))
+    assert final.startswith("Just to confirm")
+    assert service.spoken_text(await _say(env, call_id, "No.")) == script.CHANGE_LINE
+    assert service.spoken_text(await _say(env, call_id, "Good idea, ma'am.")) == (
+        script.CONFIRM_CLARIFY_LINE)
+
+
+async def test_silence_after_anything_else_is_taken_as_nothing_else(
+        env: dict[str, Any]) -> None:
+    """After the booking: "...anything you'd like to know?" -> silence -> "Are you still
+    there?" -> "Yes." -> the question again -> silence -> "Are you still there?" again. A
+    silence after "anything else?" is their answer: she closes."""
+    call_id = await _answered(env, env["a"])
+    await _say(env, call_id, "I'd like to book a time")
+    day = (datetime.now(_NY) + timedelta(days=1)).date()
+    await _say(env, call_id, f"{day:%B} {day.day} at 3 pm")
+    booked = service.spoken_text(await _say(env, call_id, "yes"))
+    assert booked.startswith("You're booked") and script.asks_anything_else(booked)
+    end = await _say(env, call_id, "")
+    assert end.endswith("<Hangup/></Response>"), service.spoken_text(end)
+    assert script.SILENCE_LINE not in service.spoken_text(end)

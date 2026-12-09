@@ -3,7 +3,7 @@ voicemail validation, call tickets and transcript extraction."""
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -1207,3 +1207,48 @@ def test_how_did_you_get_my_number_gets_the_real_reason(text: str) -> None:
 ])
 def test_a_request_for_information_by_email_is_heard(text: str, asks: bool) -> None:
     assert script.wants_email_info(text) is asks
+
+
+# -- Intellishop live call, 2026-12-09 (Sandhya): booking-flow faults -----------------------
+
+
+def _two_offered() -> tuple[list[str], str]:
+    tz = "Asia/Kolkata"
+    day = datetime(2026, 12, 11, tzinfo=ZoneInfo(tz))
+    eight, half = day.replace(hour=20), day.replace(hour=20, minute=30)
+    return [eight.astimezone(UTC).isoformat(), half.astimezone(UTC).isoformat()], tz
+
+
+def test_yes_to_two_offered_times_is_not_a_pick_and_she_asks_which() -> None:
+    """"I have 8 PM or 8:30 PM free. Would one of those work?" -> "Yes. Yes." got "Sorry, I
+    didn't catch the time." and the two times were forgotten."""
+    options, tz = _two_offered()
+    assert script.picked_option("Yes. Yes.", options, tz) is None
+    assert script.which_option_line(options, tz) == "Which works better, 8 PM or 8:30 PM?"
+
+
+def test_minutes_heard_without_the_hour_pick_the_offered_time_with_those_minutes() -> None:
+    """"I will be ready at 8 30 PM" came through as "...at 30 PM": only 8:30 has :30."""
+    options, tz = _two_offered()
+    assert script.picked_option("Yes. Yes. I will be ready at 30 PM.", options, tz) == options[1]
+    assert script.picked_option("the 30 one", options, tz) is None  # no am/pm: not a time
+    seven_thirty = datetime.fromisoformat(options[1]) - timedelta(hours=1)
+    both_half = [seven_thirty.isoformat(), options[1]]  # 7:30 and 8:30: which one isn't known
+    assert script.picked_option("at 30 PM", both_half, tz) is None
+
+
+def test_the_suggestion_is_short_and_never_says_we_are_not_a_fit() -> None:
+    """"Our mystery shopping service doesn't bring in new customers, so it wouldn't match your
+    goal" -- four sentences that talked them out of it."""
+    query = script.suggestion_query(["I want more customers"])
+    assert "one or two short sentences" in query
+    assert "not a fit" in query  # told not to say it
+
+
+def test_an_anything_else_question_is_recognised() -> None:
+    assert script.asks_anything_else(
+        "You're booked. In the meantime, is there anything you'd like to know about our "
+        "services, or anything I can clear up for you?")
+    assert script.asks_anything_else(script.ANYTHING_ELSE)
+    assert script.asks_anything_else(script.ANYTHING_ELSE_AFTER_PAUSE)
+    assert not script.asks_anything_else("What time would you like on Friday, December 11?")

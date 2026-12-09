@@ -939,3 +939,23 @@ on (`CALL_UNHEARD`; the dispatcher's calling-hours gate still applies). Retried 
 earlier call for the task was already `unheard` (`repo.unheard_before`), the usual goodbye and
 `completed`. A caller who spoke and then went quiet is not retried. `unheard` sends no thank-you
 email and doesn't count as "spoke with Rebecca" for scoring.
+
+### T26 - Sandhya's call: dead air and booking-flow faults (Intellishop, 2026-12-09)
+Server time per reply was 0.2-0.6 s (1.2-1.4 s for the two knowledge lookups); the silences were
+the turn end. On Indian lines Flux's confidence rarely reaches 0.7, so turns ended on
+`eot_timeout_ms` -- 3 s after the last word. Now 1.5 s; cut-off sentences are still joined
+(`is_cut_off`). `realtime_call_finished` adds "turn ends waited X s median, Y s max" (last new word
+-> EndOfTurn) so the next call shows the real wait.
+- "Yes." to two offered times: "Which works better, 8 PM or 8:30 PM?" (`which_option_line`), the
+  times kept -- not "Sorry, I didn't catch the time" with the times forgotten.
+- Minutes heard without the hour ("I will be ready at 30 PM" for 8:30) pick the one offered time
+  with those minutes (`picked_option(..., timezone)`; 13-59 + am/pm, never right after a number).
+- An unclear reply to "What should I change?" gets the short "Shall I book it, or change the email
+  or the time?" -- not the whole read-back with the email spelled out again.
+- Booked, then "anything else you'd like to know?" and silence: the booked goodbye -- not "Are you
+  still there?" twice (`asks_anything_else`).
+- The suggestion after the hot-lead questions: one or two short sentences on how we help with what
+  they're after, never "it's not a fit" (it opened with "our service doesn't bring in new customers,
+  so it wouldn't match your goal").
+Not code: the expert title is still "IntelliShop specialist" while the company is now "iSN Mystery
+Shopping".

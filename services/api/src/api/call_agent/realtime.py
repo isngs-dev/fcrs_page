@@ -19,6 +19,7 @@ import base64
 import contextlib
 import json
 import re
+import statistics
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -191,7 +192,10 @@ def flux_query(keyterms: list[str]) -> str:
     reader understands); the business's own name as a keyterm so it's heard right."""
     params: list[tuple[str, str]] = [
         ("model", "flux-general-en"), ("encoding", "mulaw"), ("sample_rate", "8000"),
-        ("eot_timeout_ms", "3000"), ("numerals", "true"),
+        # Live 2026-12-09: on Indian lines the confidence rarely reaches the threshold, so the
+        # turn ended on this timeout -- 3 s of dead air before every reply. A sentence cut
+        # mid-way is joined in code (``is_cut_off``); the end-of-call line logs the waits.
+        ("eot_timeout_ms", "1500"), ("numerals", "true"),
         # Live 2026-11-20: 0.8 was rarely reached on Indian lines -- every turn waited out the
         # timeout and replies came late. Flux's 0.7; a cut-off turn is joined in code instead
         # (``is_cut_off``).
@@ -346,6 +350,9 @@ class RealtimeCall:
         self._loud = 0  # of those, frames with a voice-level sound
         self._heard = 0  # listener events (any kind) -- with _frames, says who went quiet
         self._starts = 0  # of those, turns the listener heard start
+        self._words = ""  # their latest words this turn
+        self._words_at: float | None = None  # when they came
+        self._waits: list[float] = []  # last word -> end of turn, per turn (the dead air)
         self._last_heard: float | None = None
         self._started = clock()
         self._done = asyncio.Event()
@@ -365,10 +372,13 @@ class RealtimeCall:
         # audio was still arriving (frames) and when the listener last reported anything.
         last = ("never" if self._last_heard is None
                 else f"{int(self._last_heard - self._started)} s in")
+        waits = (f"turn ends waited {statistics.median(self._waits):.1f} s median, "
+                 f"{max(self._waits):.1f} s max" if self._waits else "no turn ended")
         _log.info("realtime call finished", extra={
             "event": "realtime_call_finished",
             "reason": f"{self._frames} caller frames ({self._loud} with sound), "
                       f"{self._heard} listener events ({self._starts} turn started), "
+                      f"{waits}, "
                       f"last {last}, {int(self._clock() - self._started)} s long"})
 
     async def _send(self, event: dict[str, Any]) -> None:
@@ -464,6 +474,7 @@ class RealtimeCall:
             self._heard += 1
             self._starts += heard.event == "StartOfTurn"
             self._last_heard = self._clock()
+            self._time_turn_end(heard)
             if self._ending:  # her closing line plays out whole; nothing after it is a turn
                 continue
             if not self._opened:
@@ -486,6 +497,17 @@ class RealtimeCall:
                 if self._in_opening() and _just_hello(said) and not self._fragment:
                     continue  # "Hello?" over the opening: it's answering them already
                 self._end_of_turn(said)
+
+    def _time_turn_end(self, heard: Heard) -> None:
+        """How long after their last new word the turn ended (words new at the end: 0 s)."""
+        words = heard.transcript.strip()
+        if heard.event == "EndOfTurn" and words:
+            waited = (self._clock() - self._words_at
+                      if self._words_at is not None and words == self._words else 0.0)
+            self._waits.append(waited)
+            self._words, self._words_at = "", None
+        elif words and words != self._words:
+            self._words, self._words_at = words, self._clock()
 
     def _end_of_turn(self, said: str) -> None:
         """Their turn -- or, if it stops mid-sentence, held a moment for the rest (C)."""

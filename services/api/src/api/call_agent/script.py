@@ -426,6 +426,13 @@ INVITE = ("In the meantime, is there anything you'd like to know about our servi
 # Asked once, only after a pause that follows an answer -- never tacked onto every answer
 # (owner, 2026-11-16: the caller had no room to talk).
 ANYTHING_ELSE_AFTER_PAUSE = "Is there anything else you'd like to know?"
+_ANYTHING_ELSE = re.compile(r"\banything (?:else )?(?:you'd like to know|I can (?:help|clear up))",
+                            re.I)
+
+
+def asks_anything_else(line: str) -> bool:
+    """Her line ends on "is there anything else...?": a silence to it is their answer."""
+    return bool(_ANYTHING_ELSE.search(line))
 # Owner, 2026-11-23: after "our marketing expert will be more precise on that", the expert's
 # call is offered -- once a call (it is the same one offer as CLOSE_OFFER_LINE).
 EXPERT_CALL_OFFER = ("They can walk you through this in more detail on a short call. Would "
@@ -446,8 +453,12 @@ SUGGESTION_FOLLOW_UP = "Would you like to hear how that would work for you?"
 def suggestion_query(said: list[str]) -> str:
     """What the knowledge answer is asked once their answers are in: their own words."""
     told = " ".join(s.strip().rstrip(".") + "." for s in said if s.strip())
-    return (f"Here's what I've told you about my situation: {told} Based on that, give me one "
-            "short, specific suggestion of how you could help me.")
+    # Live 2026-12-09: four sentences starting "Our service doesn't bring in new customers, so
+    # it wouldn't match your goal" -- talking them out of it.
+    return (f"Here's what I've told you about my situation: {told} Based on that, in one or two "
+            "short sentences, tell me one specific way you could help with what I'm after. If "
+            "you don't do exactly that, say what you do that supports it -- never that it's not "
+            "a fit.")
 # Roof-Engine call review (2026-11-28): an unclear reply to the cancel offer is asked once more.
 CANCEL_CLARIFY_LINE = "Sorry, should I cancel it, or move it to another time?"
 
@@ -746,10 +757,23 @@ _FIRST = re.compile(r"\b(?:first|earlier|earliest|former)\b", re.I)
 _SECOND = re.compile(r"\b(?:second|later|latter|last)\b", re.I)
 
 
-def picked_option(text: str, options: list[str]) -> str | None:
-    """Which of the free times she offered they took: "the first one", "the later one", or a
-    yes when she offered one. ``None``: not a pick (a time they name is read as usual)."""
-    if not options or len(text.split()) > 8 or _NO.search(text):
+# "at 30 PM": minutes with the hour lost (live 2026-12-09: "8 30 PM" came through like that).
+# 13-59 can't be an hour; never right after another number ("3 30 PM" is a whole time).
+_MINUTES_ONLY = re.compile(r"(?<![\d:])(?<!\d )\b(1[3-9]|[2-5]\d)\s*(?:p\.?\s?m|a\.?\s?m)\b", re.I)
+
+
+def picked_option(text: str, options: list[str], timezone: str | None = None) -> str | None:
+    """Which of the free times she offered they took: "the first one", "the later one", a
+    yes when she offered one, or the minutes of just one of them ("at 30 PM", in ``timezone``).
+    ``None``: not a pick (a time they name is read as usual)."""
+    if not options or _NO.search(text):
+        return None
+    if timezone and (minutes := _MINUTES_ONLY.search(text)):
+        same = [o for o in options if datetime.fromisoformat(o).astimezone(
+            ZoneInfo(timezone)).minute == int(minutes.group(1))]
+        if len(same) == 1:
+            return same[0]
+    if len(text.split()) > 8:
         return None
     if _FIRST.search(text):
         return options[0]
@@ -758,6 +782,14 @@ def picked_option(text: str, options: list[str]) -> str | None:
     if len(options) == 1 and (_YES.search(text) or re.search(r"\bthat works\b", text, re.I)):
         return options[0]
     return None
+
+
+def which_option_line(options: list[str], timezone: str) -> str:
+    """ "Yes." to two free times: which one (live 2026-12-09: "Sorry, I didn't catch the time"
+    and the times she'd offered were forgotten)."""
+    said = " or ".join(_clock(f"{datetime.fromisoformat(o).astimezone(ZoneInfo(timezone)):%H:%M}")
+                       for o in options)
+    return f"Which works better, {said}?"
 
 
 def taken_line(options: list[datetime], timezone: str) -> str:

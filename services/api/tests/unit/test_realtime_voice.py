@@ -956,3 +956,38 @@ async def test_the_end_of_call_line_says_whether_the_caller_had_any_sound(
     line = next(r for r in caplog.records if getattr(r, "event", "") == "realtime_call_finished")
     assert "3 caller frames (1 with sound)" in line.reason
     assert "2 listener events (1 turn started)" in line.reason
+
+
+def test_a_turn_ends_within_one_and_a_half_seconds_of_their_last_word() -> None:
+    """Live 2026-12-09 (Sandhya): long silences before every reply. On Indian lines Flux's
+    confidence rarely reaches 0.7, so the turn ends on the timeout: 3 s of dead air each time.
+    1.5 s; a sentence cut mid-way is still joined in code (``is_cut_off``)."""
+    from urllib.parse import parse_qs
+
+    assert parse_qs(realtime.flux_query([]))["eot_timeout_ms"] == ["1500"]
+
+
+async def test_the_end_of_call_line_says_how_long_turn_ends_waited(
+        caplog: pytest.LogCaptureFixture) -> None:
+    """How long after their last recognised word each turn ended: the silence before her reply
+    that the server's own timing can't see."""
+    clock = [0.0]
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        return "", False
+
+    call, plivo, flux, _ = _call(brain, clock=lambda: clock[0])
+    task = asyncio.create_task(call.run())
+    plivo.push(event="start", start={"streamId": "s-1"})
+    await _until(lambda: call._opened)
+    flux.hear("StartOfTurn")
+    flux.hear("Update", "yes")
+    await _until(lambda: call._heard == 2)
+    clock[0] = 1.2  # their last word was 1.2 s before the turn ended
+    flux.hear("EndOfTurn", "yes")
+    await _until(lambda: call._heard == 3)
+    caplog.set_level("INFO", logger="api.call_agent.realtime")
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+    line = next(r for r in caplog.records if getattr(r, "event", "") == "realtime_call_finished")
+    assert "turn ends waited 1.2 s median, 1.2 s max" in line.reason
