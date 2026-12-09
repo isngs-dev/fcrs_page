@@ -387,6 +387,8 @@ CALLBACK_LINE = "No problem, I'll call back another time. Have a good day, goodb
 GOODBYE_LINE = "Thanks for your time. Have a great day, goodbye."
 NOT_INTERESTED_LINE = "Understood, thanks for letting me know. Have a great day, goodbye."
 SILENCE_LINE = "Sorry, I didn't catch that. Are you still there?"
+# Not one word reached her (one-way audio, live 2026-12-09): the call is tried again once.
+UNHEARD_LINE = "I'm sorry, I can't hear you. I'll call you back in a few minutes. Goodbye."
 HOLD_LINE = "Sure, take your time. I'll be right here."
 HOLD_CHECK_LINE = "I'm still here whenever you're ready. Take your time."
 HOLD_QUIET_TURNS = 6  # silent turns (about 8 s each) she waits quietly before checking in

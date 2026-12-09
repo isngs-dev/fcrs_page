@@ -921,3 +921,38 @@ async def test_an_english_only_voice_is_never_sent_a_language_code() -> None:
         voice = realtime.elevenlabs_voice(client, "k", "v", "eleven_flash_v2")
         _ = [chunk async for chunk in voice("Hi.")]
     assert "language_code" not in seen[0]
+
+
+# -- Intellishop live call, 2026-12-09: the caller spoke, nothing was heard ----------------
+
+
+def test_a_frames_loudness_tells_a_silent_line_from_speech() -> None:
+    """mu-law: 0xFF / 0x7F are silence; 0x80 / 0x00 are the loudest. Line hiss stays quiet."""
+    assert not realtime.has_sound(b"\xff" * 160)
+    assert not realtime.has_sound(b"\x7f\xfe\xfd\x7e" * 40)  # hiss around zero
+    assert realtime.has_sound(b"\xff" * 150 + b"\x90" * 10)  # a voice peak
+    assert not realtime.has_sound(b"")
+
+
+async def test_the_end_of_call_line_says_whether_the_caller_had_any_sound(
+        caplog: pytest.LogCaptureFixture) -> None:
+    """Their audio arrived but the listener never heard a turn start: was the line silent
+    (their voice never reached us) or was there speech it missed? The log line says which."""
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        return "", False
+
+    call, plivo, flux, _ = _call(brain)
+    task = asyncio.create_task(call.run())
+    plivo.push(event="start", start={"streamId": "s-1"})
+    for frame in (b"\xff" * 160, b"\xff" * 160, b"\xff" * 150 + b"\x90" * 10):
+        plivo.push(event="media", media={"payload": base64.b64encode(frame).decode()})
+    await _until(lambda: len(flux.audio) == 3)
+    flux.hear("Update")
+    flux.hear("StartOfTurn")
+    await _until(lambda: call._heard == 2)
+    caplog.set_level("INFO", logger="api.call_agent.realtime")
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+    line = next(r for r in caplog.records if getattr(r, "event", "") == "realtime_call_finished")
+    assert "3 caller frames (1 with sound)" in line.reason
+    assert "2 listener events (1 turn started)" in line.reason

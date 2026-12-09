@@ -13,7 +13,7 @@ from common.errors import ValidationError
 from api.qualification.scoring import DEFAULT_CONFIG, Band, QualConfig
 
 # What "spoke with Rebecca" excludes: she never got them on the line.
-_NOT_SPOKEN = ("no_answer", "voicemail", "failed", "wrong_number")
+_NOT_SPOKEN = ("no_answer", "voicemail", "failed", "wrong_number", "unheard")
 
 
 def _reject_global(claims: AuthClaims) -> None:

@@ -205,6 +205,14 @@ async def get_session(db: Database, claims: AuthClaims, call_id: str) -> CallSes
     return CallSessionRow(**dict(row)) if row is not None else None
 
 
+async def unheard_before(db: Database, claims: AuthClaims, task_id: str) -> bool:
+    """An earlier call for this task already reached nobody's voice (T25: retried once only)."""
+    _reject_global(claims)
+    return bool(await db.fetchval(
+        "SELECT 1 FROM call_sessions WHERE tenant_id = $1 AND task_id = $2 "
+        "AND outcome = 'unheard' LIMIT 1", claims.tenant_id, task_id))
+
+
 async def update_session(db: Database, claims: AuthClaims, call_id: str, **fields: Any) -> None:
     """Set the given columns (names are code constants, never input)."""
     _reject_global(claims)

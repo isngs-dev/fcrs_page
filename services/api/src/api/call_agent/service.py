@@ -81,6 +81,7 @@ TELNYX_RECORDING = "telnyx:"  # a Telnyx recording's stored "URL": its id
 _log = get_logger(__name__)
 
 RETRY_AFTER = timedelta(days=1)  # no answer / voicemail / callback -> next day, window-adjusted
+UNHEARD_RETRY = timedelta(minutes=5)  # "I'll call you back in a few minutes" (UNHEARD_LINE)
 
 
 # -- Tickets + URLs ------------------------------------------------------------------------
@@ -687,6 +688,11 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
     if not speech:
         state.silences += 1
         if state.silences >= 2:
+            # Not one word heard (live 2026-12-09: they said "it's a good time", one-way
+            # audio): say so and call back once (owner) -- never a second time.
+            if (session.task_id and not any(role == "user" for role, _ in state.history)
+                    and not await repo.unheard_before(db, claims, session.task_id)):
+                return await bye(script.UNHEARD_LINE, "unheard")
             return await bye(script.GOODBYE_LINE, "completed")
         if state.answered:  # a pause after an answer: now, once, ask if there's more
             state.answered = False
@@ -1569,6 +1575,10 @@ async def on_hangup(db: Database, claims: AuthClaims, session: repo.CallSessionR
             await reschedule_task(db, claims, session.task_id,
                                   at=datetime.fromisoformat(asked) if asked else now + RETRY_AFTER,
                                   reason="CALLBACK_REQUESTED")
+        elif task is not None and outcome == "unheard":  # their line was silent: once more
+            await refund_attempt(db, claims, session.task_id)
+            await reschedule_task(db, claims, session.task_id, at=now + UNHEARD_RETRY,
+                                  reason="CALL_UNHEARD")
         elif task is not None and outcome in _RETRY_OUTCOMES:
             next_try = (now + max(RETRY_AFTER, backoff(task["attempts"]))
                         if task["attempts"] < task["max_attempts"] else None)

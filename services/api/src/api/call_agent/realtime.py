@@ -62,6 +62,13 @@ def _words(text: str) -> list[str]:
                                for c in text.lower().replace("’", "'")).split() if w]
 
 
+def has_sound(frame: bytes) -> bool:
+    """A mu-law frame with a voice-level peak (live 2026-12-09: the caller "answered", nothing
+    was heard -- was their line silent?). 0xFF / 0x7F are silence, 0x80 / 0x00 the loudest;
+    48 of 127 is about -30 dB, above line hiss."""
+    return bool(frame) and 0x7F - min(b & 0x7F for b in frame) >= 48
+
+
 def is_cut_off(text: str) -> bool:
     """Ends mid-sentence ("So", "I was saying that", "and the") -- more is coming."""
     words = _words(text)
@@ -336,7 +343,9 @@ class RealtimeCall:
         self._bridged_at = -BRIDGE_EVERY  # the turn the last bridge was said on
         self._unheard = ""  # words whose reply was dropped unsaid: answered with what follows
         self._frames = 0  # caller audio frames passed to the listener
+        self._loud = 0  # of those, frames with a voice-level sound
         self._heard = 0  # listener events (any kind) -- with _frames, says who went quiet
+        self._starts = 0  # of those, turns the listener heard start
         self._last_heard: float | None = None
         self._started = clock()
         self._done = asyncio.Event()
@@ -358,7 +367,8 @@ class RealtimeCall:
                 else f"{int(self._last_heard - self._started)} s in")
         _log.info("realtime call finished", extra={
             "event": "realtime_call_finished",
-            "reason": f"{self._frames} caller frames, {self._heard} listener events, "
+            "reason": f"{self._frames} caller frames ({self._loud} with sound), "
+                      f"{self._heard} listener events ({self._starts} turn started), "
                       f"last {last}, {int(self._clock() - self._started)} s long"})
 
     async def _send(self, event: dict[str, Any]) -> None:
@@ -374,8 +384,10 @@ class RealtimeCall:
                     self._waiting = asyncio.create_task(self._open_after(self._opening_wait))
                     self._deadline = asyncio.create_task(self._open_after(self._opening_cap))
                 elif event == "media":
-                    await self._listener.send(base64.b64decode(message["media"]["payload"]))
+                    audio = base64.b64decode(message["media"]["payload"])
+                    await self._listener.send(audio)
                     self._frames += 1
+                    self._loud += has_sound(audio)
                 elif event == "playedStream" and message.get("name") == self._playing:
                     self._playing = None
                     if message.get("name") == self._opening_mark:
@@ -450,6 +462,7 @@ class RealtimeCall:
     async def _listen(self) -> None:
         async for heard in self._listener.events():
             self._heard += 1
+            self._starts += heard.event == "StartOfTurn"
             self._last_heard = self._clock()
             if self._ending:  # her closing line plays out whole; nothing after it is a turn
                 continue

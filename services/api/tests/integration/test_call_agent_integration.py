@@ -3707,3 +3707,50 @@ async def test_a_silence_after_her_pause_question_gets_are_you_still_there_first
     assert asked.startswith("If you don't mind me asking"), asked
     assert service.spoken_text(await _say(env, call_id, "")) == script.SILENCE_LINE
     assert service.spoken_text(await _say(env, call_id, "")) == script.GOODBYE_LINE
+
+
+async def test_a_caller_never_heard_at_all_is_told_and_called_back_once(
+        env: dict[str, Any]) -> None:
+    """Live 2026-12-09: they answered "it's a good time" and not a word reached her (one-way
+    audio); she said goodbye. Owner: say she can't hear them and call back once, in a few
+    minutes -- the attempt isn't spent. Still nothing the second time: the usual goodbye."""
+    db, a = env["db"], env["a"]
+    call_id, task_id = await _dial(env, a)
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    attempts = await db.fetchval("SELECT attempts FROM outreach_tasks WHERE task_id = $1",
+                                 task_id)
+    assert service.spoken_text(await _say(env, call_id, "")) == script.SILENCE_LINE
+    end = await _say(env, call_id, "")
+    assert service.spoken_text(end) == script.UNHEARD_LINE
+    assert end.endswith("<Hangup/></Response>")
+    await _hangup(env, call_id)
+    assert (await _row(env, call_id))["outcome"] == "unheard"
+    task = await db.fetchrow("SELECT status, scheduled_at, last_error, attempts "
+                             "FROM outreach_tasks WHERE task_id = $1", task_id)
+    assert (task["status"], task["last_error"]) == ("scheduled", "CALL_UNHEARD")
+    assert task["attempts"] == attempts - 1
+    wait = task["scheduled_at"] - datetime.now(UTC)
+    assert timedelta(minutes=4) < wait <= timedelta(minutes=5)
+
+    await db.execute("UPDATE outreach_tasks SET scheduled_at = now() WHERE task_id = $1", task_id)
+    assert (await dispatch.dispatch_due_tasks(db, limit=10)).get("pending") == 1
+    again = await db.fetchval("SELECT call_id FROM call_sessions WHERE task_id = $1 "
+                              "AND call_id <> $2", task_id, call_id)
+    await _webhook(env, again, "answer", {"CallUUID": "uuid-2"})
+    await _say(env, again, "")
+    assert service.spoken_text(await _say(env, again, "")) == script.GOODBYE_LINE
+    await _hangup(env, again)
+    assert await db.fetchval("SELECT status FROM outreach_tasks WHERE task_id = $1",
+                             task_id) == "completed"
+    assert await db.fetchval("SELECT count(*) FROM call_sessions WHERE tenant_id = $1",
+                             env["b"]) == 0
+
+
+async def test_a_caller_who_spoke_then_went_quiet_gets_the_usual_goodbye(
+        env: dict[str, Any]) -> None:
+    """Only a call where not one word was heard is retried: a quiet spell after talking isn't
+    a broken line."""
+    call_id = await _answered(env, env["a"])
+    await _say(env, call_id, "")
+    await _say(env, call_id, "")
+    assert service.spoken_text(await _say(env, call_id, "")) == script.GOODBYE_LINE

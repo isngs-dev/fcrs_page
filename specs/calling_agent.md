@@ -921,3 +921,21 @@ link line), and an instruction prompt uploaded as a knowledge document.
   after "how many locations?" -> "need to pull the" -> "Sorry, go on." is that question's answer.
 - Her pause question ("If you don't mind me asking, ...?") is a new question: the next silence gets
   "Are you still there?" first, not the goodbye.
+
+### T24 - "I answered, she didn't hear me" (Intellishop, 2026-12-09)
+A booked chat lead answered "it's a good time"; nothing reached the turn logic: 1694 caller frames
+(the whole 34 s) and 140 listener events -- Flux's routine updates, no turn started -- so two
+silence lines, then the goodbye. The line couldn't say whether their audio was silent (one-way
+audio on the route) or Flux missed speech. `realtime_call_finished` now also counts frames with a
+voice-level sound (`has_sound`, mu-law peak >= 48/127) and turns the listener heard start:
+"N caller frames (L with sound), E listener events (S turn started)". L near 0 = their voice never
+reached us; L high with S = 0 = the listener missed it.
+
+### T25 - not one word heard: she says so and calls back once (owner, 2026-12-09)
+After T24's call: on the second silence of a dialled call where the caller never said anything,
+she says "I'm sorry, I can't hear you. I'll call you back in a few minutes. Goodbye." (outcome
+`unheard`, migration 0085). At hangup the attempt is given back and the task rescheduled 5 minutes
+on (`CALL_UNHEARD`; the dispatcher's calling-hours gate still applies). Retried once only: if an
+earlier call for the task was already `unheard` (`repo.unheard_before`), the usual goodbye and
+`completed`. A caller who spoke and then went quiet is not retried. `unheard` sends no thank-you
+email and doesn't count as "spoke with Rebecca" for scoring.
