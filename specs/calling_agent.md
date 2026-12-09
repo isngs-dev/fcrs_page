@@ -959,3 +959,27 @@ the turn end. On Indian lines Flux's confidence rarely reaches 0.7, so turns end
   so it wouldn't match your goal").
 Not code: the expert title is still "IntelliShop specialist" while the company is now "iSN Mystery
 Shopping".
+
+## T27 — a turn ending on a comma is held for the rest (2026-12-09)
+
+Intellishop call 12:54 (first call on T26): turn ends now wait 0.6 s median after the last word
+(was ~3 s). The shorter timeout cut one sentence mid-way: "Yes. So other than the service you
+provide," was answered as a whole question (the specialist hand-off) and the rest ("How can I,
+like,") came as a separate turn. A trailing comma is Flux's own "more is coming": the realtime
+layer now holds such a turn for FRAGMENT_WAIT, exactly like a dangling word; if they carry on,
+the two parts are answered as one. Released as-is, the turn logic takes it whole (no "go on").
+
+## T28 — the caller's audio is always streamed as PCMU (2026-12-09)
+
+Intellishop call 13:02 (Dev): he asked two questions ("do you provide any mystery shopping
+service?", "what is mystery shopping and what services do you provide?"); Rebecca heard only
+"okay" and "Yes", asked "are you still there?" and hung up. The listener stayed connected and
+971 caller frames had sound, but only 2 turns started. The Telnyx recording, replayed through
+Flux with the live settings, was heard in full; the same audio encoded as A-law and read as
+mu-law reproduced the live call exactly (only a short "yeah" heard, both questions lost).
+
+Cause: Telnyx streams the caller's audio in the call's own codec unless `stream_codec` is
+set; some Indian carriers negotiate PCMA (A-law), and the stream was always read as mu-law.
+Dev's earlier "nothing heard" call (T24) was the same line. Fix: `stream_codec: "PCMU"` on
+dial and on answering an inbound call, so Telnyx transcodes. The end-of-call line now says
+`caller audio <encoding>` from the stream's start event, so a non-PCMU stream is visible.

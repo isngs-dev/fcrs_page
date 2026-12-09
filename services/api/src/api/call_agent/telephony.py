@@ -175,6 +175,10 @@ class TelnyxTelephony:
             "answering_machine_detection": "detect",
             "stream_url": stream_url, "stream_track": "inbound_track",
             "stream_bidirectional_mode": "rtp", "stream_bidirectional_codec": "PCMU",
+            # The caller's audio as PCMU too: by default it's the call's own codec, and an
+            # A-law (PCMA) line read as mu-law is garbled -- Flux heard almost nothing of a
+            # caller who talked throughout (live 2026-12-09, an Indian line).
+            "stream_codec": "PCMU",
         })
         data = _dict(body.get("data"))
         control_id = data.get("call_control_id")
@@ -205,7 +209,8 @@ class TelnyxTelephony:
             body["webhook_url"] = webhook_url
         if stream_url:
             body.update(stream_url=stream_url, stream_track="inbound_track",
-                        stream_bidirectional_mode="rtp", stream_bidirectional_codec="PCMU")
+                        stream_bidirectional_mode="rtp", stream_bidirectional_codec="PCMU",
+                        stream_codec="PCMU")  # caller audio as mu-law, as on dial()
         await self._request("POST", self._call(call_uuid, "answer"), body)
 
     async def reject(self, *, call_uuid: str) -> None:

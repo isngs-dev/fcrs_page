@@ -169,7 +169,8 @@ async def test_dialling_asks_for_the_two_way_phone_audio_stream_and_voicemail_de
         "webhook_url": "https://api.example.com/hook?ticket=t",
         "timeout_secs": 30, "time_limit_secs": 300, "answering_machine_detection": "detect",
         "stream_url": "wss://api.example.com/stream?ticket=t", "stream_track": "inbound_track",
-        "stream_bidirectional_mode": "rtp", "stream_bidirectional_codec": "PCMU"}
+        "stream_bidirectional_mode": "rtp", "stream_bidirectional_codec": "PCMU",
+        "stream_codec": "PCMU"}
 
 
 @pytest.mark.parametrize(("status", "error"), [(401, CallProviderError), (422, CallProviderError),
@@ -525,4 +526,5 @@ async def test_an_incoming_conversation_is_answered_with_its_own_events_url_and_
     assert body == {
         "client_state": _state("inbound"), "webhook_url": "https://api.example.com/hook?ticket=t",
         "stream_url": "wss://api.example.com/stream?ticket=t", "stream_track": "inbound_track",
-        "stream_bidirectional_mode": "rtp", "stream_bidirectional_codec": "PCMU"}
+        "stream_bidirectional_mode": "rtp", "stream_bidirectional_codec": "PCMU",
+        "stream_codec": "PCMU"}

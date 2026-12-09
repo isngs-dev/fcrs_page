@@ -774,6 +774,27 @@ async def test_a_cut_off_turn_waits_for_the_rest_and_is_answered_whole() -> None
     await asyncio.wait_for(task, 1)
 
 
+async def test_a_turn_ending_on_a_comma_waits_for_the_rest() -> None:
+    """Intellishop call 2026-12-09: "Yes. So other than the service you provide," was answered
+    as a whole question (the specialist hand-off) and their next words came a moment later."""
+    heard: list[str] = []
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        heard.append(speech)
+        return "Sure.", False
+
+    _, plivo, flux, _, task = await _opened(brain, fragment_wait=0.3)
+    flux.hear("EndOfTurn", "So other than the service you provide,")
+    await asyncio.sleep(0.1)
+    assert heard == []  # held: the comma says more is coming
+    flux.hear("StartOfTurn", "what")
+    flux.hear("EndOfTurn", "what else do you do?")
+    await _until(lambda: heard != [])
+    assert heard == ["So other than the service you provide, what else do you do?"]
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+
+
 async def test_a_cut_off_turn_with_nothing_after_it_is_still_answered() -> None:
     heard: list[str] = []
 
@@ -943,7 +964,8 @@ async def test_the_end_of_call_line_says_whether_the_caller_had_any_sound(
 
     call, plivo, flux, _ = _call(brain)
     task = asyncio.create_task(call.run())
-    plivo.push(event="start", start={"streamId": "s-1"})
+    plivo.push(event="start", start={"streamId": "s-1", "media_format": {
+        "encoding": "PCMA", "sample_rate": 8000, "channels": 1}})
     for frame in (b"\xff" * 160, b"\xff" * 160, b"\xff" * 150 + b"\x90" * 10):
         plivo.push(event="media", media={"payload": base64.b64encode(frame).decode()})
     await _until(lambda: len(flux.audio) == 3)
@@ -954,8 +976,10 @@ async def test_the_end_of_call_line_says_whether_the_caller_had_any_sound(
     plivo.push(event="stop")
     await asyncio.wait_for(task, 1)
     line = next(r for r in caplog.records if getattr(r, "event", "") == "realtime_call_finished")
-    assert "3 caller frames (1 with sound)" in line.reason
+    assert "3 caller frames (1 with sound, " in line.reason
     assert "2 listener events (1 turn started)" in line.reason
+    # Live 2026-12-09: an A-law line read as mu-law -- the format the phone side sent
+    assert "caller audio PCMA" in line.reason
 
 
 def test_a_turn_ends_within_one_and_a_half_seconds_of_their_last_word() -> None:

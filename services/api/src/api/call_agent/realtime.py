@@ -348,6 +348,7 @@ class RealtimeCall:
         self._unheard = ""  # words whose reply was dropped unsaid: answered with what follows
         self._frames = 0  # caller audio frames passed to the listener
         self._loud = 0  # of those, frames with a voice-level sound
+        self._encoding = "unknown"  # the format the phone side says it streams (want PCMU)
         self._heard = 0  # listener events (any kind) -- with _frames, says who went quiet
         self._starts = 0  # of those, turns the listener heard start
         self._words = ""  # their latest words this turn
@@ -376,7 +377,8 @@ class RealtimeCall:
                  f"{max(self._waits):.1f} s max" if self._waits else "no turn ended")
         _log.info("realtime call finished", extra={
             "event": "realtime_call_finished",
-            "reason": f"{self._frames} caller frames ({self._loud} with sound), "
+            "reason": f"{self._frames} caller frames ({self._loud} with sound, "
+                      f"caller audio {self._encoding}), "
                       f"{self._heard} listener events ({self._starts} turn started), "
                       f"{waits}, "
                       f"last {last}, {int(self._clock() - self._started)} s long"})
@@ -391,6 +393,8 @@ class RealtimeCall:
                 event = message.get("event")
                 if event == "start":
                     self._stream_id = str(message["start"].get("streamId", ""))
+                    media = message["start"].get("media_format") or {}
+                    self._encoding = str(media.get("encoding") or "unknown")
                     self._waiting = asyncio.create_task(self._open_after(self._opening_wait))
                     self._deadline = asyncio.create_task(self._open_after(self._opening_cap))
                 elif event == "media":
@@ -514,7 +518,9 @@ class RealtimeCall:
         if self._holding is not None:
             self._holding.cancel()
         said = f"{self._fragment} {said}".strip() if self._fragment else said
-        if is_cut_off(said):
+        # A trailing comma is the listener's own "more is coming" (live 2026-12-09: "...the
+        # service you provide,"). Held only; released as-is, the turn logic takes it whole.
+        if is_cut_off(said) or said.endswith(","):
             self._fragment = said
             self._holding = asyncio.create_task(self._release_fragment())
             return
