@@ -53,12 +53,13 @@ FRAGMENT_WAIT = 1.5
 _GREETING = {"hello", "hi", "hey", "hallo", "yes", "yeah", "yep", "ok", "okay", "haan"}
 _DANGLING = {"so", "and", "but", "because", "that", "the", "a", "an", "to", "of", "or", "if",
              "like", "um", "uh", "umm", "er", "i", "my", "with", "for", "about", "is", "was",
-             "in", "on", "at", "mean", "well"}
+             "in", "on", "at", "mean", "well", "just", "we", "i'm", "im", "we're", "it's",
+             "there's", "they're", "you're"}
 
 
 def _words(text: str) -> list[str]:
     return [w for w in "".join(c if c.isalnum() or c in " '" else " "
-                               for c in text.lower()).split() if w]
+                               for c in text.lower().replace("’", "'")).split() if w]
 
 
 def is_cut_off(text: str) -> bool:

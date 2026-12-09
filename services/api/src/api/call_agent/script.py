@@ -52,13 +52,17 @@ _ASKS_SOMETHING = re.compile(r"\b(?:what|how|why|when|where|which|much|price|cos
 _WHY = re.compile(r"\byou (?:had |have |just )?called me\b"
                   r"|\bwhy (?:are|were|did) you (?:calling|call|ring)\b(?! it)"
                   r"|\bwhat(?:'s| is) (?:this|the) call (?:about|regarding|for)\b"
-                  r"|\bwhat(?:'s| is) this (?:about|regarding)\b", re.I)
+                  r"|\bwhat(?:'s| is) this (?:about|regarding)\b"
+                  r"|\b(?:how|where) (?:did|do) you (?:get|have|find) my (?:phone )?"
+                  r"(?:number|details|info)", re.I)
 _CALLBACK = re.compile(
     r"\bcall (?:me )?(?:back|later|another time|tomorrow|next week)\b"
     r"|\b(?:not a good time|bad time|busy right now|i'?m busy|in a meeting|can'?t talk"
     r"|driving)\b", re.I)
+# "make" only with what is made ("make purchases during the visit" is a question, 12-09).
 _BOOK = re.compile(
-    r"\b(?:book|schedule|set up|arrange|make)\b.{0,25}"
+    r"\bmake (?:an? )?(?:appointment|booking|time)\b"
+    r"|\b(?:book|schedule|set up|arrange)\b.{0,25}"
     r"\b(?:call|meeting|appointment|time|inspection|visit|consultation|demo|sales|team|book)\b"
     r"|\b(?:sounds good|i'?m interested|let'?s do it|sign me up)\b", re.I)
 _NOT_INTERESTED = re.compile(
@@ -75,6 +79,30 @@ _ASKS = re.compile(r"\?|^\s*(?:how|what|when|where|why|who|which|do|does|did|can
 def is_question(text: str) -> bool:
     """Phone speech rarely carries a "?" -- a leading question word counts too."""
     return bool(_ASKS.search(text))
+
+
+# "I asked for the approximate cost..." / "I don't understand what you mean": a question with
+# no "?" and no leading question word (live 2026-12-04: met with the time example, twice).
+_ASKED = re.compile(r"\b(?:asked|asking|approximate\w*|estimate|cost|price|how(?! about)|what"
+                    r"|why|which|explain|understand|mean)\b", re.I)
+
+
+def asks_something(text: str) -> bool:
+    return is_question(text) or bool(_ASKED.search(text))
+
+
+GO_ON_LINE = "Sorry, go on."  # their sentence stopped mid-way ("I'm", "just")
+# "Can you just send me some information by email?" (12-09): the thank-you email after the
+# call carries it -- said only when that email is scheduled.
+_EMAIL_INFO = re.compile(r"\b(?:send|email|e-mail|mail)\b(?: me| us)?.{0,30}"
+                         r"\b(?:info\w*|details|brochure|more|something|overview)\b", re.I)
+EMAIL_INFO_LINE = ("Sure, I'll email you the details right after this call. Is there anything "
+                   "else you'd like to know?")
+
+
+def wants_email_info(text: str) -> bool:
+    return (bool(_EMAIL_INFO.search(text)) and bool(re.search(r"\be-?mail", text, re.I))
+            and "link" not in text.lower())
 
 
 _WANTS_INFO = re.compile(
@@ -311,15 +339,23 @@ ROBOT_LINE = "Yes, I'm an AI assistant. I can answer questions or book a time wi
 def why_line(company: str, booked_at: datetime | None, timezone: str | None) -> str:
     """Why she is calling, from the facts: their booked call, else their enquiry."""
     if booked_at is not None and timezone:
-        return (f"Yes, I'm calling about your call with our team on "
+        return (f"I'm calling about your call with our team on "
                 f"{say_time(booked_at, timezone)}, to make sure that time still works for you and "
                 "to answer any questions before then.")
-    return (f"Yes, I'm calling from {company} to follow up on your recent enquiry and to answer "
+    return (f"I'm calling from {company} to follow up on your recent enquiry and to answer "
             "any questions you have.")
 
 
-def who_line(company: str) -> str:
-    return f"I'm Rebecca, the AI assistant at {company}. How can I help you today?"
+def who_line(company: str, question: str | None = None) -> str:
+    """Her name and the business, then the question she was waiting on, if any (12-09)."""
+    return f"I'm Rebecca, the AI assistant at {company}. {question or 'How can I help you today?'}"
+
+
+def last_question(line: str) -> str | None:
+    """The question her line ended on ("Thanks. You picked X. Which first?" -> "Which
+    first?"), else ``None``."""
+    last = re.split(r"(?<=[.!?])\s+", line.strip())[-1] if line.strip() else ""
+    return last if last.endswith("?") else None
 
 
 def dial_failed_line(code: str | None) -> str:
@@ -503,8 +539,7 @@ def just_hello(text: str) -> bool:
 def still_here_line(last: str) -> str:
     """A bare "Hello?" mid-call (the line lagged): she's here, and her question again -- never
     a fresh introduction that loses it (live 2026-11-23/24)."""
-    last = last.removeprefix(STILL_HERE).strip()
-    question = last if last.endswith("?") else "What would you like to know?"
+    question = last_question(last.removeprefix(STILL_HERE)) or "What would you like to know?"
     return f"{STILL_HERE} {question}"
 
 

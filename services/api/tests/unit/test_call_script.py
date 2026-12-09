@@ -718,7 +718,7 @@ def test_why_she_is_calling_names_the_real_reason() -> None:
 
     at = datetime(2026, 11, 17, 15, 0, tzinfo=UTC)
     booked = script.why_line("Acme Roofing", at, "America/New_York")
-    assert booked.startswith("Yes, I'm calling about your call with our team on Tuesday, "
+    assert booked.startswith("I'm calling about your call with our team on Tuesday, "
                              "November 17 at 10 AM Eastern time")
     plain = script.why_line("Acme Roofing", None, None)
     assert "Acme Roofing" in plain and "enquiry" in plain and "{" not in plain
@@ -1142,3 +1142,68 @@ def test_the_booked_line_leaves_out_a_time_just_said() -> None:
     line = script.booked_line(slot, tz, link=True, said_already=True)
     assert line.startswith("You're booked.") and "December" not in line
     assert "meeting link" in line
+
+
+def test_cut_off_turns_are_recognised() -> None:
+    """HomeOwners call 2026-12-04: "I'm", "just", "I I don't understand. I just" ended mid-way."""
+    from api.call_agent.realtime import is_cut_off
+
+    for text in ("I'm", "just", "I I don't understand. I just", "we're", "and the"):
+        assert is_cut_off(text), text
+    for text in ("Yes.", "7", "Hundred dollars.", "I'm good", "just me", "yes I can"):
+        assert not is_cut_off(text), text
+
+
+def test_a_question_without_a_question_mark_is_heard_while_picking_a_time() -> None:
+    for text in ("I I asked for the approximate cost to check my roof.",
+                 "I don't understand what you mean", "how much would that be roughly"):
+        assert script.asks_something(text), text
+    for text in ("next week sometime", "maybe after lunch", "no thanks"):
+        assert not script.asks_something(text), text
+
+
+# -- Intellishop deep test, 2026-12-09 -------------------------------------------------------
+
+
+@pytest.mark.parametrize(("text", "book"), [
+    ("Can the shoppers make purchases during the visit?", False),  # was a booking: call ended
+    ("can I make an appointment with your team", True),
+    ("can I book a call with your team", True),
+    ("let's set up a meeting", True),
+])
+def test_a_question_about_a_visit_is_not_a_booking_request(text: str, book: bool) -> None:
+    assert (script.classify(text) == "book") is book
+
+
+def test_a_hello_mid_call_repeats_only_her_question_not_the_whole_line() -> None:
+    line = ("Thanks, Jordan. You picked In-Person Mystery Shopping on our form. Which locations "
+            "would you want evaluated first?")
+    assert script.still_here_line(line) == (
+        "Yes, I'm here. Which locations would you want evaluated first?")
+
+
+def test_who_is_this_mid_call_keeps_her_question() -> None:
+    assert script.who_line("Acme", "Which locations first?") == (
+        "I'm Rebecca, the AI assistant at Acme. Which locations first?")
+    assert script.who_line("Acme") == (
+        "I'm Rebecca, the AI assistant at Acme. How can I help you today?")
+
+
+@pytest.mark.parametrize("text", ["How did you get my number?",
+                                  "where did you get my number from",
+                                  "how do you have my phone number"])
+def test_how_did_you_get_my_number_gets_the_real_reason(text: str) -> None:
+    assert script.classify(text) == "why"
+    assert not script.why_line("Acme", None, None).startswith("Yes")  # it isn't a yes-question
+
+
+@pytest.mark.parametrize(("text", "asks"), [
+    ("Can you just send me some information by email?", True),
+    ("could you email me the details", True),
+    ("send me more info on email please", True),
+    ("what's your email address", False),
+    ("send me the booking link again", False),  # the link flow, not information
+    ("is the report sent by email", False),
+])
+def test_a_request_for_information_by_email_is_heard(text: str, asks: bool) -> None:
+    assert script.wants_email_info(text) is asks

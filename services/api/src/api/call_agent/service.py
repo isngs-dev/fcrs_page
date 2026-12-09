@@ -35,6 +35,7 @@ from api.agents.outreach_repository import (
     cancel_channel_tasks,
     finish_task,
     get_task,
+    has_scheduled_email,
     next_planned_call,
     refund_attempt,
     reschedule_task,
@@ -699,6 +700,14 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
     state.history.append(["user", speech])
     opening_question, state.question = state.question, None  # only right after the opening
     kind = script.classify(speech)
+    # "I'm" / "just": the sentence stopped mid-way (a streamed fragment is released as-is after
+    # a wait). Nothing is taken from it -- not their details, not a booking (live 2026-12-04).
+    # A question ending on "at" / "on" / "that" ("what do the shoppers look at") is whole.
+    if (realtime.is_cut_off(speech) and kind not in ("yes", "no")
+            and not script.asks_something(speech)
+            and state.stage not in ("email_ask", "email_extra_ask", "confirming")):
+        state.question = opening_question
+        return await say(script.GO_ON_LINE)
     # ponytail: any mention counts ("central Florida" -> Central time); the read-back catches it.
     if not state.zone and session.contact_id:  # their own zone (owner, 2026-12-02)
         state.zone = await get_contact_timezone(db, claims, session.contact_id)
@@ -735,6 +744,15 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
                       and len(speech.split()) <= 4 and not script.is_question(speech))
     if acked_farewell:
         kind = "goodbye"
+    # "Are you still there?" -> "Yes.": the question she was waiting on, again -- not "what
+    # questions can I answer?" (live 2026-12-04). The stage stays, so the answer lands right.
+    # (The opening's "is now a good time?" is still pending then: a yes answers it as before.)
+    if kind == "yes" and said == script.SILENCE_LINE and not opening_question:
+        waiting = next((t for r, t in reversed(state.history[:-2]) if r == "assistant"
+                        and t != script.SILENCE_LINE and not script.asked_to_repeat(t)), "")
+        last = script.last_question(waiting)
+        if last:  # the read-back whole: "yes" there isn't a yes to the booking
+            return await say(waiting if state.stage == "confirming" else f"Great. {last}")
     # "Yep. Thank you." while talking: they're winding down (live 2026-11-28).
     if (kind in ("yes", "no", "other") and state.stage == "talking" and not opening_question
             and len(state.history) > 2 and script.thanks(speech)):
@@ -878,7 +896,12 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             datetime.fromisoformat(state.booked["at"]) if state.booked else None,
             state.booked["tz"] if state.booked else None))
     if kind == "who":  # her name and the business, from the code -- never the model's guess
-        return await say(script.who_line(config.company_name))
+        state.question = opening_question  # then the question she was waiting on, still open
+        return await say(script.who_line(config.company_name, script.last_question(said)))
+    if script.wants_email_info(speech) and session.task_id:  # the thank-you email carries it
+        dialled = await get_task(db, claims, session.task_id)
+        if dialled is not None and await has_scheduled_email(db, claims, dialled["plan_id"]):
+            return await say(script.EMAIL_INFO_LINE)
     # "I want time to think, can you call me on Tuesday?" (owner, 2026-11-30): her phone call
     # at the day and time they say -- asked for when missing -- never a meeting. "Book a call"
     # is still the meeting with its link.
@@ -1086,7 +1109,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
                 state.first_name = script.spoken_name(speech) or state.first_name
                 lead = script.NOTED_LINE
             return await say(f"{lead} {asked}")
-    if state.stage == "discovery":  # they were asked what they need
+    asked_need = state.stage == "discovery"
+    if asked_need:  # they were asked what they need
         state.stage = "talking"
         if kind == "no":
             return await say(script.DISCOVERY_NO_LINE)
@@ -1197,7 +1221,7 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
                                                   state.booked["tz"]))
             await repo.update_session(db, claims, call_id, outcome="interested")
             return await say(f"No problem. {script.ANYTHING_ELSE}")
-        if not script.is_question(speech):
+        if not script.asks_something(speech):  # a question is answered, then the time again
             return await pick_time()
 
     offered = _last_said_offer(state)
@@ -1247,6 +1271,9 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         return await bye(script.TEAM_LINE, "escalated")
     if reply == BOOK_A_TIME:
         return await pick_time()
+    if asked_need and reply and not isinstance(reply, MissReply) and script.asked_to_repeat(reply):
+        state.stage = "discovery"  # "say that again?": their next words are still their need
+        return await say(reply)
     back = (script.WHICH_TIME if state.stage == "asking_time"
             else final_check() if state.stage == "confirming" else None)
     if reply is None or isinstance(reply, MissReply):

@@ -3499,3 +3499,145 @@ async def test_a_name_guess_they_turned_down_is_not_guessed_again(env: dict[str,
     assert guess == script.email_check_line("kaustubh@gmail.com")
     theirs = service.spoken_text(await _say(env, call_id, "no, it's k a u s t u b at gmail dot com"))
     assert theirs == script.email_check_line("kaustub@gmail.com")
+
+
+# -- HomeOwners call, 2026-12-04 (Kaustubh): fragments, "still there?", a question mid-booking --
+
+
+async def test_a_cut_off_reply_at_the_details_check_is_waited_for(env: dict[str, Any]) -> None:
+    """ "I'm" (the start of their name) was noted as their details and the call moved on."""
+    call_id, _ = await _form_call(env, env["a"], {"service": "SEO"})
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    assert service.spoken_text(await _say(env, call_id, "I'm")) == script.GO_ON_LINE
+    assert service.spoken_text(await _say(env, call_id, "I'm Jane, with Lee Roofing")) == (
+        f"{script.NOTED_LINE} You picked SEO on our form. {_QUESTION}")
+
+
+async def test_a_word_or_two_to_her_question_gets_the_question_again(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """ "I can see" to "what's going on with your roof?" got "say it again" from the model, and
+    the need question was lost: their real answer was never taken as their need."""
+    async def answer(*args: Any, **kwargs: Any) -> str:
+        return "Sorry, could you say that again?"
+
+    monkeypatch.setattr(service, "answer_from_knowledge", answer)
+    await _no_questions(env, env["a"])
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    again = service.spoken_text(await _say(env, call_id, "I can see"))
+    assert again == "Sorry, could you say that again?"
+    thanks = service.spoken_text(await _say(env, call_id, "the roof leaks over the kitchen"))
+    assert "anything you'd like to know" in thanks  # their need, taken as their need
+
+
+async def test_yes_to_are_you_still_there_asks_her_question_again(env: dict[str, Any]) -> None:
+    """ "Are you still there?" -> "Yes." got "Great! What questions can I answer?" -- the
+    question she was waiting on was dropped."""
+    await _no_questions(env, env["a"])
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    assert service.spoken_text(await _say(env, call_id, "")) == script.SILENCE_LINE
+    assert service.spoken_text(await _say(env, call_id, "Yes.")) == f"Great. {_QUESTION}"
+    thanks = service.spoken_text(await _say(env, call_id, "the roof leaks over the kitchen"))
+    assert "anything you'd like to know" in thanks
+
+
+async def test_a_fragment_never_reaches_the_model_or_starts_a_booking(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """ "just" after "...we can set up a time to book that inspection" was read by the model as
+    "book it": "Sure. What day and time works best for you?"."""
+    asked: list[str] = []
+
+    async def answer(db: Any, claims: Any, question: str, *args: Any, **kwargs: Any) -> str:
+        asked.append(question)
+        return "Repairs start with an inspection. We can set up a time to book that."
+
+    monkeypatch.setattr(service, "answer_from_knowledge", answer)
+    await _no_questions(env, env["a"])
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    await _say(env, call_id, "the roof leaks over the kitchen")
+    await _say(env, call_id, "how do repairs work")
+    before = len(asked)
+    assert service.spoken_text(await _say(env, call_id, "just")) == script.GO_ON_LINE
+    assert len(asked) == before
+    db, b = env["db"], env["b"]  # tenant B: untouched
+    assert await db.fetchval("SELECT count(*) FROM call_sessions WHERE tenant_id = $1", b) == 0
+
+
+async def test_a_question_while_picking_a_time_is_answered_not_met_with_the_time_example(
+        env: dict[str, Any]) -> None:
+    """ "I asked for the approximate cost to check my roof" got "Could you tell me a day and a
+    time, for example, Monday at 2 PM?" -- twice -- and was never answered."""
+    await _no_questions(env, env["a"])
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    await _say(env, call_id, "the roof leaks over the kitchen")
+    assert service.spoken_text(await _say(env, call_id, "can I book a call with your team")) == (
+        script.ASK_TIME_LINE)
+    said = service.spoken_text(await _say(
+        env, call_id, "I I asked for the approximate cost to check my roof."))
+    assert said == f"We charge two hundred dollars for that. {script.WHICH_TIME}"
+    lost = service.spoken_text(await _say(env, call_id, "I don't understand what you mean"))
+    assert lost != script.TIME_EXAMPLE_LINE
+
+
+# -- Intellishop deep test, 2026-12-09 -------------------------------------------------------
+
+
+async def test_a_whole_question_ending_on_a_small_word_is_answered_not_held(
+        env: dict[str, Any]) -> None:
+    """ "can we decide what the shoppers look at" / "...later on" got "Sorry, go on." (T21's
+    fragment check): a question is answered; a real fragment still waits."""
+    call_id = await _answered(env, env["a"])
+    for question in ("can we decide what the shoppers look at",
+                     "can we change the criteria later on",
+                     "and the dashboard what is that"):
+        said = service.spoken_text(await _say(env, call_id, question))
+        assert said.startswith("We charge two hundred dollars for that."), (question, said)
+    assert service.spoken_text(await _say(env, call_id, "I'm")) == script.GO_ON_LINE
+
+
+async def test_who_is_this_mid_question_asks_her_question_again(env: dict[str, Any]) -> None:
+    """ "Sorry, who is this?" got "...How can I help you today?" and her question was lost."""
+    await _no_questions(env, env["a"])
+    call_id, _ = await _dial(env, env["a"])
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    assert service.spoken_text(await _say(env, call_id, "Sorry, who is this?")) == (
+        script.who_line("Acme Roofing", _QUESTION))
+    thanks = service.spoken_text(await _say(env, call_id, "the roof leaks over the kitchen"))
+    assert "anything you'd like to know" in thanks  # still taken as their need
+
+
+async def test_asked_for_information_by_email_she_says_it_follows_the_call(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """ "Can you just send me some information by email?" got "I can't send emails from this
+    call" -- yet the thank-you email goes out after it. Promised only when one is scheduled."""
+    asked: list[str] = []
+
+    async def answer(db: Any, claims: Any, question: str, *args: Any, **kwargs: Any) -> str:
+        asked.append(question)
+        return "We charge two hundred dollars for that."
+
+    monkeypatch.setattr(service, "answer_from_knowledge", answer)
+    call_id, _ = await _form_call(env, env["a"])  # its plan has emails to come
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    said = service.spoken_text(await _say(
+        env, call_id, "Can you just send me some information by email?"))
+    assert said == script.EMAIL_INFO_LINE and asked == []
+    await env["db"].execute("UPDATE call_sessions SET status = 'completed', ended_at = now() "
+                            "WHERE call_id = $1", call_id)  # one live call at a time
+    plain = await _dial_to(env, env["a"], "+12025550199")  # a call-only plan: no email to promise
+    await _webhook(env, plain, "answer", {"CallUUID": "uuid-2"})
+    await _say(env, plain, "Sure, how much is a repair?")
+    said = service.spoken_text(await _say(env, plain, "could you email me the details"))
+    assert said != script.EMAIL_INFO_LINE and asked
+    db, b = env["db"], env["b"]  # tenant B: untouched
+    assert await db.fetchval("SELECT count(*) FROM call_sessions WHERE tenant_id = $1", b) == 0

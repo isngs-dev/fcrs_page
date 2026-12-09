@@ -874,3 +874,41 @@ page -> the AI assistant -> the inspection on the calendar -> the lead in the CR
   knowledge base holds nothing for it, or the model fails (logged `call_suggestion_failed`), she says
   the thanks line as before. The call is never ended over a suggestion. A lone question asked after
   a pause keeps "Got it, thanks. Is there anything else you'd like to know?".
+
+### T21 - Fragments, "still there?", and questions while picking a time (live 2026-12-04)
+- HomeOwners call: "I'm" was noted as their details; "just" went to the model and started a
+  booking. Now a turn that ends on an unfinished word ("I'm", "just", "we're", "it's", plus the
+  old list in `realtime._DANGLING`) gets "Sorry, go on." (`GO_ON_LINE`) and nothing is taken from
+  it: no details, no model call, no booking, the pending question kept. Not during the email
+  steps or the final read-back, and never for a plain yes/no.
+- "Are you still there?" -> "Yes." asked "What questions can I answer?". Now she asks again the
+  question she was waiting on ("Great. What's going on with ...?"), keeping the stage; in the final
+  read-back she repeats the read-back whole (a "yes" there is not a yes to the booking).
+- "I can see" to the need question: the model's "say that again?" consumed the question, so the
+  real answer was never taken as their need. When the model asks them to repeat, the need question
+  stays open.
+- While picking a time, "I asked for the approximate cost to check my roof" got the day-and-time
+  example twice. A question with no "?" (`script.asks_something`: asked, cost, price, how,
+  what, why, explain, understand, mean...) is now answered, then "What day and time works best for
+  you?". A bare non-time ("maybe after lunch") still gets the time example.
+- Config, not code: HomeOwners has `ask_company` on, so homeowners are asked for a company.
+
+### T22 - Intellishop deep test fixes (2026-12-09)
+Found by driving the real call engine with Intellishop's knowledge base and model (10 scripted calls,
+one rolled-back transaction, fakes for phone/email/calendar). Generic, for every tenant:
+- T21's fragment check held whole questions that end on "at" / "on" / "that" ("can we decide what
+  the shoppers look at") with "Sorry, go on.". A turn that asks something (`script.asks_something`)
+  is never held; "I'm" / "just" / "uh" still are.
+- "make" no longer starts a booking by itself ("Can the shoppers make purchases during the visit?"
+  booked, then ended the call): only "make an appointment / a booking / a time".
+- "Hello?" mid-call repeats only her last question (`script.last_question`), not the whole line.
+- "Who is this?" mid-call: her name and the business, then the question she was waiting on (and
+  the opening's question stays open); "How can I help you today?" only when none was pending.
+- "How did you get my number?" / "where did you get my details" is the code-owned reason for the
+  call (`kind = "why"`); `why_line` no longer starts with "Yes,".
+- "Can you send me some information by email?" got "I can't send emails from this call". When the
+  call's plan still has a scheduled email (what the after-call thank-you uses), she says "Sure, I'll
+  email you the details right after this call." (`EMAIL_INFO_LINE`); otherwise the model answers.
+Config findings for that tenant (not code): company name, expert title, no hot-lead questions of its
+own (the roofing defaults were asked), no booking hours (a booking request ended the call with the
+link line), and an instruction prompt uploaded as a knowledge document.

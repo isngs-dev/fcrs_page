@@ -410,6 +410,14 @@ async def bring_email_forward(db: Database, claims: AuthClaims, plan_id: str, *,
     return len(rows)
 
 
+async def has_scheduled_email(db: Database, claims: AuthClaims, plan_id: str) -> bool:
+    """The plan still has an email to send -- what ``bring_email_forward`` would move."""
+    _reject_global(claims)
+    return bool(await db.fetchval(
+        "SELECT 1 FROM outreach_tasks WHERE tenant_id = $1 AND plan_id = $2 "
+        "AND channel = 'email' AND status = 'scheduled' LIMIT 1", claims.tenant_id, plan_id))
+
+
 
 async def bring_call_forward(db: Database, claims: AuthClaims, contact_id: str, *,
                              at: datetime, intent: str) -> int:
