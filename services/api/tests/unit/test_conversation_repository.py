@@ -28,6 +28,7 @@ from api.conversation_store.repository import (
     get_last_assistant_decision,
     get_message,
     get_messages,
+    get_recent_assistant_actions,
     get_recent_assistant_decisions,
     get_recent_assistant_intents,
     get_window,
@@ -1556,6 +1557,24 @@ async def test_get_recent_assistant_intents_returns_newest_first_tenant_scoped()
     assert db.last_sql.startswith("SELECT intent FROM messages")
     assert "WHERE tenant_id = $1 AND conversation_id = $2" in db.last_sql
     assert db.last_params == ("tenant-a", "conv-1", "bot", 2)
+
+
+async def test_get_recent_assistant_actions_is_tenant_and_visitor_scoped() -> None:
+    """The card a bot turn showed (schedule_cta / lead_form): same scoping as intents -- the
+    tenant filter always, and a VISITOR only sees their own conversation."""
+    db = _RecordingDatabase(rows=[{"action": "schedule_cta"}])
+    visitor = _claims("tenant-a", Role.VISITOR, subject="visitor-xyz")
+
+    actions = await get_recent_assistant_actions(db, visitor, "conv-1", limit=1)
+
+    assert actions == ["schedule_cta"]
+    assert db.last_sql.startswith("SELECT action FROM messages")
+    assert "WHERE tenant_id = $1 AND conversation_id = $2" in db.last_sql
+    assert "c.visitor_id = $4" in db.last_sql
+    assert db.last_params == ("tenant-a", "conv-1", "bot", "visitor-xyz", 1)
+    with pytest.raises(ValidationError):
+        await get_recent_assistant_actions(db, _claims(None, Role.PLATFORM_ADMIN), "conv-1",
+                                           limit=1)
 
 
 async def test_get_recent_assistant_decisions_maps_null_decision_to_none() -> None:

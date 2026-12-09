@@ -396,6 +396,18 @@ async def get_recent_assistant_intents(
     return await _recent_assistant_column(db, claims, conversation_id, "intent", limit)
 
 
+async def get_recent_assistant_actions(
+    db: Database,
+    claims: AuthClaims,
+    conversation_id: str,
+    *,
+    limit: int,
+) -> list[str | None]:
+    """The last ``limit`` assistant turns' ``action`` (the card shown: ``schedule_cta`` /
+    ``lead_form``), newest first. Same tenant/VISITOR scoping as the intents."""
+    return await _recent_assistant_column(db, claims, conversation_id, "action", limit)
+
+
 async def _recent_assistant_column(
     db: Database,
     claims: AuthClaims,
@@ -408,7 +420,7 @@ async def _recent_assistant_column(
     Same tenant/VISITOR scoping as ``get_last_assistant_decision``.
     ``column`` is one of a fixed allow-list, never caller data.
     """
-    if column not in ("decision", "intent"):
+    if column not in ("decision", "intent", "action"):
         raise ValueError(f"unsupported column: {column!r}")
     _reject_global(claims)
 

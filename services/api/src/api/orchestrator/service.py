@@ -59,6 +59,7 @@ from api.conversation_store.repository import (
     create_conversation,
     get_last_assistant_decision,
     get_message,
+    get_recent_assistant_actions,
     get_recent_assistant_intents,
     get_working_memory,
 )
@@ -458,6 +459,32 @@ _BOOKING_DETAILS_LEAD_REPLY = (
     "Thanks! I've filled in your details below -- confirm them and our team "
     "will reach out to schedule your call."
 )
+
+
+# Intellishop chat 2026-12-09: "Can you change my phone number?" under the filled-in card got
+# "I can't change the phone number here" -- the card's fields are editable.
+_CHANGE_DETAIL = re.compile(
+    r"\b(?:change|update|edit|correct|fix|wrong|different|new)\b.*?"
+    r"\b(phone(?: number)?|mobile(?: number)?|number|e-?mail(?: address)?|name)\b", re.I)
+
+
+def change_details_reply(detail: str) -> str:
+    """Under the booking card: their details can be edited right there."""
+    return (f"Sure -- you can change your {detail} right in the form below before you "
+            f"confirm. Or type the new one here and I'll update the form for you.")
+
+
+def wants_detail_changed(message: str) -> str | None:
+    """ "Can you change my phone number?" -> "phone number"; ``None`` when they give the new
+    value already (an email or number in the message reopens the card filled in with it)."""
+    if _EMAIL_RE.search(message) or _find_phone(message):
+        return None
+    match = _CHANGE_DETAIL.search(message)
+    if match is None:
+        return None
+    detail = match.group(1).lower()
+    return ("email" if detail.startswith(("email", "e-mail")) else
+            "name" if detail == "name" else "phone number")
 
 
 # Already booked: offer to move the booking instead of starting a new one.
@@ -1100,6 +1127,18 @@ async def _resolve_turn(
                     grounded=False,
                     tokens=None,
                 )
+
+    # Step 5.56: under the filled-in card, "can you change my number?" -- it's editable there.
+    detail = wants_detail_changed(message) if last_intent == "scheduling_request" else None
+    if detail is not None:
+        shown = await get_recent_assistant_actions(db, claims, conversation_id, limit=1)
+        if shown and shown[0] in ("schedule_cta", "lead_form"):
+            await provider.aclose()
+            return _FixedOutcome(
+                conversation_id=conversation_id, assistant_id=assistant_id,
+                reply=change_details_reply(detail), decision="answer", confidence=None,
+                sources=[], intent="scheduling_request", action=None, grounded=False,
+                tokens=None)
 
     # Step 5.57 (plan 1.5): the reply to our booking offer. "Yes" opens the booking card filled
     # in from what they already gave (only missing details are asked for); "no" is respected;

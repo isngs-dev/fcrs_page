@@ -650,6 +650,33 @@ async def test_yes_to_the_offer_opens_the_card_filled_in_without_asking_again(
     assert "share your name" not in yes.reply  # nothing they already gave is asked again
 
 
+async def test_asking_to_change_a_detail_under_the_card_points_to_the_form(
+    chat: dict[str, Any],
+) -> None:
+    """Intellishop chat 2026-12-09: "Can you change my phone number?" under the filled-in card
+    got "I can't change the phone number here" -- the card's fields are editable."""
+    say = await _detailed_visitor(chat)
+    await say("When can you start?")
+    card = await say("yes please")
+    assert card.prefill is not None
+    change = await say("Can you change my phone number?")
+    assert change.reply == service.change_details_reply("phone number")
+    assert "form below" in change.reply and change.action is None
+    assert chat["provider"].prompts[-1][-1].content != "Can you change my phone number?"
+    # The new number typed next opens the card again, filled in with it.
+    new = await say("+1 305 555 0100")
+    assert new.action in ("schedule_cta", "lead_form")
+    assert new.prefill is not None and new.prefill["phone"] == "+1 305 555 0100"
+
+
+async def test_a_change_question_with_no_card_shown_is_answered_normally(
+    chat: dict[str, Any],
+) -> None:
+    say = await _detailed_visitor(chat)
+    reply = await say("Can you change my email address?")
+    assert reply.reply == "A grounded answer."
+
+
 async def test_no_to_the_offer_is_respected(chat: dict[str, Any]) -> None:
     say = await _detailed_visitor(chat)
     await say("How do I get started with you?")
