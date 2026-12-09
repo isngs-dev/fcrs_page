@@ -912,3 +912,12 @@ one rolled-back transaction, fakes for phone/email/calendar). Generic, for every
 Config findings for that tenant (not code): company name, expert title, no hot-lead questions of its
 own (the roofing defaults were asked), no booking hours (a booking request ended the call with the
 link line), and an instruction prompt uploaded as a knowledge document.
+
+### T23 - Intellishop live call fixes (2026-12-09)
+- A form lead who booked on the form a moment ago: after the details check the stage is their
+  need (as after the opening), not the keep-or-move check -- "I'm ready to get a custom program"
+  went to the model and the hot-lead questions never followed.
+- "Sorry, go on." only waits: the line she said before it is still what was asked, so "3 locations"
+  after "how many locations?" -> "need to pull the" -> "Sorry, go on." is that question's answer.
+- Her pause question ("If you don't mind me asking, ...?") is a new question: the next silence gets
+  "Are you still there?" first, not the goodbye.

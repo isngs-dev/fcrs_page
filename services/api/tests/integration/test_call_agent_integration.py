@@ -3641,3 +3641,69 @@ async def test_asked_for_information_by_email_she_says_it_follows_the_call(
     assert said != script.EMAIL_INFO_LINE and asked
     db, b = env["db"], env["b"]  # tenant B: untouched
     assert await db.fetchval("SELECT count(*) FROM call_sessions WHERE tenant_id = $1", b) == 0
+
+
+# -- Intellishop live call, 2026-12-09 ------------------------------------------------------
+
+
+async def _first_asks(env: dict[str, Any], tenant: str) -> list[str]:
+    from api.qualification import repository as qrepo
+
+    claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=tenant)
+    return [q.ask for q in (await qrepo.get_config(env["db"], claims)).questions]
+
+
+async def test_a_form_lead_who_just_booked_is_asked_about_their_need_after_the_details(
+        env: dict[str, Any]) -> None:
+    """Booked on the form, details confirmed, then "I'm ready to get a custom program" went to
+    the model: the stage after the details was the keep-or-move check, not their need."""
+    from api.scheduling import booking
+
+    db, a = env["db"], env["a"]
+    claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a)
+    found = await booking.next_open_slots(db, claims, datetime.now(UTC), count=1)
+    assert found is not None and found[0]
+    status, _, _, _ = await booking.book_slot(
+        db, claims, start=found[0][0], timezone="America/New_York", email="jane@example.com",
+        name="Jane Doe", lead_id=None, visitor_id=None, attendee_phone=None,
+        consent={"granted": True, "purpose": "booking", "text": "test"})
+    assert status == "booked"
+    call_id, _ = await _form_call(env, a, {"service": "SEO"})
+    opening = service.spoken_text(
+        (await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})).text)
+    assert "Thanks for booking a call with our team for " in opening
+    await _say(env, call_id, "yes")  # -> their details
+    await _say(env, call_id, "yes")  # -> her question about their need
+    said = service.spoken_text(await _say(
+        env, call_id, "I'm ready to get a custom program for our stores"))
+    assert said == script.qualify_line("Jane", (await _first_asks(env, a))[0])
+    assert await db.fetchval("SELECT count(*) FROM call_sessions WHERE tenant_id = $1",
+                             env["b"]) == 0
+
+
+async def test_an_answer_after_sorry_go_on_is_the_answer_to_her_question(
+        env: dict[str, Any]) -> None:
+    """"How many locations?" -> "need to pull the" -> "Sorry, go on." -> "3 locations" went to
+    the model: her question was hidden behind "Sorry, go on.", so it wasn't taken as the answer."""
+    asks = await _first_asks(env, env["a"])
+    call_id, _ = await _form_call(env, env["a"], {"service": "SEO"})
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    await _say(env, call_id, "yes")
+    assert service.spoken_text(await _say(
+        env, call_id, "we want a custom program for our stores")) == (
+        script.qualify_line("Jane", asks[0]))
+    assert service.spoken_text(await _say(env, call_id, "need to pull the")) == (
+        script.GO_ON_LINE)
+    assert service.spoken_text(await _say(env, call_id, "3 locations")) == f"Got it. {asks[1]}"
+
+
+async def test_a_silence_after_her_pause_question_gets_are_you_still_there_first(
+        env: dict[str, Any]) -> None:
+    """After an answer and a pause she asked one of her questions; the next silence hung up
+    ("Thanks for your time... goodbye") with no "Are you still there?"."""
+    call_id = await _answered(env, env["a"])  # an answer was given: a pause is natural
+    asked = service.spoken_text(await _say(env, call_id, ""))
+    assert asked.startswith("If you don't mind me asking"), asked
+    assert service.spoken_text(await _say(env, call_id, "")) == script.SILENCE_LINE
+    assert service.spoken_text(await _say(env, call_id, "")) == script.GOODBYE_LINE

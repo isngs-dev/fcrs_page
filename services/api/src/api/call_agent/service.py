@@ -691,6 +691,7 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         if state.answered:  # a pause after an answer: now, once, ask if there's more
             state.answered = False
             if state.qual_todo and state.stage == "talking":  # or a question she still needs
+                state.silences = 0  # a new question: its silence gets "are you still there?"
                 return await say(script.pause_question(ask_next()))
             return await say(script.ANYTHING_ELSE_AFTER_PAUSE)
         return await say(script.SILENCE_LINE)
@@ -739,7 +740,10 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         kind = "yes"  # "No. It's the right email." / "You can go ahead and book it." (11-30)
     # She already said goodbye in her own words: "mhmm" / "thank you" back ends the call
     # (live 2026-11-14: four goodbyes, then the caller hung up).
-    said = next((t for r, t in reversed(state.history[:-1]) if r == "assistant"), "")
+    # "Sorry, go on." only waited for the rest: what she said before it is still what was asked
+    # (live 2026-12-09: "3 locations" wasn't taken as the answer to "how many locations?").
+    said = next((t for r, t in reversed(state.history[:-1])
+                 if r == "assistant" and t != script.GO_ON_LINE), "")
     acked_farewell = (kind in ("yes", "no", "other") and script.said_farewell(said)
                       and len(speech.split()) <= 4 and not script.is_question(speech))
     if acked_farewell:
@@ -1085,7 +1089,10 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             return await say(script.QUALIFY_DONE_LINE)
     if state.stage == "details_check":  # they were asked to confirm their name and company
         asked, state.after_details = state.after_details, None
-        state.stage = "booked_check" if state.booked else "discovery"
+        # Booked a moment ago (the form/chat): their need next, as after the opening -- not the
+        # keep-or-move check (live 2026-12-09: their need went to the model).
+        fresh = bool(state.booked and state.booked.get("fresh"))
+        state.stage = "booked_check" if state.booked and not fresh else "discovery"
         if script.time_is_ok(speech) or kind == "no":  # the tail of "yes, it's a good time",
             state.stage, state.after_details = "details_check", asked  # or a plain "no"
             if kind == "no":
