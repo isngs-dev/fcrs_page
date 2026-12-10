@@ -554,3 +554,53 @@ async def test_a_form_number_that_cant_exist_is_sent_back_to_be_fixed(
     fixed = await _form(env, a, name="Jane Doe", email="jane@example.com", phone="9920616857",
                         country_code="+91", call_consent="yes", submission_id="s-bad")
     assert fixed.status_code == 200 and fixed.json() == {"status": "accepted"}
+
+
+async def test_filling_the_form_again_with_the_call_box_ticked_rings_the_waiting_call_now(
+        env: dict[str, Any]) -> None:
+    """Live 2026-12-10: the form came in at 12:30 AM their time, so the call waited for 9 AM
+    and the thank-you email went. The same number filled the form again inside calling hours
+    (the box says "a call within seconds of submitting this form") and nothing rang:
+    PLAN_ALREADY_ACTIVE. Now the plan's next waiting call is brought to now (the dispatch
+    gate still applies); without the box ticked, it stays where it was."""
+    db, a, b = env["db"], env["a"], env["b"]
+    for tenant in (a, b):
+        await upsert_agent_settings(db, _claims(tenant), AgentSettings(
+            enabled_channels=("call", "email"), inbound_auto_enabled=True,
+            physical_address="1 Main St", call_window_start=time(0, 0),
+            call_window_end=time(23, 59)))
+        assert (await _config(env, tenant, call_consent_wording=_CALL_WORDING)).status_code == 200
+        await _form(env, tenant, name="Ana Ruiz", email="ana@example.com",
+                    phone="(415) 555-0100", consent_to_call="on", submission_id="s-w1")
+    await dispatch.dispatch_events(db, limit=10)
+    later = datetime.now(UTC) + timedelta(hours=8)
+    await db.execute("UPDATE outreach_tasks SET scheduled_at = $1 WHERE channel = 'call' AND "
+                     "step_index = 0 AND tenant_id = ANY($2::text[])", later, [a, b])
+    await db.execute("UPDATE outreach_tasks SET status = 'completed', completed_at = now() "
+                     "WHERE channel = 'email' AND step_index = 1 AND tenant_id = ANY($1::text[])",
+                     [a, b])
+
+    async def calls(tenant: str) -> list[datetime]:
+        return [r["scheduled_at"] for r in await db.fetch(
+            "SELECT scheduled_at FROM outreach_tasks WHERE tenant_id = $1 AND channel = 'call' "
+            "ORDER BY step_index", tenant)]
+
+    second_call = (await calls(a))[1]
+    no_box = await _form(env, a, name="Ana Ruiz", email="ana@example.com",
+                         phone="(415) 555-0100", submission_id="s-w2")
+    assert no_box.json()["status"] == "accepted"
+    await dispatch.dispatch_events(db, limit=10)
+    assert (await calls(a))[0] == later  # no call asked for: it waits
+
+    again = await _form(env, a, name="Ana Ruiz", email="ana@example.com",
+                        phone="(415) 555-0100", consent_to_call="on", submission_id="s-w3")
+    assert again.json()["status"] == "accepted"
+    await dispatch.dispatch_events(db, limit=10)
+    first, second = await calls(a)
+    assert first <= datetime.now(UTC)  # due now: the next dispatch dials
+    assert second == second_call  # only the next call, not the later one
+    assert await db.fetchval("SELECT count(*) FROM outreach_plans WHERE tenant_id = $1", a) == 1
+    assert await db.fetchval(
+        "SELECT last_error FROM agent_events WHERE tenant_id = $1 AND kind = "
+        "'inbound_lead_created' ORDER BY created_at DESC LIMIT 1", a) == "call_brought_forward"
+    assert (await calls(b))[0] == later  # tenant B's waiting call is its own

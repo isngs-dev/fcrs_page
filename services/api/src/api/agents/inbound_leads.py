@@ -12,6 +12,7 @@ from common.errors import ConflictError, ValidationError
 from api.agents import memory, planner
 from api.agents.consent_wording import consent_record
 from api.agents.outreach_repository import (
+    bring_next_call_forward,
     cancel_channel_tasks,
     delete_plans_for_contact,
     get_active_plan,
@@ -192,6 +193,11 @@ async def handle_inbound_lead(db: Database, claims: AuthClaims, payload: dict[st
         outcome = await planner.create_plan(db, claims, contact_id=contact_id, kind="inbound_auto",
                                             goal="follow_up", now=datetime.now(UTC), steps=steps)
     except ConflictError:
+        # The form again, the call box ticked ("a call within seconds"): their waiting call
+        # rings now, not at the hour it was put off to (live 2026-12-10). The gate still runs.
+        if "call" in channels and payload.get("consents") and (
+                await bring_next_call_forward(db, claims, contact_id, at=datetime.now(UTC))):
+            return "call_brought_forward"
         return "PLAN_ALREADY_ACTIVE"
     if not outcome.plan_id:
         return "NO_ALLOWED_CHANNEL"

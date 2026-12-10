@@ -433,6 +433,22 @@ async def bring_call_forward(db: Database, claims: AuthClaims, contact_id: str, 
         claims.tenant_id, contact_id, at, intent)
     return len(rows)
 
+async def bring_next_call_forward(db: Database, claims: AuthClaims, contact_id: str, *,
+                                  at: datetime) -> int:
+    """Ring the contact's next waiting call of their active plan at ``at`` (whatever its
+    intent): they just asked for a call again on a form (live 2026-12-10). Returns 1/0."""
+    _reject_global(claims)
+    rows = await db.fetch(
+        "UPDATE outreach_tasks SET scheduled_at = LEAST(scheduled_at, $3) "
+        "WHERE (tenant_id, task_id) IN (SELECT t.tenant_id, t.task_id FROM outreach_tasks t "
+        "  JOIN outreach_plans p ON p.tenant_id = t.tenant_id AND p.plan_id = t.plan_id "
+        "  WHERE t.tenant_id = $1 AND p.contact_id = $2 AND p.status = 'active' "
+        "  AND t.channel = 'call' AND t.status = 'scheduled' "
+        "  ORDER BY t.scheduled_at LIMIT 1) "
+        "RETURNING task_id",
+        claims.tenant_id, contact_id, at)
+    return len(rows)
+
 # -- Console reads (A8) ------------------------------------------------------------------
 
 

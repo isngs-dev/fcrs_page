@@ -1014,3 +1014,13 @@ Owner review of the Intellishop calls with Shreyas and Dinesh (both heard proper
    the time was said on the call.
 6. The Telnyx adapter now passes the stream's `media_format` through, so the end-of-call line
    shows the real caller audio format (it showed "unknown").
+
+## T30 — the form again, call box ticked: the waiting call rings now (2026-12-10)
+
+Live: a form at 12:30 AM the caller's time got its call put off to 9 AM, and the thank-you
+email went out. The same number filled the form in again during calling hours and nothing rang
+(`PLAN_ALREADY_ACTIVE`: no second plan, and no re-plan once a step has gone out). Now a form
+whose call box is ticked moves the active plan's **next** waiting call to now
+(`bring_next_call_forward`), and the event is noted `call_brought_forward`. The dispatch gate
+still decides the call: calling window, touch spacing, attempt limits. Without the box ticked,
+the call stays where it was. Changing the call window doesn't move calls already put off.
