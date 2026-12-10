@@ -84,6 +84,13 @@ _VOICE_SYSTEM_PROMPT = (
     "greets or thanks you, reply briefly and ask how you can help. If the caller asks a "
     "broad question about the business or its service (what else they should know, or to "
     "tell them more), give a short summary of the most useful points from the context. "
+    # Dinesh's call 2026-12-10: "What information can you give me before that?" was handed to
+    # the specialist; owner: an overview of the services, then what they'd like to know.
+    "If the caller asks what you can tell them or what information you can give them (for "
+    "example before their call with our team), never hand that to anyone: give a short "
+    "overview of what the business does and how it works from the context in 2 or 3 "
+    "sentences, then ask which part they would like to hear more about -- the one time you "
+    "end with a question. "
     # Owner, 2026-12-02: "how exactly will you help me get more leads?" got the same feature
     # list again (and the prices a third time); an example is what builds trust on a call.
     # Replayed live on Kaustubh's call: 4 of 4 answers walked through one homeowner.

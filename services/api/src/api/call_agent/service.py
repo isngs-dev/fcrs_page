@@ -700,7 +700,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         if state.booked and not state.rescheduling and script.asks_anything_else(her_line):
             at, booked_tz = datetime.fromisoformat(state.booked["at"]), state.booked["tz"]
             return await bye(script.booked_goodbye_line(at, booked_tz,
-                                                        said_already=time_said(at, booked_tz)),
+                                                        said_already=time_said(at, booked_tz),
+                                                        expert=config.expert_title),
                              "completed")
         if state.answered:  # a pause after an answer: now, once, ask if there's more
             state.answered = False
@@ -953,6 +954,14 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
                 f'action="{call_url(call_id, "dial-status")}" method="POST" '
                 f'confirmSound="{call_url(call_id, "whisper")}">'
                 f"<Number>{config.transfer_number}</Number></Dial>", "escalated")
+        if state.booked and not state.rescheduling:  # their call with the expert is where
+            p_at, p_tz = datetime.fromisoformat(state.booked["at"]), state.booked["tz"]
+            return await say(script.person_booked_line(
+                config.expert_title, p_at, p_tz, said_already=time_said(p_at, p_tz)))
+        if state.stage not in ("asking_time", "confirming"):
+            # Shreyas's call (owner, 2026-12-10): no goodbye -- the expert's call, and yes books it
+            state.close_offered = True
+            return await say(script.person_line(config.expert_title))
         return await bye(script.TEAM_LINE, "escalated")
     async def close() -> TurnResult:
         """They're done: with a call booked, that's where the detail comes; without one, one
@@ -960,7 +969,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         if state.booked and not state.rescheduling:
             at, booked_tz = datetime.fromisoformat(state.booked["at"]), state.booked["tz"]
             return await bye(script.booked_goodbye_line(at, booked_tz,
-                                                        said_already=time_said(at, booked_tz)),
+                                                        said_already=time_said(at, booked_tz),
+                                                        expert=config.expert_title),
                              "completed")
         if not (state.close_offered or acked_farewell or session.outcome == "booked"
                 or len(state.history) <= 2):

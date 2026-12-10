@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from datetime import time as dtime
@@ -3328,11 +3329,15 @@ async def test_the_booked_time_is_not_said_with_every_question_she_cant_answer(
     call_id, _ = await _booked_call(env, env["a"])  # "keep it" -> "you're all set for <time>"
     monkeypatch.setattr(service, "answer_from_knowledge", answer)
     first = service.spoken_text(await _say(env, call_id, "Where is your company based?"))
-    assert first.endswith("They'll go over it with you in detail on your call.")
+    # the day only (time said already), and the expert named once (T29, 2026-12-10)
+    assert re.search(r"precisely\. They'll walk you through that on your call on [A-Z][a-z]+day\.$",
+                     first), first
+    assert first.count("marketing expert") == 1
     second = service.spoken_text(await _say(env, call_id, "Is it based in China?"))
     assert " at " not in second.split("precisely.")[-1]
     bye = service.spoken_text(await _say(env, call_id, "No. I got it."))
-    assert bye == f"Our team will go over everything in more detail on your call. {script.CLOSING}"
+    assert re.fullmatch(r"Our marketing expert will walk you through everything on your call on "
+                        rf"[A-Z][a-z]+day\. {re.escape(script.CLOSING)}", bye), bye
 
 
 async def test_okay_to_a_question_that_needs_a_number_is_asked_once_more(
@@ -3820,3 +3825,46 @@ async def test_silence_after_anything_else_is_taken_as_nothing_else(
     end = await _say(env, call_id, "")
     assert end.endswith("<Hangup/></Response>"), service.spoken_text(end)
     assert script.SILENCE_LINE not in service.spoken_text(end)
+
+
+async def test_asking_for_someone_from_the_team_is_offered_the_experts_call(
+        env: dict[str, Any]) -> None:
+    """Shreyas's call 2026-12-10: "Can you help me speak to somebody from your team who can
+    give me a ballpark idea of the cost?" got "Someone from our team will get back to you
+    shortly. Goodbye." -- the expert's call is offered instead, and yes books it."""
+    db, a = env["db"], env["a"]
+    await _no_questions(env, a)
+    config = await repo.get_call_config(db, AuthClaims(subject="admin", role=Role.CLIENT_ADMIN,
+                                                       tenant_id=a))
+    assert config is not None
+    call_id, _ = await _dial(env, a)
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes sure")
+    await _say(env, call_id, "the roof leaks over the kitchen")
+    offer = await _say(env, call_id, "Can you help me speak to somebody from your team who can "
+                                     "give me a ballpark idea of the cost?")
+    assert service.spoken_text(offer) == script.person_line(config.expert_title)
+    assert "<Hangup/>" not in offer
+    times = await _say(env, call_id, "yes please")
+    assert "<Hangup/>" not in times and script.person_line(config.expert_title) not in times
+    assert await db.fetchval("SELECT outcome FROM call_sessions WHERE call_id = $1",
+                             call_id) != "escalated"
+
+
+async def test_asking_for_the_team_with_a_call_booked_points_to_that_call(
+        env: dict[str, Any]) -> None:
+    db, a = env["db"], env["a"]
+    booked_at = datetime.combine((datetime.now(_NY) + timedelta(days=2)).date(), dtime(15),
+                                 tzinfo=_NY)
+    await _form_booking(env, a, booked_at)
+    config = await repo.get_call_config(db, AuthClaims(subject="admin", role=Role.CLIENT_ADMIN,
+                                                       tenant_id=a))
+    assert config is not None
+    call_id, _ = await _dial(env, a)
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "yes")
+    await _say(env, call_id, "keep it")
+    said = await _say(env, call_id, "Can I talk to someone from your team about the cost?")
+    assert service.spoken_text(said) == script.person_booked_line(
+        config.expert_title, booked_at, "America/New_York", said_already=True)
+    assert "<Hangup/>" not in said

@@ -279,7 +279,8 @@ async def test_their_stream_messages_become_the_ones_the_call_logic_knows() -> N
     ws = _Ws()
     socket = telnyx.TelnyxSocket(ws)
     ws.push(event="connected", version="1.0.0")  # nothing to do: skipped
-    ws.push(event="start", stream_id="s-1", start={"call_control_id": "v2:abc"})
+    ws.push(event="start", stream_id="s-1", start={"call_control_id": "v2:abc", "media_format": {
+        "encoding": "PCMU", "sample_rate": 8000, "channels": 1}})
     ws.push(event="media", stream_id="s-1", media={"track": "outbound", "payload": _b64(b"me")})
     ws.push(event="media", stream_id="s-1", media={"track": "inbound", "payload": _b64(b"hi")})
     ws.push(event="error", payload={"code": 100003, "title": "malformed_frame"})  # logged, skipped
@@ -288,7 +289,8 @@ async def test_their_stream_messages_become_the_ones_the_call_logic_knows() -> N
     ws.push(event="stop", stream_id="s-1", stop={"call_control_id": "v2:abc"})
     got = [json.loads(await socket.receive_text()) for _ in range(4)]
     assert got == [
-        {"event": "start", "start": {"streamId": "s-1", "callId": "v2:abc"}},
+        {"event": "start", "start": {"streamId": "s-1", "callId": "v2:abc", "media_format": {
+            "encoding": "PCMU", "sample_rate": 8000, "channels": 1}}},  # logged at the end
         {"event": "media", "media": {"payload": _b64(b"hi")}},  # the caller only, never her own
         {"event": "playedStream", "name": "reply-1"},
         {"event": "stop"}]

@@ -91,7 +91,8 @@ def asks_something(text: str) -> bool:
     return is_question(text) or bool(_ASKED.search(text))
 
 
-GO_ON_LINE = "Sorry, go on."  # their sentence stopped mid-way ("I'm", "just")
+# Their sentence stopped mid-way ("I'm", "just"). Owner 2026-12-10: was "Sorry, go on."
+GO_ON_LINE = "Sorry, could you please repeat that?"
 # "Can you just send me some information by email?" (12-09): the thank-you email after the
 # call carries it -- said only when that email is scheduled.
 _EMAIL_INFO = re.compile(r"\b(?:send|email|e-mail|mail)\b(?: me| us)?.{0,30}"
@@ -659,21 +660,41 @@ def kept_line(at: datetime, timezone: str) -> str:
     return f"Great, you're all set for {say_time(at, timezone)}. {INVITE}"
 
 
-def booked_goodbye_line(at: datetime, timezone: str, *, said_already: bool = False) -> str:
-    """The goodbye when a call with the team stands: their questions go there in detail.
-    ``said_already``: the time was just said -- not a third time (live 2026-11-30)."""
-    if said_already:
-        return f"Our team will go over everything in more detail on your call. {CLOSING}"
-    return (f"Our team will go over everything in more detail on your call on "
-            f"{say_time(at, timezone)}. {CLOSING}")
+def _on_the_day(at: datetime, timezone: str, said_already: bool) -> str:
+    """ "Friday" when the time was said on this call already, else the whole time."""
+    return f"{at.astimezone(ZoneInfo(timezone)):%A}" if said_already else say_time(at, timezone)
+
+
+def booked_goodbye_line(at: datetime, timezone: str, *, said_already: bool = False,
+                        expert: str = DEFAULT_EXPERT) -> str:
+    """The goodbye when a call with the expert stands: their questions go there in detail.
+    ``said_already``: the time was just said -- only the day, not a third time (live
+    2026-11-30); the expert by name, the day always (owner, 2026-12-10)."""
+    return (f"Our {expert} will walk you through everything on your call on "
+            f"{_on_the_day(at, timezone, said_already)}. {CLOSING}")
+
+
+def person_line(expert: str) -> str:
+    """Asked for someone from the team, no call booked (Shreyas's call, owner 2026-12-10): the
+    expert's call is offered -- "yes" books it (it says "find a time")."""
+    return (f"Of course. Our {expert} can give you that and answer all your questions on a "
+            "short call. Would you like me to find a time with them?")
+
+
+def person_booked_line(expert: str, at: datetime, timezone: str, *,
+                       said_already: bool = False) -> str:
+    """Asked for someone from the team with a call booked: that call is where."""
+    when = "on your call" if said_already else f"on {say_time(at, timezone)}"
+    return (f"You're all set to speak with our {expert} {when}, and they'll go over all of "
+            f"that with you. {ANYTHING_ELSE}")
 
 
 def on_your_call_line(at: datetime, timezone: str, *, said_already: bool = False) -> str:
-    """After a question she can't answer, with a call booked: where it will be answered.
-    ``said_already``: the time was said on this call -- not again (live 2026-11-30: 6 times)."""
-    if said_already:
-        return "They'll go over it with you in detail on your call."
-    return f"They'll go over it with you in detail on your call on {say_time(at, timezone)}."
+    """After a question she can't answer, with a call booked: when it's answered. The miss
+    reply before it names the expert, so "They'll". ``said_already``: the time was said on
+    this call -- only the day (live 2026-11-30)."""
+    when = _on_the_day(at, timezone, said_already)
+    return f"They'll walk you through that on your call on {when}."
 
 
 # ponytail: any "move"/"change" while a booking is held counts; the read-back catches a misfire.

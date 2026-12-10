@@ -233,7 +233,9 @@ class TelnyxSocket:
                 start = message.get("start") or {}
                 return json.dumps({"event": "start", "start": {
                     "streamId": str(message.get("stream_id") or ""),
-                    "callId": str(start.get("call_control_id") or "")}})
+                    "callId": str(start.get("call_control_id") or ""),
+                    # the caller audio's format, for the end-of-call line (live 2026-12-09)
+                    "media_format": start.get("media_format") or {}}})
             if event == "media":
                 media = message.get("media") or {}
                 if media.get("track", "inbound") != "inbound":  # never her own voice

@@ -983,3 +983,34 @@ set; some Indian carriers negotiate PCMA (A-law), and the stream was always read
 Dev's earlier "nothing heard" call (T24) was the same line. Fix: `stream_codec: "PCMU"` on
 dial and on answering an inbound call, so Telnyx transcodes. The end-of-call line now says
 `caller audio <encoding>` from the stream's start event, so a non-PCMU stream is visible.
+
+## T29 — finish the sentence when talked over; offer the expert; engage before the call (2026-12-10)
+
+Owner review of the Intellishop calls with Shreyas and Dinesh (both heard properly after T28).
+
+1. **Talked over, she finishes her sentence.** Was: any sound over her cleared her audio at
+   once, and a "Yes." 0.4 s into her example cut it off for "anything else?". Now her reply goes
+   out sentence by sentence, each sent `AUDIO_LEAD` (0.25 s) before the one before it ends.
+   When they start talking, the sentence playing finishes and the next one waits. "Yes",
+   "okay", "mm-hmm" and other backchannels (at most 3 words) let her carry on. Any other words
+   end that reply after the current sentence, and their words are answered next. If no words
+   come within `RESUME_AFTER` (1.5 s), as with a cough, she carries on. Nothing is cleared
+   mid-word any more.
+2. **"Can you help me speak to somebody from your team?"** Was: "Someone from our team will
+   get back to you shortly. Goodbye." Now, with no transfer number: no call booked gets "Of
+   course. Our <expert> can give you that and answer all your questions on a short call.
+   Would you like me to find a time with them?" ("yes" books it); a booked call gets "You're
+   all set to speak with our <expert> on <day/time>, and they'll go over all of that with you."
+   The team is still notified that they asked for a person.
+3. **"Sorry, go on." → "Sorry, could you please repeat that?"** A sentence ending on "that.",
+   "about.", "with." etc. with its full stop and 4+ words is whole, not cut off ("...some
+   information before that.").
+4. **"What information can you give me before that?"** Was handed to the specialist. The
+   answer prompt now gives a 2–3 sentence overview of what the business does, then asks which
+   part they'd like to hear more about (replayed live: 6 of 6).
+5. **Booked goodbye names the expert and the day:** "Our <expert> will walk you through
+   everything on your call on Friday." After a question she can't answer (her reply already
+   names the expert): "They'll walk you through that on your call on Friday." Only the day once
+   the time was said on the call.
+6. The Telnyx adapter now passes the stream's `media_format` through, so the end-of-call line
+   shows the real caller audio format (it showed "unknown").

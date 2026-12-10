@@ -1072,7 +1072,25 @@ def test_hello_after_the_opening_asks_again_not_how_can_i_help() -> None:
 def test_the_booked_time_is_said_once_then_only_your_call() -> None:
     at = datetime(2026, 11, 30, 17, 0, tzinfo=UTC)
     assert script.on_your_call_line(at, "America/New_York", said_already=True) == (
-        "They'll go over it with you in detail on your call.")
+        "They'll walk you through that on your call on Monday.")
+
+
+def test_the_booked_goodbye_names_the_expert_and_the_day() -> None:
+    """Dinesh's call 2026-12-10 (owner): "Our team will go over everything in more detail on
+    your call." -> the expert who'll walk them through it, on the day."""
+    at = datetime(2026, 12, 11, 14, 30, tzinfo=UTC)
+    tz = "America/New_York"
+    assert script.booked_goodbye_line(at, tz, said_already=True,
+                                      expert="mystery shopping specialist") == (
+        "Our mystery shopping specialist will walk you through everything on your call on "
+        f"Friday. {script.CLOSING}")
+    assert script.booked_goodbye_line(at, tz, expert="mystery shopping specialist").startswith(
+        "Our mystery shopping specialist will walk you through everything on your call on "
+        "Friday, December 11 at 9:30 AM Eastern time.")
+    # after a miss the expert was just named ("...will answer that more precisely"): "They'll"
+    assert script.on_your_call_line(at, tz) == (
+        "They'll walk you through that on your call on Friday, December 11 at 9:30 AM Eastern "
+        "time.")
 
 
 def test_a_taken_time_offers_the_nearest_open_ones() -> None:
@@ -1142,6 +1160,23 @@ def test_the_booked_line_leaves_out_a_time_just_said() -> None:
     line = script.booked_line(slot, tz, link=True, said_already=True)
     assert line.startswith("You're booked.") and "December" not in line
     assert "meeting link" in line
+
+
+def test_a_whole_sentence_ending_on_that_is_not_cut_off() -> None:
+    """Dinesh's call 2026-12-10: "...I needed some information before that." got "Sorry, go
+    on." A sentence ending on "that." / "about." with its full stop is whole."""
+    from api.call_agent.realtime import is_cut_off
+
+    for text in ("No. I think I'm gonna keep that time. But I know I I needed some information "
+                 "before that.", "That's what I wanted to ask about.", "I can help with that."):
+        assert not is_cut_off(text), text
+    for text in ("I was saying that", "So", "and the.", "I'm."):
+        assert is_cut_off(text), text
+
+
+def test_a_sentence_cut_off_mid_way_is_asked_again_politely() -> None:
+    """Owner, 2026-12-10: "Sorry, go on." -> "Sorry, could you please repeat that?"."""
+    assert script.GO_ON_LINE == "Sorry, could you please repeat that?"
 
 
 def test_cut_off_turns_are_recognised() -> None:

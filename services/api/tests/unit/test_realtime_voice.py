@@ -136,8 +136,13 @@ async def test_the_end_of_their_turn_gets_her_reply_and_its_timing() -> None:
     await asyncio.wait_for(task, 1)
 
 
-async def test_talking_over_her_stops_her_at_once() -> None:
+async def test_talked_over_she_finishes_her_sentence_then_answers_them() -> None:
+    """Owner, 2026-12-10 (Shreyas's call): she completes the sentence she's on, then listens.
+    Nothing is cleared mid-word; their words are answered next."""
+    heard: list[str] = []
+
     async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        heard.append(speech)
         return "A long answer that goes on and on.", False
 
     call, plivo, flux, voice = _call(brain)
@@ -149,12 +154,11 @@ async def test_talking_over_her_stops_her_at_once() -> None:
     flux.hear("EndOfTurn", "tell me about repairs")
     await _until(lambda: len(plivo.events("playAudio")) == 3)
     flux.hear("StartOfTurn", "sorry, wait")
-    await _until(lambda: len(plivo.events("clearAudio")) == 1)
-    assert plivo.events("clearAudio")[0] == {"event": "clearAudio", "streamId": "s-1"}
     voice.hold.set()
-    await asyncio.sleep(0.02)
-    assert len(plivo.events("playAudio")) == 3  # the rest of that sentence is never sent
-    assert len(plivo.events("checkpoint")) == 1
+    await _until(lambda: len(plivo.events("playAudio")) == 4)  # the sentence is finished
+    flux.hear("EndOfTurn", "how much is it?")
+    await _until(lambda: heard == ["tell me about repairs", "how much is it?"])
+    assert plivo.events("clearAudio") == []
     plivo.push(event="stop")
     await asyncio.wait_for(task, 1)
 
@@ -368,6 +372,8 @@ async def test_once_they_talk_over_her_nothing_more_of_that_answer_is_said() -> 
     more = asyncio.Event()
 
     async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        if speech != "tell me more":
+            return "", False
         await speak.sentence("First sentence.")
         await more.wait()
         await speak.sentence("Second sentence.")
@@ -381,12 +387,76 @@ async def test_once_they_talk_over_her_nothing_more_of_that_answer_is_said() -> 
     flux.hear("EndOfTurn", "tell me more")
     await _until(lambda: voice.said[-1] == "First sentence.")
     flux.hear("StartOfTurn", "wait")
-    await _until(lambda: len(plivo.events("clearAudio")) == 1)
+    flux.hear("EndOfTurn", "wait, how much does it cost?")
     more.set()
     await asyncio.sleep(0.05)
     assert voice.said == ["Hi, Rebecca here.", "First sentence."]
+    assert plivo.events("clearAudio") == []
     plivo.push(event="stop")
     await asyncio.wait_for(task, 1)
+
+
+async def test_a_yes_while_she_explains_lets_her_carry_on() -> None:
+    """Shreyas's call: "Yes." 0.4 s into her example cut it off for "anything else?"."""
+    more = asyncio.Event()
+    heard: list[str] = []
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        heard.append(speech)
+        await speak.sentence("Picture a restaurant.")
+        await more.wait()
+        await speak.sentence("A shopper visits.")
+        return "Picture a restaurant. A shopper visits.", False
+
+    call, plivo, flux, voice = _call(brain)
+    task = asyncio.create_task(call.run())
+    plivo.push(event="start", start={"streamId": "s-1"})
+    await _until(lambda: len(plivo.events("checkpoint")) == 1)
+    plivo.push(event="playedStream", name=plivo.events("checkpoint")[0]["name"])
+    flux.hear("EndOfTurn", "how would that work?")
+    await _until(lambda: len(plivo.events("playAudio")) == 4)  # opening + her first sentence
+    flux.hear("StartOfTurn", "yes")
+    await asyncio.sleep(0.02)
+    more.set()
+    await _until(lambda: voice.said[-1] == "A shopper visits.")
+    await asyncio.sleep(0.05)
+    assert len(plivo.events("playAudio")) == 4  # held while they talk
+    flux.hear("EndOfTurn", "Yes.")
+    await _until(lambda: len(plivo.events("playAudio")) == 6)  # she carries on
+    assert heard == ["how would that work?"]  # "Yes." was never a turn
+    assert plivo.events("clearAudio") == []
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+
+
+async def test_talked_over_with_no_words_she_carries_on() -> None:
+    more = asyncio.Event()
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        await speak.sentence("First.")
+        await more.wait()
+        await speak.sentence("Second.")
+        return "First. Second.", False
+
+    call, plivo, flux, voice = _call(brain, resume_after=0.1)
+    task = asyncio.create_task(call.run())
+    plivo.push(event="start", start={"streamId": "s-1"})
+    await _until(lambda: len(plivo.events("checkpoint")) == 1)
+    plivo.push(event="playedStream", name=plivo.events("checkpoint")[0]["name"])
+    flux.hear("EndOfTurn", "go on")
+    await _until(lambda: len(plivo.events("playAudio")) == 4)
+    flux.hear("StartOfTurn")  # a cough: nothing is ever heard
+    more.set()
+    await _until(lambda: len(plivo.events("playAudio")) == 6)
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+
+
+@pytest.mark.parametrize(("text", "listening"), [
+    ("Yes.", True), ("Okay.", True), ("Mm-hmm, right.", True), ("Got it.", True),
+    ("Yes, but how much?", False), ("Wait.", False), ("What does it cost?", False)])
+def test_what_counts_as_just_listening(text: str, listening: bool) -> None:
+    assert realtime.is_backchannel(text) is listening
 
 
 def test_the_words_flux_listens_for_are_the_business_name_plus_the_configured_ones(

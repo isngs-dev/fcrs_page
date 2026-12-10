@@ -955,6 +955,15 @@ def test_a_how_exactly_question_gets_one_example_not_the_same_answer_again() -> 
     assert "never as a real customer" in _VOICE_SYSTEM_PROMPT
 
 
+def test_what_can_you_tell_me_gets_an_overview_and_what_they_want_to_know() -> None:
+    """Dinesh's call 2026-12-10: "What information can you give me before that?" was handed to
+    the specialist -- owner: a short overview of the services, then what they'd like to know."""
+    from api.voice_agent.agent import _VOICE_SYSTEM_PROMPT
+
+    assert "what information you can give them" in _VOICE_SYSTEM_PROMPT
+    assert "which part they would like to hear more about" in _VOICE_SYSTEM_PROMPT
+
+
 def test_she_may_still_describe_what_she_can_do() -> None:
     from api.voice_agent.agent import without_call_pushes
 

@@ -51,6 +51,16 @@ OPENING_WAIT = 2.0
 OPENING_CAP = 4.0
 # A turn that ends mid-sentence ("So", "I was saying that") waits this long for the rest.
 FRAGMENT_WAIT = 1.5
+# Owner, 2026-12-10 (Shreyas's call): talked over, she finishes the sentence she's on, then
+# listens -- a "yes" / "okay" lets her carry on. Her sentences go out one at a time, each a
+# moment before the one before it ends (``AUDIO_LEAD``), so a pause takes effect between
+# sentences; heard nothing within ``RESUME_AFTER`` of them starting (a cough), she carries on.
+AUDIO_LEAD = 0.25
+RESUME_AFTER = 1.5
+BYTES_PER_SECOND = 8000  # mu-law, 8 kHz
+_BACKCHANNEL = {"yes", "yeah", "yep", "yup", "ok", "okay", "sure", "right", "mm", "hmm", "mhm",
+                "mmhmm", "uh", "huh", "got", "it", "alright", "all", "i", "see", "cool", "great",
+                "fine", "oh", "ah", "aha", "haan", "achha", "correct", "exactly", "nice"}
 _GREETING = {"hello", "hi", "hey", "hallo", "yes", "yeah", "yep", "ok", "okay", "haan"}
 _DANGLING = {"so", "and", "but", "because", "that", "the", "a", "an", "to", "of", "or", "if",
              "like", "um", "uh", "umm", "er", "i", "my", "with", "for", "about", "is", "was",
@@ -70,10 +80,24 @@ def has_sound(frame: bytes) -> bool:
     return bool(frame) and 0x7F - min(b & 0x7F for b in frame) >= 48
 
 
+# Dinesh's call 2026-12-10: "...some information before that." is a whole sentence -- these
+# end one naturally when the listener gives them a full stop.
+_ENDS_A_SENTENCE = {"that", "about", "with", "for", "in", "on", "at"}
+
+
 def is_cut_off(text: str) -> bool:
     """Ends mid-sentence ("So", "I was saying that", "and the") -- more is coming."""
     words = _words(text)
-    return bool(words) and words[-1] in _DANGLING and not text.rstrip().endswith("?")
+    if not words or words[-1] not in _DANGLING or text.rstrip().endswith("?"):
+        return False
+    return not (text.rstrip().endswith(".") and words[-1] in _ENDS_A_SENTENCE
+                and len(words) >= 4)
+
+
+def is_backchannel(text: str) -> bool:
+    """ "Yes." / "Okay." / "Mm-hmm, right." -- listening, not taking the turn."""
+    words = _words(text)
+    return bool(words) and len(words) <= 3 and all(w in _BACKCHANNEL for w in words)
 
 
 def _just_hello(text: str) -> bool:
@@ -319,7 +343,8 @@ class RealtimeCall:
                  clock: Callable[[], float] = time.monotonic,
                  prefetch: Callable[[str], None] | None = None,
                  opening_wait: float = OPENING_WAIT, opening_cap: float = OPENING_CAP,
-                 fragment_wait: float = FRAGMENT_WAIT) -> None:
+                 fragment_wait: float = FRAGMENT_WAIT,
+                 resume_after: float = RESUME_AFTER) -> None:
         self._plivo, self._listener, self._voice, self._brain = plivo, listener, voice, brain
         self._prefetch = prefetch  # EagerEndOfTurn words: look the answer up early
         self._opening, self._record = opening, record
@@ -340,6 +365,12 @@ class RealtimeCall:
         self._silence: asyncio.Task[None] | None = None
         self._playing: str | None = None  # the checkpoint of what she's saying now
         self._cut_off = False  # talked over: the rest of this answer is dropped
+        self._go = asyncio.Event()  # her next sentence may start (cleared while talked over)
+        self._go.set()
+        self._talked_over = False  # they started talking while she was speaking
+        self._resume: asyncio.Task[None] | None = None  # carry on if nothing is heard
+        self._resume_after = resume_after
+        self._audio_until = 0.0  # when the audio sent so far ends playing (monotonic)
         self._ending = False
         self._replies = 0
         self._bridges = 0
@@ -492,7 +523,11 @@ class RealtimeCall:
                 if self._in_opening():
                     continue  # the opening is never talked over (B)
                 if self._playing is not None or (self._speech and not self._speech.done()):
-                    await self._barge_in()
+                    self._hold_on()
+            elif heard.event == "Update" and heard.transcript.strip():
+                if self._resume is not None:  # words: they really are talking
+                    self._resume.cancel()
+                    self._resume = None
             elif heard.event == "EagerEndOfTurn" and heard.transcript.strip():
                 if self._prefetch is not None:  # not a turn: they may carry on (TurnResumed)
                     self._prefetch(heard.transcript.strip())
@@ -515,6 +550,12 @@ class RealtimeCall:
 
     def _end_of_turn(self, said: str) -> None:
         """Their turn -- or, if it stops mid-sentence, held a moment for the rest (C)."""
+        if self._talked_over:
+            speaking = self._speech is not None and not self._speech.done()
+            if speaking and not self._fragment and is_backchannel(said):
+                self._carry_on()  # "yes" while she explains: she goes on
+                return
+            self._stop_after_sentence()
         if self._holding is not None:
             self._holding.cancel()
         said = f"{self._fragment} {said}".strip() if self._fragment else said
@@ -533,12 +574,38 @@ class RealtimeCall:
         if said:  # nothing more came: it's their turn as it is
             self._turns.put_nowait((said, self._clock()))
 
-    async def _barge_in(self) -> None:
-        self._cut_off = True
-        if self._speech is not None:
-            self._speech.cancel()
-        self._playing = None
-        await self._send({"event": "clearAudio", "streamId": self._stream_id})
+    def _hold_on(self) -> None:
+        """They started talking over her: the sentence she's on plays out, the next waits."""
+        self._talked_over = True
+        self._go.clear()
+        if self._resume is not None:
+            self._resume.cancel()
+        self._resume = asyncio.create_task(self._resume_if_quiet())
+
+    async def _resume_if_quiet(self) -> None:
+        await asyncio.sleep(self._resume_after)
+        self._resume = None
+        self._carry_on()  # no words came: a cough or line noise
+
+    def _carry_on(self) -> None:
+        self._talked_over = False
+        if self._resume is not None:
+            self._resume.cancel()
+            self._resume = None
+        self._go.set()
+
+    def _stop_after_sentence(self) -> None:
+        """Their turn, said over her: nothing more of that reply (the sentence already playing
+        finishes); their words are answered next."""
+        self._carry_on()
+        self._cut_off = True  # ``_speak`` sends no further sentence of this reply
+
+    async def _send_audio(self, chunk: bytes) -> None:
+        now = time.monotonic()
+        self._audio_until = max(now, self._audio_until) + len(chunk) / BYTES_PER_SECOND
+        await self._send({"event": "playAudio", "media": {
+            "contentType": "audio/x-mulaw", "sampleRate": 8000,
+            "payload": base64.b64encode(chunk).decode()}})
 
     async def _wait_silence(self) -> None:
         await asyncio.sleep(self._silence_seconds)
@@ -633,12 +700,23 @@ class RealtimeCall:
         first: float | None = None
         try:
             while (line := await lines.get()) is not None:
-                async for chunk in self._voice(line):
-                    if first is None:
-                        first = self._clock()
-                    await self._send({"event": "playAudio", "media": {
-                        "contentType": "audio/x-mulaw", "sampleRate": 8000,
-                        "payload": base64.b64encode(chunk).decode()}})
+                if self._cut_off:
+                    continue  # talked over: the rest of this reply is never said
+                if first is None:  # her first words: straight out as they're made
+                    async for chunk in self._voice(line):
+                        if first is None:
+                            first = self._clock()
+                        await self._send_audio(chunk)
+                    continue
+                # Each later sentence is made while the one before plays, and goes out just
+                # before it ends -- unless they're talking over her (owner, 2026-12-10).
+                chunks = [chunk async for chunk in self._voice(line)]
+                await asyncio.sleep(max(0.0, self._audio_until - AUDIO_LEAD - time.monotonic()))
+                await self._go.wait()
+                if self._cut_off:
+                    continue
+                for chunk in chunks:
+                    await self._send_audio(chunk)
         except httpx.HTTPError as exc:  # the voice failed: say so in the logs, end the call
             _log.error("realtime voice failed", extra={
                 "event": "realtime_voice_failed", "reason": type(exc).__name__})
