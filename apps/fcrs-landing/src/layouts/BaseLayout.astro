@@ -4,14 +4,18 @@ import "../styles/tokens.css";
 export interface Props {
   title: string;
   description: string;
+  /** Google Tag Manager on this page (off on the thank-you page, 2026-12-10). */
+  gtm?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, gtm = true } = Astro.props;
 ---
 
 <!doctype html>
 <html lang="en">
   <head>
+    {gtm && (
+      <Fragment>
     <!-- Google Tag Manager -->
     <script is:inline>
       (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
@@ -21,6 +25,8 @@ const { title, description } = Astro.props;
       })(window,document,'script','dataLayer','GTM-K99VSPCL');
     </script>
     <!-- End Google Tag Manager -->
+      </Fragment>
+    )}
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
@@ -45,6 +51,8 @@ const { title, description } = Astro.props;
     />
   </head>
   <body>
+    {gtm && (
+      <Fragment>
     <!-- Google Tag Manager (noscript) -->
     <noscript>
       <iframe
@@ -53,6 +61,8 @@ const { title, description } = Astro.props;
       ></iframe>
     </noscript>
     <!-- End Google Tag Manager (noscript) -->
+      </Fragment>
+    )}
     <slot />
     <script src="../scripts/main.js"></script>
 
