@@ -1,12 +1,12 @@
 /**
  * Per-client lead review screen (S13.7), restyled alongside `leads/page.tsx`
  * to the 4b screen. Reuses the same restyled `LeadsFilter`/`LeadsTable`/
- * `LeadsPagination`/`LeadsViewToggle`/`LeadDrawerContainer`, parameterized by
+ * `LeadsPagination`/`LeadDrawerContainer`, parameterized by
  * the route's `{tenantId}` (D1) so every fetch targets the S12.7
  * PLATFORM_ADMIN super-user surface `/admin/tenants/{tenantId}/leads*`
  * instead of the implicit `/admin/leads*`. Mirrors `leads/page.tsx`'s
  * server-first architecture exactly (URL searchParams drive filter/
- * pagination/view/drawer state, no client state beyond the drawer itself).
+ * pagination/drawer state, no client state beyond the drawer itself).
  */
 import Link from "next/link";
 import {
@@ -22,7 +22,6 @@ import { listMembersForTenant } from "@/lib/members";
 import { LeadsFilter } from "@/app/(protected)/leads/leads-filter";
 import { LeadsTable } from "@/app/(protected)/leads/leads-table";
 import { LeadsPagination } from "@/app/(protected)/leads/leads-pagination";
-import { LeadsViewToggle } from "@/app/(protected)/leads/leads-view-toggle";
 import { LeadDrawerContainer } from "@/app/(protected)/leads/lead-drawer-container";
 
 interface ClientLeadsPageProps {
@@ -78,37 +77,31 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
     : undefined;
   const rawPage = Number.parseInt(firstValue(resolvedSearchParams.page) ?? "1", 10);
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
-  const view = firstValue(resolvedSearchParams.view) === "board" ? "board" : "table";
   const leadId = firstValue(resolvedSearchParams.lead);
   const tab = firstValue(resolvedSearchParams.tab);
 
   const currentParams = new URLSearchParams();
-  if (view === "table") {
-    if (page > 1) currentParams.set("page", String(page));
-    if (stage) currentParams.set("stage", stage);
-    if (status) currentParams.set("status", status);
-    if (assignedAgentId) currentParams.set("assigned_agent_id", assignedAgentId);
-    if (createdFrom) currentParams.set("from", createdFrom);
-    if (createdTo) currentParams.set("to", createdTo);
-    if (q) currentParams.set("q", q);
-    if (sort && direction) {
-      currentParams.set("sort", sort);
-      currentParams.set("dir", direction);
-    }
+  if (page > 1) currentParams.set("page", String(page));
+  if (stage) currentParams.set("stage", stage);
+  if (status) currentParams.set("status", status);
+  if (assignedAgentId) currentParams.set("assigned_agent_id", assignedAgentId);
+  if (createdFrom) currentParams.set("from", createdFrom);
+  if (createdTo) currentParams.set("to", createdTo);
+  if (q) currentParams.set("q", q);
+  if (sort && direction) {
+    currentParams.set("sort", sort);
+    currentParams.set("dir", direction);
   }
-  if (view === "board") currentParams.set("view", view);
 
   const result = await listLeads(
-    view === "table"
-      ? { page, stage, status, assignedAgentId, createdFrom, createdTo, q, sort, direction }
-      : { page: 1 },
+    { page, stage, status, assignedAgentId, createdFrom, createdTo, q, sort, direction },
     tenantId
   );
   // The tenant-explicit API derives CLIENT_ADMIN claims for this PLATFORM_ADMIN
   // screen, so its active target-tenant agent list uses the same semantics as
   // the implicit client-admin table. Fetch it only after leads succeed.
   const membersResult =
-    view === "table" && result.status === "ok" && result.items.length > 0
+    result.status === "ok" && result.items.length > 0
       ? await listMembersForTenant(tenantId)
       : undefined;
   const agents = membersResult?.status === "ok"
@@ -121,7 +114,6 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
     <div className="flex flex-1 flex-col gap-4 p-6 lg:p-8">
       <div className="flex flex-wrap items-center gap-3.5">
         <h1 className="text-[28px] font-semibold tracking-[-0.01em] text-[var(--foreground)]">Leads</h1>
-        <LeadsViewToggle view={view} basePath={basePath} currentParams={currentParams} />
         <div className="ml-auto flex items-center gap-2.5">
           <LeadsFilter
             currentStage={stage}
@@ -132,18 +124,7 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
         </div>
       </div>
 
-      {view === "board" ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-input p-12 text-center">
-          <p className="text-sm font-semibold text-[var(--ink-2)]">Board view is coming soon</p>
-          <p className="max-w-sm text-xs text-[var(--muted-foreground)]">
-            Kanban drag-and-drop between stages is a follow-up; see the Leads screen for the same
-            scope note.
-          </p>
-          <Link href={basePath} className="mt-1 text-xs font-semibold text-[var(--foreground)] underline underline-offset-2">
-            Switch to Table
-          </Link>
-        </div>
-      ) : result.status === "error" ? (
+      {result.status === "error" ? (
         <p
           role="alert"
           className="rounded-[14px] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--danger-fg)]"

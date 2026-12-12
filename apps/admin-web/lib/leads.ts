@@ -277,47 +277,6 @@ function mapErrorMessage(error: AdminApiError): string {
   }.`;
 }
 
-/**
- * Board-only fetch (SR-18 scope items 2/8): all of the tenant's leads
- * across every stage, in one call at the backend's max clamp (200,
- * leads/admin_routes.py). SR-18 D2's constrained board needs to see every
- * stage at once (a card's legal targets are other columns on the SAME
- * board) -- unlike `listLeads`, this ignores `stage`/`page` entirely and is
- * not paginated. A future sprint may need real pagination/virtualization
- * once tenants exceed 200 open leads (SR-18 spec's open question "does the
- * board scale past a few hundred cards per column?" -- deliberately not
- * pre-built here, per that question's own "measure first" guidance).
- */
-export async function listAllLeadsForBoard(): Promise<LeadsResult> {
-  try {
-    // include_converted=true (bug fix): the backend excludes converted
-    // leads by default (SR-9.2 D1 -- a sensible default for the Table
-    // view's working list), but the Board's Converted column IS the UI
-    // for viewing conversion history -- without this, that column would
-    // structurally always show 0/empty no matter how many leads get
-    // converted, even though the conversion itself (and the resulting
-    // Contact) succeeded.
-    const response = await adminApiFetch(`/admin/leads?limit=200&offset=0&include_converted=true`);
-    const body = (await response.json()) as LeadListResponseBody;
-    return {
-      status: "ok",
-      items: body.items.map(toLeadListItem),
-      total: body.total,
-      limit: body.limit,
-      offset: body.offset,
-    };
-  } catch (error) {
-    if (error instanceof AdminApiError) {
-      return { status: "error", message: mapErrorMessage(error), correlationId: error.correlationId };
-    }
-    return {
-      status: "error",
-      message: "Unable to reach the server. Please try again.",
-      correlationId: "",
-    };
-  }
-}
-
 function mapDetailErrorMessage(error: AdminApiError): string {
   if (error.status === 404 || error.errorCode === "NOT_FOUND") {
     return "This lead could not be found.";

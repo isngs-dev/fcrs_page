@@ -1,20 +1,15 @@
 /**
  * Lead review console (S13.4), restyled to HANDOFF-SPEC.md's "4b" screen:
- * segmented Board/Table toggle, restyled table + badges, bordered pagination
+ * restyled table + badges, bordered pagination
  * chips, and a 440px right-side lead detail drawer. Still gated by
  * `requireAnyRole` (decision 2), still an `async` server component that
- * reads all state (filter/pagination/view/drawer) from the URL
- * `searchParams` -- the drawer's own tab/focus handling (`lead-drawer.tsx`)
- * and the board's drag interaction (`leads-board.tsx`, M9) are the only
- * client state on this route.
+ * reads all state (filter/pagination/drawer) from the URL `searchParams` --
+ * the drawer's own tab/focus handling (`lead-drawer.tsx`) is the only client
+ * state on this route.
  *
  * `?lead=<id>` opens the drawer (fetched by `LeadDrawerContainer`); `?tab=`
- * selects its active tab; `?view=board` renders the REAL kanban board
- * (SR-18 M6/scope item 8) -- `leads-view-toggle.tsx`'s honest "coming soon"
- * panel from SR-15 is retired by this sprint, since the board it was
- * standing in for now exists; `?stage=`/`?page=` (Table view only --
- * `?view=board` ignores both, see `LeadsBoardSection`) are unchanged from
- * S13.4.
+ * selects its active tab. The Board (kanban) view was removed at the user's
+ * request (2026-12-12); a stale `?view=board` link just shows the table.
  */
 import Link from "next/link";
 import { requireAnyRole, type Role } from "@/lib/auth";
@@ -23,7 +18,6 @@ import {
   LEAD_SORT_KEYS,
   LEAD_STAGES,
   LEAD_STATUSES,
-  listAllLeadsForBoard,
   listLeads,
   type LeadSortDirection,
 } from "@/lib/leads";
@@ -31,9 +25,7 @@ import { listMembers } from "@/lib/members";
 import { LeadsFilter } from "@/app/(protected)/leads/leads-filter";
 import { LeadsTable } from "@/app/(protected)/leads/leads-table";
 import { LeadsPagination } from "@/app/(protected)/leads/leads-pagination";
-import { LeadsViewToggle } from "@/app/(protected)/leads/leads-view-toggle";
 import { LeadDrawerContainer } from "@/app/(protected)/leads/lead-drawer-container";
-import { LeadsBoard } from "@/app/(protected)/leads/leads-board";
 
 interface LeadsPageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
@@ -85,47 +77,32 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
     : undefined;
   const rawPage = Number.parseInt(firstValue(params.page) ?? "1", 10);
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
-  const view = firstValue(params.view) === "board" ? "board" : "table";
   const leadId = firstValue(params.lead);
   const tab = firstValue(params.tab);
   const before = firstValue(params.before);
 
   const currentParams = new URLSearchParams();
-  if (view === "table") {
-    if (page > 1) currentParams.set("page", String(page));
-    if (stage) currentParams.set("stage", stage);
-    if (status) currentParams.set("status", status);
-    if (assignedAgentId) currentParams.set("assigned_agent_id", assignedAgentId);
-    if (createdFrom) currentParams.set("from", createdFrom);
-    if (createdTo) currentParams.set("to", createdTo);
-    if (q) currentParams.set("q", q);
-    if (sort && direction) {
-      currentParams.set("sort", sort);
-      currentParams.set("dir", direction);
-    }
+  if (page > 1) currentParams.set("page", String(page));
+  if (stage) currentParams.set("stage", stage);
+  if (status) currentParams.set("status", status);
+  if (assignedAgentId) currentParams.set("assigned_agent_id", assignedAgentId);
+  if (createdFrom) currentParams.set("from", createdFrom);
+  if (createdTo) currentParams.set("to", createdTo);
+  if (q) currentParams.set("q", q);
+  if (sort && direction) {
+    currentParams.set("sort", sort);
+    currentParams.set("dir", direction);
   }
-  if (view === "board") currentParams.set("view", view);
 
   const hasActiveTableModifier = Boolean(
     stage || status || assignedAgentId || createdFrom || createdTo || q || sort
   );
 
-  // The Board view is not paginated/stage-filtered like the Table view --
-  // SR-18 D2's constrained-drop-target board needs to see every stage at
-  // once (a card's legal targets are other columns on the SAME board), so
-  // when `view==="board"` it fetches unfiltered at the backend's own
-  // `[1,200]` limit clamp (admin_routes.py) instead of reusing `listLeads`,
-  // which is hardcoded to `LEADS_PAGE_SIZE=25` for the Table view. The
-  // Table-view `result` fetch is skipped entirely on the board branch to
-  // avoid a wasted second round trip (M9: board is the first surface that
-  // deliberately diverges from the page's single per-navigation fetch, and
-  // this keeps that divergence to exactly the one extra call it needs).
   return (
     <div className="flex flex-1 flex-col gap-4 p-6 lg:p-8">
       {/* SR-15 D6 (LOCKED): NO Leads/Contacts/Companies segmented tab strip
           here -- Contacts/Accounts/Deals are flat top-level nav entries
-          instead (see admin-shell.tsx). Only the existing Table|Board toggle
-          remains. SR-24: a later design reference / user screenshot
+          instead (see admin-shell.tsx). SR-24: a later design reference / user screenshot
           (Console.dc.html) again shows this pill; it remains DELIBERATELY
           unbuilt per the locked SR-15 D6 decision plus the D-naming rule
           ("Accounts" everywhere, never "Companies", no relabeling layer). Do
@@ -134,7 +111,6 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
           (CLAUDE.md §6b "decide once, write it down, cite it"). */}
       <div className="flex flex-wrap items-center gap-3.5">
         <h1 className="text-[28px] font-semibold tracking-[-0.01em] text-foreground">Leads</h1>
-        <LeadsViewToggle view={view} basePath="/leads" currentParams={currentParams} />
         <div className="ml-auto flex items-center gap-2.5">
           <LeadsFilter currentStage={stage} currentQ={q} currentParams={currentParams} />
           {/* SR-22 M6: wired live -- `/leads/export` proxies
@@ -152,7 +128,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
             </svg>
             Export CSV
           </a>
-          {view === "table" && hasActiveTableModifier ? (
+          {hasActiveTableModifier ? (
             <span className="text-[11px] text-muted-foreground" title="Exports all leads, ignoring filters.">
               Exports all leads, ignoring filters
             </span>
@@ -160,9 +136,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
         </div>
       </div>
 
-      {view === "board"
-        ? await renderLeadsBoardSection(claims.role)
-        : await renderLeadsTableSection({
+      {await renderLeadsTableSection({
           page,
           stage,
           status,
@@ -183,54 +157,6 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
       ) : null}
     </div>
   );
-}
-
-/**
- * The Board view is not paginated/stage-filtered like the Table view --
- * SR-18 D2's constrained-drop-target board needs to see every stage at once
- * (a card's legal targets are other columns on the SAME board), so it
- * fetches unfiltered at the backend's own `[1,200]` limit clamp
- * (leads/admin_routes.py) instead of reusing `listLeads`'s
- * `LEADS_PAGE_SIZE=25`.
- *
- * Rendered directly (`await renderLeadsBoardSection()` inside `LeadsPage`'s
- * own JSX), not as `<LeadsBoardSection />`, so this branch resolves BEFORE
- * `LeadsPage` returns -- an async component embedded as a JSX child works
- * in the real Next.js RSC runtime, but `react-dom/server`'s
- * `renderToStaticMarkup` (this repo's only test-rendering tool, no jsdom --
- * CLAUDE.md §4) cannot resolve a nested async component synchronously and
- * throws "component suspended" in tests. Awaiting here keeps the page
- * server-first (M9) and testable with the same tool every other page test
- * in this console uses. The Table-view fetch is never issued when the
- * Board is what's rendered (one extra call for the one surface that needs
- * it, not a wasted second round trip on every navigation).
- */
-async function renderLeadsBoardSection(currentRole: Role) {
-  const boardResult = await listAllLeadsForBoard();
-
-  if (boardResult.status === "error") {
-    return (
-      <p
-        role="alert"
-        className="rounded-[14px] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--danger-fg)]"
-      >
-        {boardResult.message}
-        {boardResult.correlationId ? (
-          <span className="block text-xs opacity-80">Correlation ID: {boardResult.correlationId}</span>
-        ) : null}
-      </p>
-    );
-  }
-
-  if (boardResult.items.length === 0) {
-    return (
-      <p role="status" className="rounded-[14px] border border-border bg-secondary p-4 text-sm text-[var(--ink-2)]">
-        No leads yet -- leads captured by your chatbot will appear here.
-      </p>
-    );
-  }
-
-  return <LeadsBoard items={boardResult.items} revalidatePathTarget="/leads" currentRole={currentRole} />;
 }
 
 async function renderLeadsTableSection({
