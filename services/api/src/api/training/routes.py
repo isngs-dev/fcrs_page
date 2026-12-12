@@ -14,7 +14,10 @@ POST /admin/training/chat
 GET /admin/training/gaps
     "Coverage check" -- recent real visitor turns where the bot didn't
     answer (``decision in (escalate, clarify)``), paired with the question
-    that triggered them, excluding anything already taught (exact-match on
+    that triggered them, plus questions the calling agent couldn't answer on
+    a call (``decision="call"``, ids ``call:<id>``; owner 2026-12-12 -- a
+    taught answer goes into the same knowledge base the calls search),
+    newest first, excluding anything already taught (exact-match on
     normalized question text). Returns ``{"gaps": [...]}``.
 
 POST /admin/training/suggest-answer
@@ -57,6 +60,7 @@ from pydantic import BaseModel, field_validator
 
 from api.audit.repository import record_audit
 from api.auth.dependencies import get_platform_admin_actor, require_roles, resolve_tenant_scope
+from api.call_agent.repository import list_unanswered_questions
 from api.conversation_store.repository import list_low_confidence_messages
 from api.ingestion import repository as ingestion_repo
 from api.ingestion.storage import get_storage
@@ -209,22 +213,32 @@ async def post_suggest_answer_for_tenant(
 
 async def _list_gaps(request: Request, claims: AuthClaims, *, limit: int) -> dict[str, Any]:
     db = request.app.state.db
-    gaps = await list_low_confidence_messages(db, claims, limit=limit)
+    chats = await list_low_confidence_messages(db, claims, limit=limit)
+    calls = await list_unanswered_questions(db, claims, limit=limit)
     taught = await list_taught_question_keys(db, claims)
-    filtered = [g for g in gaps if normalize_question(g.question) not in taught]
-    return {
-        "gaps": [
-            {
-                "message_id": g.message_id,
-                "question": g.question,
-                "question_message_id": g.question_message_id,
-                "decision": g.decision,
-                "confidence": g.confidence,
-                "created_at": g.created_at,
-            }
-            for g in filtered
-        ]
-    }
+    gaps = [
+        {
+            "message_id": g.message_id,
+            "question": g.question,
+            "question_message_id": g.question_message_id,
+            "decision": g.decision,
+            "confidence": g.confidence,
+            "created_at": g.created_at,
+        }
+        for g in chats
+    ] + [
+        {
+            "message_id": f"call:{q['id']}",
+            "question": q["question"],
+            "question_message_id": f"call:{q['id']}",
+            "decision": "call",
+            "confidence": None,
+            "created_at": q["created_at"],
+        }
+        for q in calls
+    ]
+    gaps.sort(key=lambda g: g["created_at"], reverse=True)
+    return {"gaps": [g for g in gaps if normalize_question(g["question"]) not in taught][:limit]}
 
 
 @router.get("/gaps")

@@ -1024,3 +1024,14 @@ whose call box is ticked moves the active plan's **next** waiting call to now
 (`bring_next_call_forward`), and the event is noted `call_brought_forward`. The dispatch gate
 still decides the call: calling window, touch spacing, attempt limits. Without the box ticked,
 the call stays where it was. Changing the call window doesn't move calls already put off.
+
+## T31 — what she couldn't answer on a call goes to the Coverage check (2026-12-12)
+
+Owner: the chat's Coverage check (Knowledge page) lists questions the bot couldn't answer so the
+team can teach an answer; the calling agent should learn the same way. Each miss on a call
+(no knowledge-base answer, or her own hand-off) is now kept in `call_unanswered_questions`
+(migration 0086; rows go with their call) and listed in the same feed, newest first, badged
+**CALL**. "Save answer" stores it in the knowledge base the calls already search
+(`retrieve_hybrid`), so the next caller asking it gets the answer; "Not a real question"
+dismisses it. Either way it leaves the list (same exact-match key as the chat's). Saving the
+question can never end the call: a failed insert is logged and the call goes on.

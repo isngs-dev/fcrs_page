@@ -1314,6 +1314,11 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
     if reply is None or isinstance(reply, MissReply):
         state.misses += 1  # her own words for this question, else a rotating fallback
         reply = str(reply) if reply else script.miss_line(state.misses, config.expert_title)
+        try:  # the Coverage check lists it for the team to teach (owner, 2026-12-12)
+            await repo.add_unanswered_question(db, claims, session.call_id, her_own or speech)
+        except Exception as exc:  # noqa: BLE001 -- a lost list entry never ends the call
+            _log.warning("unanswered question not saved", extra={
+                "event": "call_unanswered_not_saved", "reason": type(exc).__name__})
         if state.misses == 2 and not has_booking:  # owner 2026-11-13: a person follows up
             await _handoff(db, claims, session, "misses")
         if has_booking and session.contact_id:  # the team sees it before their call

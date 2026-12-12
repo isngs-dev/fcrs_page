@@ -3868,3 +3868,17 @@ async def test_asking_for_the_team_with_a_call_booked_points_to_that_call(
     assert service.spoken_text(said) == script.person_booked_line(
         config.expert_title, booked_at, "America/New_York", said_already=True)
     assert "<Hangup/>" not in said
+
+
+async def test_a_question_she_could_not_answer_goes_to_the_coverage_check(
+        env: dict[str, Any]) -> None:
+    """Owner, 2026-12-12: what she couldn't answer on a call is listed for the team to teach
+    (the chat's Coverage check), so the next caller gets the answer. Tenant-scoped."""
+    call_id = await _answered(env, env["a"])  # "how much is a repair?" -- answered
+    await _say(env, call_id, "Is the warranty transferable?")  # the knowledge base misses
+    claims_a = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=env["a"])
+    claims_b = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=env["b"])
+    asked = await repo.list_unanswered_questions(env["db"], claims_a, limit=20)
+    assert [q["question"] for q in asked] == ["Is the warranty transferable?"]
+    assert asked[0]["call_id"] == call_id
+    assert await repo.list_unanswered_questions(env["db"], claims_b, limit=20) == []

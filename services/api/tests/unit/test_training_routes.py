@@ -261,6 +261,7 @@ async def test_gaps_excludes_already_taught_questions() -> None:
     ]
     with (
         patch("api.training.routes.list_low_confidence_messages", AsyncMock(return_value=gaps)),
+        patch("api.training.routes.list_unanswered_questions", AsyncMock(return_value=[])),
         patch(
             "api.training.routes.list_taught_question_keys",
             AsyncMock(return_value={"already taught question"}),
@@ -273,6 +274,38 @@ async def test_gaps_excludes_already_taught_questions() -> None:
     body = resp.json()
     assert len(body["gaps"]) == 1
     assert body["gaps"][0]["question"] == "How much does an inspection cost?"
+
+
+async def test_gaps_include_questions_the_call_agent_could_not_answer() -> None:
+    """Owner, 2026-12-12: a question she missed on a call is a gap too, newest first,
+    badged "call"; an already-taught one stays off the list."""
+    from datetime import datetime
+
+    app = _build_app()
+    token = _mint_cookie()
+    chat = [CoverageGap(message_id="m1", decision="escalate", confidence=0.2,
+                        created_at=datetime(2026, 1, 1), question="Chat question?",
+                        question_message_id="q1")]
+    calls = [
+        {"id": "c1", "call_id": "call-1", "question": "Is the warranty transferable?",
+         "created_at": datetime(2026, 1, 2)},
+        {"id": "c2", "call_id": "call-1", "question": "Already taught question",
+         "created_at": datetime(2026, 1, 3)},
+    ]
+    with (
+        patch("api.training.routes.list_low_confidence_messages", AsyncMock(return_value=chat)),
+        patch("api.training.routes.list_unanswered_questions", AsyncMock(return_value=calls)),
+        patch("api.training.routes.list_taught_question_keys",
+              AsyncMock(return_value={"already taught question"})),
+    ):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            resp = await c.get("/admin/training/gaps", cookies={"access_token": token})
+
+    assert resp.status_code == 200
+    gaps = resp.json()["gaps"]
+    assert [g["question"] for g in gaps] == ["Is the warranty transferable?", "Chat question?"]
+    assert gaps[0]["decision"] == "call" and gaps[0]["confidence"] is None
+    assert gaps[0]["message_id"] == gaps[0]["question_message_id"] == "call:c1"
 
 
 async def test_gaps_client_agent_403() -> None:

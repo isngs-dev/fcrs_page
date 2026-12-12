@@ -275,6 +275,27 @@ async def add_turn(db: Database, claims: AuthClaims, call_id: str, *, speaker: s
     )
 
 
+async def add_unanswered_question(db: Database, claims: AuthClaims, call_id: str,
+                                  question: str) -> None:
+    """A question she couldn't answer on this call -- for the Coverage check (2026-12-12)."""
+    _reject_global(claims)
+    await db.execute(
+        "INSERT INTO call_unanswered_questions (tenant_id, id, call_id, question) "
+        "VALUES ($1, $2, $3, $4)", claims.tenant_id, uuid4().hex, call_id, question[:1000])
+
+
+async def list_unanswered_questions(db: Database, claims: AuthClaims, *,
+                                    limit: int) -> list[dict[str, Any]]:
+    """The newest questions she couldn't answer on calls: ``id``, ``call_id``, ``question``,
+    ``created_at``."""
+    _reject_global(claims)
+    rows = await db.fetch(
+        "SELECT id, call_id, question, created_at FROM call_unanswered_questions "
+        "WHERE tenant_id = $1 ORDER BY created_at DESC, id LIMIT $2",
+        claims.tenant_id, max(1, min(limit, 200)))
+    return [dict(r) for r in rows]
+
+
 async def list_turns(db: Database, claims: AuthClaims, call_id: str) -> list[dict[str, Any]]:
     _reject_global(claims)
     rows = await db.fetch(
