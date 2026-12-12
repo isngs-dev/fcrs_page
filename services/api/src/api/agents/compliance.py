@@ -36,7 +36,9 @@ Channel = Literal["email", "call"]
 # "first_response": the first e-mail to someone who just asked us (A12 F4) -- outreach
 # rules, except the e-mail working hours. "after_call": the thank-you right after a call
 # they took part in -- outreach rules, except the working hours and the gap since that call.
-Purpose = Literal["outreach", "reply", "first_response", "after_call"]
+# "reminder": the call an hour before their booked call (2026-12-12) -- not a follow-up, so
+# no gap, touch or attempt limit; consent, window and the rest still apply.
+Purpose = Literal["outreach", "reply", "first_response", "after_call", "reminder"]
 
 # Blocks that can never clear by waiting: the task is cancelled, not rescheduled.
 PERMANENT_CODES = frozenset({
@@ -175,11 +177,12 @@ async def _decide(
     # The gap spaces OUR follow-ups; answering someone who just asked (the inbound first
     # email, the call to a number shared in the chat) or thanking them after a call isn't one.
     if (stats.last_touch_at is not None and now - stats.last_touch_at < gap
-            and purpose not in ("after_call", "first_response")):
+            and purpose not in ("after_call", "first_response", "reminder")):
         return _block("CADENCE_LIMIT", stats.last_touch_at + gap, touches=stats.touches)
-    if stats.touches >= settings.max_touches_per_contact:
+    if stats.touches >= settings.max_touches_per_contact and purpose != "reminder":
         return _block("MAX_TOUCHES", touches=stats.touches)
-    if channel == "call" and stats.call_attempts >= settings.max_call_attempts:
+    if (channel == "call" and stats.call_attempts >= settings.max_call_attempts
+            and purpose != "reminder"):
         return _block("MAX_ATTEMPTS", call_attempts=stats.call_attempts)
 
     capacity = executors.get_capacity(channel)

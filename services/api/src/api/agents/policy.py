@@ -45,6 +45,7 @@ def validate(
     # A9: a dropped step gives its slot (the time until the next step) back, so the kept
     # steps keep the template's rhythm and the first one starts when the plan starts.
     freed = timedelta(0)
+    reminder = plan.kind == "meeting_reminder"
 
     for index, step in enumerate(plan.steps):
         code = None
@@ -54,7 +55,7 @@ def validate(
             code = "NO_CONSENT"
         elif step.channel == "call" and tz is None:
             code = "CONTACT_TIMEZONE_UNKNOWN"
-        elif len(kept) >= budget:
+        elif len(kept) >= budget and not reminder:
             code = "MAX_TOUCHES"
         if code is not None:
             notes.append(PolicyNote(step_index=index, code=code))
@@ -63,13 +64,18 @@ def validate(
             continue
 
         at = now + step.offset - freed
-        # They just reached out: the first step, or the acknowledgment of their enquiry.
-        gap_exempt = plan.kind == "inbound_auto" and (index == 0 or step.goal == "acknowledge")
+        # They just reached out: the first step, or the acknowledgment of their enquiry. The
+        # reminder an hour before their booked call is theirs, not a follow-up (2026-12-12).
+        gap_exempt = reminder or (plan.kind == "inbound_auto"
+                                  and (index == 0 or step.goal == "acknowledge"))
         if previous is not None and not gap_exempt and at < previous + gap:
             at = previous + gap
             notes.append(PolicyNote(step_index=index, code="GAP_CLAMPED", detail=at.isoformat()))
         if step.channel == "call" and tz is not None:
             opened = next_window_open(at, tz, settings)
+            if opened != at and reminder:  # moved, it could ring after their call: dropped
+                notes.append(PolicyNote(step_index=index, code="REMINDER_OUTSIDE_WINDOW"))
+                continue
             if opened != at:
                 at = opened
                 notes.append(

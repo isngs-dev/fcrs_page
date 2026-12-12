@@ -1035,3 +1035,27 @@ team can teach an answer; the calling agent should learn the same way. Each miss
 (`retrieve_hybrid`), so the next caller asking it gets the answer; "Not a real question"
 dismisses it. Either way it leaves the list (same exact-match key as the chat's). Saving the
 question can never end the call: a failed insert is logged and the call goes on.
+
+## T32 — the second call: a reminder an hour before the booked call, else a follow-up (2026-12-12)
+
+Owner: after the first call, the second call depends on whether they booked.
+
+- **Booked:** Rebecca rings an hour before their call with the expert: "Just a quick reminder
+  that your call with our {expert} is in about an hour, at {time}." then "Will you still be
+  able to make it?" (the booked check: yes keeps it, no or a new time reschedules). It hangs
+  off the booking's own `1h` reminder job, so a reschedule or cancellation moves or drops it
+  with the reminder emails: the job emits `meeting_reminder_due`, and `meetings.
+  handle_reminder_due` plans a one-call `meeting_reminder` plan (migration 0087) and stops
+  their other follow-ups (the booking is what's next). Once per booking. Just before dialling
+  the booking is read again: moved, cancelled, or no longer 10–75 minutes away → the call is
+  cancelled (`MEETING_NOT_DUE`). The reminder is theirs, not our follow-up: no gap, touch or
+  attempt limit holds it (purpose `reminder`), but consent, suppression, the calling window
+  and the cost cap still do — outside calling hours it is dropped, never moved (moved, it
+  could ring after their call). The reminder email still goes too. Bookings without reminder
+  jobs (Calendly's own) get no reminder call.
+- **Not booked:** the plan's second call (`SECOND_CALL_INTENT`) opens with "This is a quick
+  follow-up call on your enquiry with us." and asks "Have you had a chance to think it over,
+  and have you made a decision about working with us?" (scripted, not the model's line; no
+  second name/company check). The rest of the call is as before: questions answered, the
+  expert's call offered. If they booked meanwhile, this call is cancelled
+  (`REMINDER_CALL_INSTEAD`): the reminder is their second call.

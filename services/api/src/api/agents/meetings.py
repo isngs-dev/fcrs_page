@@ -113,6 +113,40 @@ async def handle_no_show(db: Database, claims: AuthClaims, payload: dict[str, An
     return "planned" if outcome.plan_id else "NO_ALLOWED_CHANNEL"
 
 
+REMINDER_INTENT = ("Their call with our team is in about an hour: remind them, check they can "
+                   "still make it, and answer any questions before it.")
+# Closer than this to the start, the reminder would only interrupt their preparation.
+REMINDER_TOO_LATE = timedelta(minutes=15)
+
+
+async def handle_reminder_due(db: Database, claims: AuthClaims, payload: dict[str, Any]) -> str:
+    """An hour before their booked call, Rebecca rings to remind them (owner, 2026-12-12) --
+    for a contact who agreed to calls; the gate still checks consent and calling hours. Their
+    other follow-ups stop: the booking is what's next. Planned once per booking."""
+    event = await get_event(db, claims, payload["event_id"])
+    if event is None or event.status != "booked":
+        return "NOT_BOOKED"  # moved or cancelled since (a new booking has its own reminder)
+    if event.starts_at - datetime.now(UTC) < REMINDER_TOO_LATE:
+        return "TOO_LATE"
+    contact_id = await _contact_for(db, claims, event)
+    if contact_id is None:
+        return "NO_CONTACT"
+    active = await get_active_plan(db, claims, contact_id)
+    if active is not None and _kind(active) == "meeting_reminder":
+        return "ALREADY_PLANNED"  # the event came twice
+    if active is not None:
+        await stop_plan(db, claims, active["plan_id"], reason="meeting_reminder")
+    try:
+        outcome = await planner.create_plan(
+            db, claims, contact_id=contact_id, kind="meeting_reminder", goal="reminder",
+            now=datetime.now(UTC), steps=[AgentTask(
+                channel="call", offset=timedelta(0), goal="reminder", intent=REMINDER_INTENT,
+                max_attempts=1)])
+    except ConflictError:
+        return "ALREADY_PLANNED"
+    return "planned" if outcome.plan_id else "NO_ALLOWED_CHANNEL"
+
+
 async def _owner(db: Database, claims: AuthClaims, contact: Any) -> str | None:
     """Who owns the deal: the lead's agent, else the contact's owner, else the next agent in
     the client's round-robin (``None`` when that is off -- the console shows it unassigned)."""

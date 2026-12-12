@@ -12,7 +12,8 @@ TaskGoal = Literal[
     "thank_you", "acknowledge",
 ]
 PlanKind = Literal["inbound_auto", "outbound_manual", "outbound_csv", "no_show_recovery",
-                   "after_meeting", "nurture"]  # Phase 2 kinds (migration 0080)
+                   "after_meeting", "nurture",  # Phase 2 kinds (migration 0080)
+                   "meeting_reminder"]  # the call an hour before their booked call (0087)
 
 
 class AgentTask(BaseModel):

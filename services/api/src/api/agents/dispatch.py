@@ -56,11 +56,12 @@ async def _handle_event(db: Database, claims: AuthClaims, event: events.ClaimedE
         from api.email_agent.inbound_service import handle_reply  # noqa: PLC0415 -- cycle
 
         return await handle_reply(db, claims, payload)
-    if event.kind in ("meeting_no_show", "meeting_attended"):  # plan 2.1
+    if event.kind in ("meeting_no_show", "meeting_attended", "meeting_reminder_due"):
         from api.agents import meetings  # noqa: PLC0415 -- cycle
 
-        handler = (meetings.handle_no_show if event.kind == "meeting_no_show"
-                   else meetings.handle_attended)
+        handler = {"meeting_no_show": meetings.handle_no_show,  # plan 2.1
+                   "meeting_attended": meetings.handle_attended,
+                   "meeting_reminder_due": meetings.handle_reminder_due}[event.kind]
         return await handler(db, claims, payload)
     if event.kind == "intake_meta_lead":  # A10 I7: fetch the lead from Meta, then ingest
         from api.intake.service import handle_meta_lead  # noqa: PLC0415 -- cycle
@@ -119,6 +120,8 @@ def gate_purpose(task: outreach_repository.ClaimedTask) -> compliance.Purpose:
     if task.channel == "email" and task.plan_kind == "inbound_auto" and (
             task.step_index == 0 or task.goal == "acknowledge"):
         return "first_response"
+    if task.goal == "reminder":  # the call an hour before their booked call (2026-12-12)
+        return "reminder"
     return "after_call" if task.goal == "thank_you" else "outreach"
 
 

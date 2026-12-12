@@ -246,6 +246,16 @@ async def test_gate_cadence_touches_and_attempts(db: Database) -> None:
     await db.execute("UPDATE outreach_tasks SET attempts = 2 WHERE tenant_id = $1 "
                      "AND channel = 'call'", a.tenant_id)
     assert (await _gate(db, a, contact_id, "call")).code == "MAX_ATTEMPTS"
+    # Owner, 2026-12-12: the reminder an hour before their booked call is theirs, not our
+    # follow-up -- no gap, touch or attempt limit holds it (consent and window still do).
+    run_id = await start_run(db, a, agent="call")
+    await upsert_agent_settings(db, a, AgentSettings(enabled_channels=("call", "email"),
+                                                      max_touches_per_contact=1))
+    await db.execute("UPDATE outreach_tasks SET completed_at = $2 WHERE tenant_id = $1",
+                     a.tenant_id, _NOW - timedelta(minutes=10))
+    reminder = await check(db, a, contact_id=contact_id, channel="call", now=_NOW,
+                           run_id=run_id, purpose="reminder")
+    assert reminder.code not in ("CADENCE_LIMIT", "MAX_TOUCHES", "MAX_ATTEMPTS"), reminder
 
 
 async def test_gate_error_propagates_never_ok(db: Database) -> None:

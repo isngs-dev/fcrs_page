@@ -3882,3 +3882,128 @@ async def test_a_question_she_could_not_answer_goes_to_the_coverage_check(
     assert [q["question"] for q in asked] == ["Is the warranty transferable?"]
     assert asked[0]["call_id"] == call_id
     assert await repo.list_unanswered_questions(env["db"], claims_b, limit=20) == []
+
+
+# -- The second call (owner, 2026-12-12): booked -> a reminder an hour before; not booked ->
+# a follow-up about their decision.
+
+
+async def _booked_contact(env: dict[str, Any], tenant: str, at: datetime) -> tuple[str, str]:
+    """A contact who agreed to calls, with a booking at ``at``."""
+    db = env["db"]
+    claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=tenant)
+    cid = await create_contact(db, claims, account_id=None, lead_id=None, name="Jane Doe",
+                               email="jane@example.com", phone="2025550123", consent={})
+    await add_identity(db, claims, cid, identity_type="phone", identity_value="2025550123")
+    await add_identity(db, claims, cid, identity_type="email", identity_value="jane@example.com")
+    await set_contact_timezone(db, claims, cid, env["zone"])
+    await add_consent(db, claims, cid, channel="call", status="granted",
+                      basis="express_written_consent", source="csv")
+    return cid, await _form_booking(env, tenant, at)
+
+
+async def test_a_booked_call_gets_a_reminder_call_an_hour_before(env: dict[str, Any]) -> None:
+    from api.agents import meetings
+
+    db, a = env["db"], env["a"]
+    claims_a = AuthClaims(subject="system", role=Role.CLIENT_ADMIN, tenant_id=a)
+    claims_b = AuthClaims(subject="system", role=Role.CLIENT_ADMIN, tenant_id=env["b"])
+    at = datetime.now(UTC) + timedelta(hours=1)
+    _, event_id = await _booked_contact(env, a, at)
+    # Tenant b never sees tenant a's booking.
+    assert await meetings.handle_reminder_due(db, claims_b, {"event_id": event_id}) == "NOT_BOOKED"
+    assert await meetings.handle_reminder_due(db, claims_a, {"event_id": event_id}) == "planned"
+    assert await meetings.handle_reminder_due(
+        db, claims_a, {"event_id": event_id}) == "ALREADY_PLANNED"  # a redelivered event
+
+    counts = await dispatch.dispatch_due_tasks(db, limit=10)
+    assert counts.get("pending") == 1, counts
+    call_id = str(await db.fetchval("SELECT call_id FROM call_sessions WHERE tenant_id = $1", a))
+    opening = service.spoken_text(str((await _webhook(env, call_id, "answer",
+                                                      {"CallUUID": "uuid-1"})).text))
+    assert script.reminder_line(at, "America/New_York", script.DEFAULT_EXPERT) in opening
+    assert service.spoken_text(await _say(env, call_id, "yes")) == (
+        f"Great. {script.REMINDER_QUESTION}")
+    assert service.spoken_text(await _say(env, call_id, "Yes, I'll be there.")) == (
+        script.kept_line(at, "America/New_York"))
+
+
+async def test_no_reminder_call_once_the_booking_is_cancelled(env: dict[str, Any]) -> None:
+    from api.agents import meetings
+
+    db, a = env["db"], env["a"]
+    claims = AuthClaims(subject="system", role=Role.CLIENT_ADMIN, tenant_id=a)
+    _, event_id = await _booked_contact(env, a, datetime.now(UTC) + timedelta(hours=1))
+    assert await meetings.handle_reminder_due(db, claims, {"event_id": event_id}) == "planned"
+    await db.execute("UPDATE schedule_events SET status = 'cancelled' WHERE tenant_id = $1", a)
+    await dispatch.dispatch_due_tasks(db, limit=10)
+    task = await db.fetchrow("SELECT status, last_error FROM outreach_tasks WHERE tenant_id = $1",
+                             a)
+    assert (task["status"], task["last_error"]) == ("cancelled", "MEETING_NOT_DUE")
+    assert await db.fetchval("SELECT count(*) FROM call_sessions WHERE tenant_id = $1", a) == 0
+
+
+async def test_the_hour_before_reminder_asks_for_the_reminder_call(env: dict[str, Any]) -> None:
+    from api.scheduling.reminder_repository import create_reminder_jobs
+    from api.scheduling.tasks import _execute_send
+
+    db, a = env["db"], env["a"]
+    claims = AuthClaims(subject="system", role=Role.CLIENT_ADMIN, tenant_id=a)
+    at = datetime.now(UTC) + timedelta(hours=2)
+    _, event_id = await _booked_contact(env, a, at)
+    await db.execute("DELETE FROM reminder_jobs WHERE tenant_id = $1", a)
+    await create_reminder_jobs(db, claims, event_id=event_id, starts_at=at,
+                               now=datetime.now(UTC))
+    job_id = await db.fetchval("SELECT job_id FROM reminder_jobs WHERE tenant_id = $1 "
+                               "AND \"offset\" = '1h'", a)
+    await db.execute("UPDATE reminder_jobs SET status = 'queued' WHERE job_id = $1", job_id)
+    await _execute_send(db, job_id=str(job_id), tenant_id=a, event_id=event_id, offset="1h",
+                        sink_name="log")
+    asked = await db.fetch("SELECT payload FROM agent_events WHERE tenant_id = $1 "
+                           "AND kind = 'meeting_reminder_due'", a)
+    assert len(asked) == 1 and event_id in str(asked[0]["payload"])
+
+
+async def _second_call(env: dict[str, Any], tenant: str) -> str:
+    """The plan's second call (day 4) is due for a contact who agreed to calls."""
+    from api.agents.models import AgentTask
+
+    db = env["db"]
+    claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=tenant)
+    cid = await create_contact(db, claims, account_id=None, lead_id=None, name="Jane Doe",
+                               email="jane@example.com", phone="2025550123", consent={})
+    await add_identity(db, claims, cid, identity_type="phone", identity_value="2025550123")
+    await set_contact_timezone(db, claims, cid, env["zone"])
+    await add_consent(db, claims, cid, channel="call", status="granted",
+                      basis="express_written_consent", source="csv")
+    await planner.create_plan(db, claims, contact_id=cid, kind="inbound_auto", goal=None,
+                              now=datetime.now(UTC), steps=[AgentTask(
+                                  channel="call", offset=timedelta(0), goal="book_meeting",
+                                  intent=planner.SECOND_CALL_INTENT, max_attempts=1)])
+    return cid
+
+
+async def test_the_second_call_without_a_booking_is_a_follow_up_on_their_decision(
+        env: dict[str, Any]) -> None:
+    db, a = env["db"], env["a"]
+    await _second_call(env, a)
+    counts = await dispatch.dispatch_due_tasks(db, limit=10)
+    assert counts.get("pending") == 1, counts
+    call_id = str(await db.fetchval("SELECT call_id FROM call_sessions WHERE tenant_id = $1", a))
+    opening = service.spoken_text(str((await _webhook(env, call_id, "answer",
+                                                      {"CallUUID": "uuid-1"})).text))
+    assert script.FOLLOW_UP_HOOK in opening
+    assert service.spoken_text(await _say(env, call_id, "yes")) == (
+        f"Great. {script.FOLLOW_UP_QUESTION}")
+
+
+async def test_the_second_call_waits_for_the_reminder_when_they_have_booked(
+        env: dict[str, Any]) -> None:
+    db, a = env["db"], env["a"]
+    await _second_call(env, a)
+    await _form_booking(env, a, datetime.now(UTC) + timedelta(days=3))
+    await dispatch.dispatch_due_tasks(db, limit=10)
+    task = await db.fetchrow("SELECT status, last_error FROM outreach_tasks WHERE tenant_id = $1",
+                             a)
+    assert (task["status"], task["last_error"]) == ("cancelled", "REMINDER_CALL_INSTEAD")
+    assert await db.fetchval("SELECT count(*) FROM call_sessions WHERE tenant_id = $1", a) == 0

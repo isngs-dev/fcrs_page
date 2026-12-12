@@ -319,3 +319,27 @@ def test_a_chat_call_waits_only_30_seconds_of_quiet() -> None:
     from api.agents import planner
 
     assert planner.CHAT_IDLE == timedelta(seconds=30)
+
+
+# -- Meeting reminder call (owner, 2026-12-12) ---------------------------------------
+
+
+def _reminder_plan() -> OutreachPlan:
+    return OutreachPlan(kind="meeting_reminder", steps=[AgentTask(
+        channel="call", offset=timedelta(0), goal="reminder", intent="remind", max_attempts=1)])
+
+
+def test_a_reminder_call_rings_an_hour_before_even_right_after_a_touch() -> None:
+    """They booked a moment ago (a touch): the reminder isn't held by the gap or the budget."""
+    plan, notes = validate(_reminder_plan(), _SETTINGS, _inputs(
+        touches=_SETTINGS.max_touches_per_contact,
+        last_touch_at=_NOW - timedelta(minutes=5)), _NOW)
+    assert plan is not None and plan.steps[0].offset == timedelta(0), notes
+
+
+def test_a_reminder_call_outside_calling_hours_is_dropped_never_moved() -> None:
+    """Moved to the window's opening it could ring after the meeting: dropped instead."""
+    night = datetime(2026, 10, 15, 3, 0, tzinfo=UTC)  # 23:00 in New York
+    plan, notes = validate(_reminder_plan(), _SETTINGS, _inputs(), night)
+    assert plan is None
+    assert "REMINDER_OUTSIDE_WINDOW" in _codes(notes)

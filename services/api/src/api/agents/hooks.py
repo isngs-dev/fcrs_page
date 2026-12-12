@@ -33,6 +33,15 @@ async def meeting_booked(db: Database, claims: AuthClaims, *, email: str | None)
             "event": "agent_meeting_booked_hook_failed", "reason": type(exc).__name__})
 
 
+async def meeting_reminder_due(db: Database, claims: AuthClaims, *, event_id: str) -> None:
+    """An hour before their booked call: the reminder call (owner, 2026-12-12)."""
+    try:
+        await emit(db, claims, "meeting_reminder_due", {"event_id": event_id})
+    except Exception as exc:  # noqa: BLE001 -- the reminder email still goes
+        _log.error("meeting_reminder_due hook failed", extra={
+            "event": "agent_meeting_reminder_hook_failed", "reason": type(exc).__name__})
+
+
 async def inbound_lead_created(
     db: Database, claims: AuthClaims, *, lead_id: str, channels: list[str], version: str | None,
     timezone: str | None, form: str, consents: list[dict[str, Any]] | None = None,

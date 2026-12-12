@@ -41,6 +41,7 @@ from api.agents.outreach_repository import (
     reschedule_task,
     stop_plan_if_empty,
 )
+from api.agents.planner import SECOND_CALL_INTENT
 from api.agents.repository import add_suppression, do_not_contact
 from api.audit.repository import record_audit
 from api.call_agent import realtime, script, telnyx
@@ -246,6 +247,16 @@ async def place_call(db: Database, claims: AuthClaims, task: ClaimedTask, run_id
     if phone is None:
         raise ValidationError("The contact has no dialable phone number.",
                               code="CONTACT_NO_PHONE")
+    contact = await get_contact(db, claims, task.contact_id)
+    upcoming = (await get_upcoming_for_contact(db, claims, lead_id=contact.lead_id,
+                                               email=contact.email) if contact else None)
+    # The second call (owner, 2026-12-12): booked -> the reminder an hour before is that call;
+    # the reminder rings only while that booking is still about an hour away.
+    if task.goal == "reminder" and (upcoming is None or not (
+            REMINDER_LEAD[0] <= upcoming.starts_at - datetime.now(UTC) <= REMINDER_LEAD[1])):
+        return ExecutorResult(status="cancelled", error="MEETING_NOT_DUE")
+    if task.intent == SECOND_CALL_INTENT and upcoming is not None:
+        return ExecutorResult(status="cancelled", error="REMINDER_CALL_INSTEAD")
     india = india_route(claims.tenant_id, phone)  # owner, 2026-11-23: a domestic Indian call
     on_telnyx = telnyx.enabled_for(claims.tenant_id) and not india
     # each tenant's own number (Plivo or Telnyx); the Indian number on the India route
@@ -256,21 +267,31 @@ async def place_call(db: Database, claims: AuthClaims, task: ClaimedTask, run_id
                                         limit=config.max_concurrent_calls)
     if call_id is None:  # another dispatcher took the last slot (A9 H5)
         raise DeferTask("CALL_CONCURRENCY_LIMIT", timedelta(minutes=5))
-    # Written now, not on answer: the model takes seconds, and that would be dead air.
-    hook, question = await _opening_lines(db, claims, task.contact_id, task.intent,
-                                          config.voice_model)
-    contact = await get_contact(db, claims, task.contact_id)
+    if task.goal == "reminder" and upcoming is not None:  # their booked call is in an hour
+        return await _dial(db, claims, config, call_id, phone, from_number, on_telnyx, {
+            "hook": script.reminder_line(upcoming.starts_at, upcoming.timezone,
+                                         config.expert_title),
+            "question": script.REMINDER_QUESTION, "booked": _booked_state(upcoming),
+            "first_name": _first_name(contact)})
+    hook: str | None
+    question: str | None
+    if task.intent == SECOND_CALL_INTENT:  # not booked: a follow-up about their decision
+        hook, question = script.FOLLOW_UP_HOOK, script.FOLLOW_UP_QUESTION
+    else:  # written now, not on answer: the model takes seconds, and that would be dead air
+        hook, question = await _opening_lines(db, claims, task.contact_id, task.intent,
+                                              config.voice_model)
     details = script.form_details(await memory.items(db, claims, task.contact_id))
     # A form lead (owner, 2026-11-17 / 11-19): the opening names what they picked even when
     # the written line is unusable; "yes" gets their name and company confirmed first; then
     # the question about what they picked or wrote; then the hot-lead questions.
     hook = hook or script.form_hook(details)
-    if question and script.form_about(details):
+    follow_up = task.intent == SECOND_CALL_INTENT
+    if question and script.form_about(details) and not follow_up:
         question = f"{script.form_about(details)} {question}"
     written: dict[str, Any] = {"hook": hook, "question": question}
-    if script.needs_asking(details):  # "Other" and no message: ask what they need
+    if script.needs_asking(details) and not follow_up:  # "Other", no message: ask their need
         written["question"] = script.OTHER_SERVICE_QUESTION
-    if details:
+    if details and not follow_up:  # confirmed on the first call
         written["details"] = script.details_line(contact.name if contact else None,
                                                  details.get("company"),
                                                  ask_company=config.ask_company)
@@ -281,8 +302,6 @@ async def place_call(db: Database, claims: AuthClaims, task: ClaimedTask, run_id
     known = (await qualification.get_record(db, claims, task.contact_id)).answers
     written["qual"] = [[q.key, q.ask] for q in config_q.questions
                        if q.key not in known][:script.QUALIFY_PER_CALL]
-    upcoming = (await get_upcoming_for_contact(db, claims, lead_id=contact.lead_id,
-                                               email=contact.email) if contact else None)
     if upcoming is not None:  # booked already (e.g. on the website form): keep or move it
         written["booked"] = _booked_state(upcoming)
         # Option A (owner, 2026-11-20): booked in the chat a moment ago -> thanked, then asked
@@ -293,6 +312,13 @@ async def place_call(db: Database, claims: AuthClaims, task: ClaimedTask, run_id
             written["booked"]["fresh"] = "true"
         else:
             written["question"] = script.booked_question(upcoming.starts_at, upcoming.timezone)
+    return await _dial(db, claims, config, call_id, phone, from_number, on_telnyx, written)
+
+
+async def _dial(db: Database, claims: AuthClaims, config: repo.CallConfig, call_id: str,
+                phone: str, from_number: str, on_telnyx: bool, written: dict[str, Any]
+                ) -> ExecutorResult:
+    """What she'll say is stored with the call, then the number is dialled."""
     await repo.update_session(db, claims, call_id, session=written)
     try:
         if on_telnyx:  # no answer XML there: the events URL and the audio stream go with the dial
@@ -318,6 +344,9 @@ async def place_call(db: Database, claims: AuthClaims, task: ClaimedTask, run_id
 
 
 JUST_BOOKED = timedelta(minutes=15)  # a chat booking this recent was just made
+# The reminder rings while their booked call is this far away: from an hour (plus the gate's
+# few seconds) down to the handler's cut-off (``meetings.REMINDER_TOO_LATE``).
+REMINDER_LEAD = (timedelta(minutes=10), timedelta(minutes=75))
 
 
 def _booked_state(upcoming: Any) -> dict[str, str]:

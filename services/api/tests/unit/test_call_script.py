@@ -31,6 +31,8 @@ from api.config import get_api_settings
     ("You have the wrong number", "wrong_number"),
     ("Are you a robot?", "robot"),
     ("Am I talking to a real person?", "robot"),
+    ("Be honest with me, you're a human, right?", "robot"),  # the AI disclosure, never
+    ("You are a bot, aren't you?", "robot"),  # the expert offer (2026-12-12)
     ("I'm busy right now, call me back tomorrow", "callback"),
     ("Not a good time", "callback"),
     ("Can I speak to a real person", "person"),

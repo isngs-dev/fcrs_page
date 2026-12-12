@@ -196,6 +196,11 @@ async def _execute_send(
         return {"job_id": job_id, "status": "skipped"}
 
     _, starts_at = event
+    if offset == "1h":  # Rebecca rings too, to remind them (owner, 2026-12-12); a retry of
+        # this send asks again -- the agents' handler plans the call once.
+        from api.agents import hooks as agent_hooks  # noqa: PLC0415 -- cycle
+
+        await agent_hooks.meeting_reminder_due(db, claims, event_id=event_id)
     sink = reminder_sink_for(sink_name, db=db)
     reminder = ReminderDispatch(
         event_id=event_id, offset=offset, run_at=job.run_at, starts_at=starts_at

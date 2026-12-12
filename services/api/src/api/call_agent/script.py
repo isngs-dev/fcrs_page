@@ -34,7 +34,9 @@ _RECORDING = re.compile(r"\b(?:don'?t|do not|stop|not|no)\b.{0,15}\brecord", re.
 # marketing expert three times).
 _RECORDING_WHY = re.compile(r"\bwhy\b.{0,30}\brecord|\brecord\w* (?:the |this |my )?"
                             r"(?:calls? )?for\b|\bbeing record", re.I)
-_ROBOT = re.compile(r"\b(?:are you|is this|am i (?:talking|speaking) (?:to|with))\b.{0,12}"
+# "You're a human, right?" asks it too (2026-12-12: it got the expert offer, not the disclosure).
+_ROBOT = re.compile(r"\b(?:are you|you're|you are|is this|am i (?:talking|speaking) (?:to|with))"
+                    r"\b.{0,12}"
                     r"\b(?:robot|bot|machine|ai|a\.i\.|real person|human|recording|computer)\b",
                     re.I)
 # "Who is this calling?" / "What was your name again?" -- answered by the code with her name
@@ -654,6 +656,21 @@ def booked_question(at: datetime, timezone: str) -> str:
     """They already booked (e.g. on the website form): keep it or move it, never book again."""
     return (f"I see you've booked a call with our team for {say_time(at, timezone)}. "
             "Would you like to keep that time, or reschedule?")
+
+
+# The second call (owner, 2026-12-12). Booked: the reminder an hour before, then "keep it or
+# move it" (the booked check). Not booked: a follow-up about their decision.
+REMINDER_QUESTION = "Will you still be able to make it?"
+FOLLOW_UP_HOOK = "This is a quick follow-up call on your enquiry with us."
+FOLLOW_UP_QUESTION = ("Have you had a chance to think it over, and have you made a decision "
+                      "about working with us?")
+
+
+def reminder_line(at: datetime, timezone: str, expert: str = DEFAULT_EXPERT) -> str:
+    """Their booked call is in about an hour: the clock time only ("at 3 PM Eastern time")."""
+    clock = say_time(at, timezone).split(" at ", 1)[1]
+    return (f"Just a quick reminder that your call with our {expert} is in about an hour, "
+            f"at {clock}.")
 
 
 def kept_line(at: datetime, timezone: str) -> str:
