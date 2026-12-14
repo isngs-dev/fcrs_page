@@ -84,6 +84,10 @@ describe("lib/outreach", () => {
     await outreach.getLeadActivity("lead 1", "t 1");
     expect(String(spy.mock.calls[0][0])).toContain("/admin/tenants/t%201/outreach/leads/lead%201/activity");
 
+    const detail = respond({ call_id: "c 1", transcript: [] });
+    await outreach.getCall("c 1", "t 1");
+    expect(lastRequest(detail).url).toContain("/admin/tenants/t%201/outreach/calls/c%201");
+
     const post = respond({ event_id: "e1" }, 202);
     await outreach.takeOver("c-1", "t-1");
     expect(lastRequest(post).url).toContain("/admin/tenants/t-1/outreach/contacts/c-1:takeover");

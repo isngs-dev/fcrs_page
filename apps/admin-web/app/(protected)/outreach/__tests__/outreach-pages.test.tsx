@@ -275,6 +275,7 @@ describe("Lead drawer Agents tab (U11)", () => {
     const html = renderToStaticMarkup(
       <AgentsTab
         tenantId="t-1"
+        leadId="lead-1"
         result={{
           status: "ok",
           activity: {
@@ -293,6 +294,7 @@ describe("Lead drawer Agents tab (U11)", () => {
     expect(html).toContain("Take over (stop Rebecca)");
     expect(html).toContain("No answer");
     expect(html).not.toContain("/outreach/calls");
+    expect(html).toContain('href="/clients/t-1/calls/call-9?lead=lead-1"');
   });
 });
 

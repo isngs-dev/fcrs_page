@@ -50,7 +50,7 @@ import { RecordDrawerTimelinePanel } from "@/components/admin/record-drawer";
 import { cn } from "@/lib/utils";
 import { TABS, type Tab } from "@/app/(protected)/leads/lead-drawer-tabs";
 import { AgentsTab, type LeadActivityResult } from "@/app/(protected)/leads/lead-agents-tab";
-import { formatDuration, formatWhen, humanize } from "@/lib/outreach-format";
+import { callHref, formatDuration, formatWhen, humanize } from "@/lib/outreach-format";
 import type { CallSummary } from "@/lib/outreach";
 
 const TAB_LABELS: Record<Tab, string> = {
@@ -345,9 +345,9 @@ function DrawerBody({
         ) : tab === "timeline" ? (
           <TimelineTab leadId={leadId} lead={lead} timelineResult={timelineResult} basePath={basePath} />
         ) : tab === "calls" ? (
-          <CallsTab result={voiceCallsResult} rebecca={agentActivityResult} platformView={!!tenantId} />
+          <CallsTab result={voiceCallsResult} rebecca={agentActivityResult} tenantId={tenantId} leadId={leadId} />
         ) : tab === "agents" ? (
-          <AgentsTab result={agentActivityResult} tenantId={tenantId} />
+          <AgentsTab result={agentActivityResult} tenantId={tenantId} leadId={leadId} />
         ) : (
           <NotesTab
             activitiesResult={activitiesResult}
@@ -457,7 +457,7 @@ const ANSWER_LABELS: Record<string, string> = {
 
 /** One of Rebecca's calls: when, how long, how it ended, her summary, and a
  * link to the transcript/recording on the Calls page. */
-function RebeccaCallCard({ call, platformView }: { call: CallSummary; platformView: boolean }) {
+function RebeccaCallCard({ call, href }: { call: CallSummary; href: string }) {
   return (
     <li className="rounded-[12px] border border-[var(--line)] bg-card p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -469,22 +469,24 @@ function RebeccaCallCard({ call, platformView }: { call: CallSummary; platformVi
       {call.summary ? <p className="pt-2 text-[12.5px] leading-[1.5] text-foreground">{call.summary}</p> : null}
       <div className="flex items-center justify-between gap-2 pt-2 text-[12px]">
         <span className="text-muted-foreground">{call.hasRecording ? "Recording available" : "No recording"}</span>
-        {/* The Calls page lives in the client workspace only. */}
-        {platformView ? null : (
-          <Link
-            href={`/outreach/calls?call=${encodeURIComponent(call.callId)}`}
-            className="font-semibold text-primary hover:underline"
-          >
-            Open transcript
-          </Link>
-        )}
+        <Link href={href} className="font-semibold text-primary hover:underline">
+          Open transcript
+        </Link>
       </div>
     </li>
   );
 }
 
 /** Rebecca's calls to the lead, newest first as the API returns them. */
-function RebeccaCalls({ result, platformView }: { result: LeadActivityResult | null; platformView: boolean }) {
+function RebeccaCalls({
+  result,
+  tenantId,
+  leadId,
+}: {
+  result: LeadActivityResult | null;
+  tenantId?: string;
+  leadId: string;
+}) {
   if (result === null) return <p className="text-sm text-muted-foreground">Loading calls…</p>;
   if (result.status === "error") {
     return (
@@ -499,7 +501,7 @@ function RebeccaCalls({ result, platformView }: { result: LeadActivityResult | n
   return (
     <ul className="flex flex-col gap-3">
       {result.activity.calls.map((call) => (
-        <RebeccaCallCard key={call.callId} call={call} platformView={platformView} />
+        <RebeccaCallCard key={call.callId} call={call} href={callHref(call.callId, tenantId, leadId)} />
       ))}
     </ul>
   );
@@ -510,11 +512,13 @@ function RebeccaCalls({ result, platformView }: { result: LeadActivityResult | n
 function CallsTab({
   result,
   rebecca,
-  platformView,
+  tenantId,
+  leadId,
 }: {
   result: VoiceCallsResult | null;
   rebecca: LeadActivityResult | null;
-  platformView: boolean;
+  tenantId?: string;
+  leadId: string;
 }) {
   return (
     <div
@@ -523,7 +527,7 @@ function CallsTab({
       aria-labelledby="lead-tab-calls"
       className="flex flex-col gap-5 px-[22px] py-[18px]"
     >
-      <RebeccaCalls result={rebecca} platformView={platformView} />
+      <RebeccaCalls result={rebecca} tenantId={tenantId} leadId={leadId} />
       <ConfirmationCalls result={result} />
     </div>
   );

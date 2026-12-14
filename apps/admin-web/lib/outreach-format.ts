@@ -145,3 +145,12 @@ export function sourceLabel(key: string): string {
 export function percent(rate: number | null | undefined): string {
   return rate === null || rate === undefined ? "—" : `${(rate * 100).toFixed(rate < 0.1 && rate > 0 ? 1 : 0)}%`;
 }
+
+/** Where a call's transcript lives: the Calls page in a client workspace, or a
+ * platform admin's per-client call page (which closes back to `leadId`). */
+export function callHref(callId: string, tenantId?: string, leadId?: string): string {
+  const call = encodeURIComponent(callId);
+  if (!tenantId) return `/outreach/calls?call=${call}`;
+  const back = leadId ? `?lead=${encodeURIComponent(leadId)}` : "";
+  return `/clients/${encodeURIComponent(tenantId)}/calls/${call}${back}`;
+}

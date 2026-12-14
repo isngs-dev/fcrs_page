@@ -1567,6 +1567,33 @@ async def test_admin_routes_rbac_isolation_and_readiness(env: dict[str, Any]) ->
     assert r.status_code == 422 and r.json()["error_code"] == "CALL_NOT_READY"
 
 
+
+async def test_a_platform_admin_reads_a_clients_call_only_through_its_tenant_route(
+    env: dict[str, Any],
+) -> None:
+    """The console's per-client call page: PLATFORM_ADMIN reads tenant A's call
+    (transcript + recording) via /admin/tenants/{a}/outreach; tenant B's route
+    never finds it, and nobody else may use the tenant route."""
+    client, a, b = env["client"], env["a"], env["b"]
+    call_id, _ = await _dial(env, a)
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "What's your warranty?")
+    token, _ = create_access_token(AuthClaims(subject="root", role=Role.PLATFORM_ADMIN, tenant_id=None),
+                                   secret=_JWT, ttl_seconds=300)
+    platform = {"access_token": token}
+
+    r = await client.get(f"/admin/tenants/{a}/outreach/calls/{call_id}", cookies=platform)
+    assert r.status_code == 200
+    assert r.json()["transcript"][0]["speaker"] == "rebecca"
+
+    for path in (f"/admin/tenants/{b}/outreach/calls/{call_id}",
+                 f"/admin/tenants/{b}/outreach/calls/{call_id}/recording"):
+        assert (await client.get(path, cookies=platform)).status_code == 404
+    assert (await client.get(f"/admin/tenants/{a}/outreach/calls/{call_id}",
+                             cookies=_cookie(a))).status_code == 403
+    assert (await client.get(f"/admin/tenants/{a}/outreach/calls/{call_id}",
+                             cookies=_cookie(a, Role.CLIENT_AGENT))).status_code == 403
+
 # -- They already booked a call on the website form (roofengine, 2026-11-06) ----------------
 
 

@@ -5,7 +5,7 @@
  */
 import Link from "next/link";
 import { takeOver, type LeadActivity, type LeadQualification, type Result } from "@/lib/outreach";
-import { formatDuration, formatWhen, humanize } from "@/lib/outreach-format";
+import { callHref, formatDuration, formatWhen, humanize } from "@/lib/outreach-format";
 import { ActionButton } from "@/app/(protected)/outreach/action-button";
 
 const MEMORY_LABELS: Record<string, string> = {
@@ -71,12 +71,22 @@ export function ScoreSection({ q }: { q: LeadQualification }) {
 }
 
 /** The Emails/Calls pages exist only in a client workspace, so a PLATFORM_ADMIN
- * (`tenantId` set) sees the entry as plain text instead of a dead link. */
+ * (`tenantId` set) sees an email as plain text instead of a dead link; calls
+ * have a platform page (`callHref`). */
 function MaybeLink({ href, tenantId, children }: { href: string; tenantId?: string; children: React.ReactNode }) {
   return tenantId ? <span className="truncate">{children}</span> : <Link href={href} className="truncate">{children}</Link>;
 }
 
-export function AgentsTab({ result, tenantId }: { result: LeadActivityResult | null; tenantId?: string }) {
+export function AgentsTab({
+  result,
+  tenantId,
+  leadId,
+}: {
+  result: LeadActivityResult | null;
+  tenantId?: string;
+  /** Where a platform admin's call page closes back to. */
+  leadId?: string;
+}) {
   const panel = (children: React.ReactNode) => (
     <div id="lead-tabpanel-agents" role="tabpanel" aria-labelledby="lead-tab-agents" className="flex flex-col gap-5 px-[22px] py-[18px]">
       {children}
@@ -189,9 +199,9 @@ export function AgentsTab({ result, tenantId }: { result: LeadActivityResult | n
           <ul className="flex flex-col gap-1 text-[12.5px]">
             {activity.calls.map((c) => (
               <li key={c.callId} className="flex justify-between gap-2">
-                <MaybeLink tenantId={tenantId} href={`/outreach/calls?call=${encodeURIComponent(c.callId)}`}>
+                <Link href={callHref(c.callId, tenantId, leadId)}>
                   {formatWhen(c.createdAt)} · {humanize(c.direction)}
-                </MaybeLink>
+                </Link>
                 <span className="text-muted-foreground">
                   {humanize(c.outcome ?? c.status)} · {formatDuration(c.durationS)}
                 </span>

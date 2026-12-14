@@ -305,8 +305,8 @@ export async function listCalls() {
   return call<CallSummary[], "calls">("calls", "/calls?limit=100");
 }
 
-export async function getCall(callId: string) {
-  return call<CallDetail, "call">("call", `/calls/${id(callId)}`);
+export async function getCall(callId: string, tenantId?: string) {
+  return call<CallDetail, "call">("call", scoped(`/calls/${id(callId)}`, tenantId));
 }
 
 // -- Starting outreach (A5) ----------------------------------------------------------
