@@ -344,14 +344,16 @@ class RealtimeCall:
                  prefetch: Callable[[str], None] | None = None,
                  opening_wait: float = OPENING_WAIT, opening_cap: float = OPENING_CAP,
                  fragment_wait: float = FRAGMENT_WAIT,
-                 resume_after: float = RESUME_AFTER) -> None:
+                 resume_after: float = RESUME_AFTER, resumed: bool = False) -> None:
         self._plivo, self._listener, self._voice, self._brain = plivo, listener, voice, brain
         self._prefetch = prefetch  # EagerEndOfTurn words: look the answer up early
         self._opening, self._record = opening, record
         self._silence_seconds, self._clock = silence_seconds, clock
         self._bridge_delay = bridge_delay
         self._opening_wait, self._opening_cap = opening_wait, opening_cap
-        self._opened = False  # the opening started (or a voicemail greeting took its place)
+        # The opening started (or a voicemail greeting took its place). ``resumed``: this stream
+        # took over a call whose opening was already said (live 2026-12-14): none here.
+        self._opened = resumed
         self._waiting: asyncio.Task[None] | None = None  # the short wait for their hello
         self._deadline: asyncio.Task[None] | None = None  # the opening starts by then anyway
         self._opening_task: asyncio.Task[None] | None = None  # sending the opening

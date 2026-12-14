@@ -1081,3 +1081,16 @@ windows never overlap drop the call (`CALL_WINDOWS_NEVER_OVERLAP`). A stored zon
 the stored zone itself is still only set when the number has exactly one (`infer_timezone`).
 A single-zone US number on a contact with no stored zone (e.g. added by hand) now also gets
 its call. Numbers outside the US/India still give no zone.
+
+## T35 — a second audio stream carries the call on (2026-12-14)
+
+Live: Telnyx opened a second audio stream for a follow-up call 7 s after the answer. Each
+stream started the conversation over: the second said the opening again, took the caller's
+words as the hello before it, and answered nothing ("after 0 turns"); the caller hung up at
+14 s. Now each stream takes a number when it connects (`call_agent/streams.py`, shared in
+Redis -- streams can land on either API instance -- keys `tenant:{id}:call:{id}:…`, 2 h TTL;
+Redis down -> process memory, logged). The newest stream is the live one: if the opening was
+already said it starts `resumed` (no opening; the caller's words are turns). A replaced stream
+answers nothing more and, closing, doesn't hang up -- only the live stream's end does.
+Known ceiling: a replaced stream that hasn't said the opening yet can still say it into its own
+(dead) socket.

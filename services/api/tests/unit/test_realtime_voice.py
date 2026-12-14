@@ -680,6 +680,26 @@ async def test_she_waits_for_their_hello_then_says_the_whole_opening() -> None:
     await asyncio.wait_for(task, 1)
 
 
+async def test_a_stream_that_picks_up_a_call_answers_their_first_words() -> None:
+    """Live 2026-12-14: a second stream mid-call said the opening again and took what they
+    said as a hello. Picked up (``resumed``), there's no opening and their words are a turn."""
+    heard: list[str] = []
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        heard.append(speech)
+        return "Sure, happy to help.", False
+
+    call, plivo, flux, voice = _call(brain, opening_wait=5, resumed=True)
+    task = asyncio.create_task(call.run())
+    plivo.push(event="start", start={"streamId": "s-2"})
+    flux.hear("StartOfTurn", "yes")
+    flux.hear("EndOfTurn", "Yes, tell me about it.")
+    await _until(lambda: heard == ["Yes, tell me about it."])
+    await _until(lambda: voice.said == ["Sure, happy to help."])  # no second opening
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+
+
 async def test_if_they_say_nothing_she_opens_after_a_short_wait() -> None:
     async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
         raise AssertionError("nobody spoke")

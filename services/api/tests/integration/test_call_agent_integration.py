@@ -2243,8 +2243,10 @@ async def test_the_telnyx_stream_says_the_opening_and_hangs_up_when_she_is_done(
 
     class _Call:
         def __init__(self, socket: Any, listener: Any, voice: Any, brain: Any, *, opening: str,
-                     record: Any, prefetch: Any, opening_wait: float) -> None:
-            seen.update(socket=socket, opening=opening, opening_wait=opening_wait)
+                     record: Any, prefetch: Any, opening_wait: float,
+                     resumed: bool) -> None:
+            seen.update(socket=socket, opening=opening, opening_wait=opening_wait,
+                        resumed=resumed)
             assert callable(prefetch)  # 2026-11-19: early words start the knowledge lookup
 
         async def run(self) -> None:
@@ -2270,6 +2272,7 @@ async def test_the_telnyx_stream_says_the_opening_and_hangs_up_when_she_is_done(
     assert isinstance(seen["socket"], telnyx.TelnyxSocket)
     assert seen["opening"].startswith("Hi Jane, Rebecca here") and _HOOK in seen["opening"]
     assert seen["opening_wait"] == realtime.OPENING_WAIT  # we called them: wait for their hello
+    assert seen["resumed"] is False  # the call's first stream says the opening
     assert fake.calls[-1] == ("hangup", {"call_uuid": "v2:call-1"})
     row = await _row(env, call_id)
     # Live 2026-11-20: Telnyx connects the stream when it starts ringing -- that isn't the
@@ -2283,6 +2286,79 @@ async def test_the_telnyx_stream_says_the_opening_and_hangs_up_when_she_is_done(
     assert first is not None
     await _telnyx_event(env, key, call_id, "call.answered")  # repeated: the time is kept
     assert (await _row(env, call_id))["answered_at"] == first
+
+
+async def test_a_second_telnyx_stream_carries_the_call_on_without_starting_over(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live 2026-12-14: Telnyx opened a second stream mid-call; it said the opening again,
+    took the caller's words as a hello and answered nothing. Now the newest stream picks the
+    call up (no opening), the one it replaced ends quietly, and only the live one hangs up."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from api.call_agent import realtime, routes
+
+    a, db = env["a"], env["db"]
+    fake, _ = _on_telnyx(env, monkeypatch, a)
+    call_id, _ = await _dial(env, a)
+    calls: list[Any] = []
+    release = asyncio.Event()
+
+    class _Listener:
+        async def close(self) -> None:
+            return None
+
+    async def connect(api_key: str, keyterms: Any) -> _Listener:
+        return _Listener()
+
+    class _Call:
+        def __init__(self, socket: Any, listener: Any, voice: Any, brain: Any, *, opening: str,
+                     record: Any, prefetch: Any, opening_wait: float, resumed: bool) -> None:
+            self.brain, self.record, self.opening, self.resumed = brain, record, opening, resumed
+            self.opened = asyncio.Event()
+            calls.append(self)
+
+        async def run(self) -> None:
+            if len(calls) == 1:  # the first stream says the opening, then goes quiet
+                await self.record(self.opening, 0)
+                self.opened.set()
+                await release.wait()
+
+    monkeypatch.setattr(realtime.FluxListener, "connect", connect)
+    monkeypatch.setattr(realtime, "RealtimeCall", _Call)
+
+    class _Ws:
+        query_params = {"ticket": service.ticket(call_id)}
+        app = SimpleNamespace(state=SimpleNamespace(db=db))
+
+        async def accept(self) -> None:
+            return None
+
+        async def close(self, code: int = 1000) -> None:
+            return None
+
+    def hangups() -> int:
+        return sum(1 for name, _ in fake.calls if name == "hangup")
+
+    first = asyncio.create_task(routes.stream(_Ws(), call_id))  # type: ignore[arg-type]
+    for _ in range(200):
+        if calls and calls[0].opened.is_set():
+            break
+        await asyncio.sleep(0.01)
+    assert calls and calls[0].resumed is False
+
+    await routes.stream(_Ws(), call_id)  # type: ignore[arg-type]
+    assert calls[1].resumed is True  # no second opening: their words are turns
+    assert hangups() == 1  # the live stream ended: the call is hung up
+
+    # The replaced stream answers nothing more and, closing, hangs nothing up.
+    assert await calls[0].brain("Yes, tell me more.", None) == ("", True)
+    release.set()
+    await asyncio.wait_for(first, 5)
+    assert hangups() == 1
+    turns = await db.fetch("SELECT speaker FROM call_transcript_turns WHERE call_id = $1",
+                           call_id)
+    assert [t["speaker"] for t in turns] == ["rebecca"]  # the opening once, nothing doubled
 
 
 # -- Missed-call alert emails to the team (owner, 2026-11-16) -----------------------------------

@@ -23,7 +23,7 @@ from api.agents.dispatch import system_claims
 from api.agents.repository import contact_visible
 from api.audit.repository import record_audit
 from api.auth.dependencies import get_platform_admin_actor, require_roles, resolve_tenant_scope
-from api.call_agent import realtime, script, service, telnyx
+from api.call_agent import realtime, script, service, streams, telnyx
 from api.call_agent import repository as repo
 from api.config import get_api_settings
 from api.rag.service import prefetch_embedding
@@ -231,11 +231,19 @@ async def stream(websocket: WebSocket, call_id: str) -> None:
         await service.answered(db, claims, session, picked_up=False)  # it connects while ringing
     turns = await repo.list_turns(db, claims, call_id)
     opening = next((t["text"] for t in turns if t["speaker"] == "rebecca"), "")
-    recorded = {"opening": False}
+    # Telnyx may open a second stream mid-call (live 2026-12-14): the newest one carries the
+    # call on -- no second opening -- and the one it replaced ends quietly, without hanging up.
+    redis = getattr(websocket.app.state, "redis", None)
+    mine = await streams.claim(redis, session.tenant_id, call_id)
+    resumed = mine > 1 and await streams.opening_said(redis, session.tenant_id, call_id)
+    recorded = {"opening": resumed}
+
+    async def live() -> bool:
+        return await streams.is_live(redis, session.tenant_id, call_id, mine)
 
     async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
         current = await repo.get_session_system(db, call_id)
-        if current is None:
+        if current is None or not await live():
             return "", True
         if speech:
             await repo.add_turn(db, claims, call_id, speaker="caller", text=speech)
@@ -251,6 +259,7 @@ async def stream(websocket: WebSocket, call_id: str) -> None:
     async def record(text: str, latency_ms: int) -> None:
         if not recorded["opening"]:  # the answer webhook already wrote the opening
             recorded["opening"] = True
+            await streams.mark_opening_said(redis, session.tenant_id, call_id)
             return
         await repo.add_turn(db, claims, call_id, speaker="rebecca", text=text,
                             latency_ms=latency_ms)
@@ -276,9 +285,12 @@ async def stream(websocket: WebSocket, call_id: str) -> None:
                 prefetch=lambda words: prefetch_embedding(db, claims, words),
                 # they called us: the greeting starts at once, no wait for their hello
                 opening_wait=0.0 if session.direction == "inbound" else realtime.OPENING_WAIT,
+                resumed=resumed,
             ).run()
         finally:
-            if on_telnyx:  # closing the stream doesn't end a Telnyx call: hang up ourselves
+            # closing the stream doesn't end a Telnyx call: hang up ourselves -- unless a newer
+            # stream has the call now
+            if on_telnyx and await live():
                 await _telnyx_hangup(session)
 
 
