@@ -15,6 +15,15 @@ import {
 } from "@/app/(protected)/hub-presentation";
 import { relativeTime } from "@/app/(protected)/conversations/presentation";
 
+/** A date-range day (`YYYY-MM-DD`, UTC) as "Dec 8". */
+function formatRangeDay(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 function formatDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Date unavailable";
@@ -44,7 +53,11 @@ function ConversationRateCard({ hub }: { hub: ChatbotHub }) {
         <PeriodSelector bucket={hub.bucket} period={hub.period} />
       </div>
       <p className="text-xs text-muted-foreground">
-        {formatRate(rate)} answered by chatbot, this {hub.period}.
+        {formatRate(rate)} answered by chatbot,{" "}
+        {hub.range.custom
+          ? `${formatRangeDay(hub.range.from)} – ${formatRangeDay(hub.range.to)}`
+          : `this ${hub.period}`}
+        .
       </p>
 
       {/* Reference Dashboard.dc.html:208-212 -- three stacked 9px segmented

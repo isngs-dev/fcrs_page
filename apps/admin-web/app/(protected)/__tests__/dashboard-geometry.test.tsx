@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ResponsesOverTimeChart,
+  countAxisLabels,
   sampleAxisLabels,
   type ResponsesChartBucket,
 } from "@/app/(protected)/dashboard-responses-chart";
@@ -30,6 +31,10 @@ function makeBuckets(count: number): ResponsesChartBucket[] {
     label: `Day ${index + 1}`,
     shortLabel: `D${index + 1}`,
   }));
+}
+
+function axisLabels(count: number): number[] {
+  return countAxisLabels(makeBuckets(count));
 }
 
 describe("ResponsesOverTimeChart -- diverging geometry (Dashboard.dc.html:161-175)", () => {
@@ -55,11 +60,24 @@ describe("ResponsesOverTimeChart -- diverging geometry (Dashboard.dc.html:161-17
     expect(markup).toContain("right:28%");
   });
 
-  it("scales up and down heights against the max across BOTH series", () => {
-    // Buckets 0..5: answers 10..15, escalations 4..9 -> max 15.
-    // Last bucket's up bar = 15/15 * 117 = 117px; its down bar = 9/15 * 78 = 46.8px.
+  it("puts both series on ONE count scale, so equal heights mean equal counts", () => {
+    // answers max 15 (3 gridlines up), escalations max 9 (2 gridlines down)
+    // -> step = ceil(max(15/3, 9/2)) = 5 per 39px gridline.
+    // Last bucket: up 15/5*39 = 117px; down 9/5*39 = 70.2px.
     expect(markup).toContain("height:117px");
-    expect(markup).toContain("height:46.8px");
+    expect(markup).toContain("height:70.2px");
+  });
+
+  it("keeps a tall escalation inside the plot (it gets the 2 gridlines below the midline)", () => {
+    const tallDown = renderToStaticMarkup(
+      <ResponsesOverTimeChart
+        buckets={[{ bucketStart: "2026-07-01T00:00:00.000Z", answers: 2, escalations: 10, label: "A", shortLabel: "A" }]}
+        bucket="day"
+      />
+    );
+    // step = ceil(max(2/3, 10/2)) = 5 -> down 10/5*39 = 78px, exactly the space below the midline.
+    expect(tallDown).toContain("top:117px;height:78px");
+    expect(tallDown).toContain("height:15.6px");
   });
 
   it("renders exactly one up-bar and one down-bar per bucket (2 per bucket, never grouped side-by-side)", () => {
@@ -76,10 +94,9 @@ describe("ResponsesOverTimeChart -- diverging geometry (Dashboard.dc.html:161-17
     expect(markup).toContain("border-border");
   });
 
-  it("renders the left y-axis percentage column (100%..0%) the shipped chart lacked", () => {
-    for (const label of ["100%", "80%", "60%", "40%", "20%", "0%"]) {
-      expect(markup).toContain(label);
-    }
+  it("labels the left axis in counts: answered up from 0, escalated down from 0", () => {
+    expect(axisLabels(6)).toEqual([15, 10, 5, 0, 5, 10]);
+    expect(markup).not.toContain("100%");
   });
 
   it("keeps the accessible data table with the real per-bucket values", () => {

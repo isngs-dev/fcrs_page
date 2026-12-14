@@ -6,7 +6,7 @@ vi.mock("next/headers", () => ({
   cookies: vi.fn(async () => ({ get: getMock })),
 }));
 
-const { getChatbotHub, resolveHubQuery } = await import("@/lib/hub");
+const { fillSeries, getChatbotHub, resolveHubQuery, resolveHubRange } = await import("@/lib/hub");
 
 const overview = {
   window: { from: "2026-07-01T00:00:00.000Z", to: "2026-07-21T00:00:00.000Z", bucket: "day" },
@@ -232,5 +232,66 @@ describe("getChatbotHub", () => {
 
     const fallbackQuery = new URLSearchParams(resolveHubQuery({ period: "unknown", bucket: "month" }));
     expect(fallbackQuery.get("bucket")).toBe("day");
+  });
+
+  it("a chosen date range becomes whole UTC days, and wins over the period", () => {
+    const query = new URLSearchParams(
+      resolveHubQuery({ period: "year", bucket: "day", from: "2026-12-07", to: "2026-12-13" })
+    );
+    expect(query.get("from")).toBe("2026-12-07T00:00:00.000Z");
+    expect(query.get("to")).toBe("2026-12-13T23:59:59.999Z");
+  });
+
+  it("defaults to the last 7 days, today included", () => {
+    const now = new Date("2026-12-14T15:30:00Z");
+    expect(resolveHubRange({}, now)).toEqual({ from: "2026-12-08", to: "2026-12-14", custom: false });
+  });
+
+  it.each([
+    [{ from: "2026-12-13", to: "2026-12-07" }],
+    [{ from: "2026-02-31", to: "2026-03-02" }],
+    [{ from: "yesterday", to: "2026-12-14" }],
+    [{ from: "2025-01-01", to: "2026-12-14" }],
+  ])("ignores a range that is backwards, unreal, malformed or longer than the API allows: %o", (range) => {
+    const now = new Date("2026-12-14T15:30:00Z");
+    expect(resolveHubRange({ period: "week", ...range }, now).custom).toBe(false);
+  });
+});
+
+describe("fillSeries", () => {
+  const real = (bucketStart: string, answers: number) => ({
+    bucketStart,
+    conversations: answers,
+    answers,
+    escalations: 0,
+    bookings: 0,
+  });
+
+  it("gives every day of the window a bucket, zero when nothing happened", () => {
+    const filled = fillSeries(
+      [real("2026-12-09T00:00:00+00:00", 2), real("2026-12-10T00:00:00+00:00", 1)],
+      "2026-12-08T00:00:00.000Z",
+      "2026-12-14T23:59:59.999Z",
+      "day"
+    );
+    expect(filled.map((e) => e.bucketStart.slice(0, 10))).toEqual([
+      "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14",
+    ]);
+    expect(filled.map((e) => e.answers)).toEqual([0, 2, 1, 0, 0, 0, 0]);
+  });
+
+  it("week buckets start on Monday, like the API's date_trunc", () => {
+    const filled = fillSeries([], "2026-12-02T00:00:00.000Z", "2026-12-14T23:59:59.999Z", "week");
+    expect(filled.map((e) => e.bucketStart.slice(0, 10))).toEqual(["2026-11-30", "2026-12-07", "2026-12-14"]);
+  });
+
+  it("never drops a real bucket that doesn't land on the grid", () => {
+    const filled = fillSeries(
+      [real("2026-12-09T05:30:00+00:00", 3)],
+      "2026-12-09T00:00:00.000Z",
+      "2026-12-10T23:59:59.999Z",
+      "day"
+    );
+    expect(filled.reduce((sum, e) => sum + e.answers, 0)).toBe(3);
   });
 });

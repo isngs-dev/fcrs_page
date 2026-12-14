@@ -30,9 +30,11 @@
  *    We match the reference's SHAPE (evenly-spaced sampled labels rather than
  *    one label per bar) while keeping each label the real `bucketStart` of
  *    the bucket it sits under -- see `sampleAxisLabels`.
- *  - The up/down heights scale against the real max across BOTH series, so
- *    the two halves stay directly comparable; a zero value renders zero
- *    height, never a decorative minimum stub.
+ *  - The left axis is in COUNTS (it used to read 100%..0%, which the bars
+ *    never meant). Both halves share one scale -- each 39px gridline is the
+ *    same whole number of responses up or down (`countStep`) -- so equal
+ *    heights mean equal counts and every axis label is true; a zero value
+ *    renders zero height, never a decorative minimum stub.
  *  - The tooltip prints the real bucket date and the two real counts.
  */
 
@@ -45,11 +47,28 @@ const PLOT_HEIGHT = 195;
  * top of the plot. `PLOT_HEIGHT - MIDLINE` (78) is the same line measured
  * from the bottom, which is what the upward bar's `bottom` uses. */
 const MIDLINE = 117;
-const UP_SPACE = MIDLINE;
 const DOWN_SPACE = PLOT_HEIGHT - MIDLINE;
 /** Reference `Dashboard.dc.html:162-167` -- the five light gridlines plus the
  * distinct midline. */
 const LIGHT_GRIDLINES = [0, 39, 78, 156];
+/** Pixels between gridlines: 3 above the midline, 2 below it. */
+const GRID_STEP = 39;
+
+/** Responses per gridline: the smallest whole number that fits the busiest
+ * answered bucket in the 3 steps above the midline AND the busiest escalated
+ * bucket in the 2 below it. */
+export function countStep(buckets: ResponsesChartBucket[]): number {
+  const up = Math.max(0, ...buckets.map((entry) => entry.answers));
+  const down = Math.max(0, ...buckets.map((entry) => entry.escalations));
+  return Math.max(1, Math.ceil(Math.max(up / 3, down / 2)));
+}
+
+/** The axis, top to bottom: answered counts down to 0 at the midline, then
+ * escalated counts growing below it. */
+export function countAxisLabels(buckets: ResponsesChartBucket[]): number[] {
+  const step = countStep(buckets);
+  return [3 * step, 2 * step, step, 0, step, 2 * step];
+}
 
 export interface ResponsesChartBucket {
   bucketStart: string;
@@ -82,23 +101,20 @@ export function ResponsesOverTimeChart({
   bucket: HubBucket;
 }) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const max = Math.max(...buckets.flatMap((entry) => [entry.answers, entry.escalations]), 1);
+  const step = countStep(buckets);
   const axisLabels = sampleAxisLabels(buckets);
 
   return (
     <div className="mt-3 flex gap-2.5">
       {/* Reference Dashboard.dc.html:158-159 -- 30px axis gutter, 9px muted
-          type, 100%..0% top to bottom. */}
+          type; one label per gridline, in counts. */}
       <div
         aria-hidden
-        className="flex h-[195px] w-[30px] flex-none flex-col items-end justify-between text-[9px] text-muted-foreground"
+        className="flex h-[195px] w-[30px] flex-none flex-col items-end justify-between text-[9px] tabular-nums text-muted-foreground"
       >
-        <span>100%</span>
-        <span>80%</span>
-        <span>60%</span>
-        <span>40%</span>
-        <span>20%</span>
-        <span>0%</span>
+        {countAxisLabels(buckets).map((value, index) => (
+          <span key={index}>{value}</span>
+        ))}
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -129,8 +145,8 @@ export function ResponsesOverTimeChart({
 
           <div className="absolute inset-0 flex items-stretch gap-[3px]">
             {buckets.map((entry, index) => {
-              const upHeight = (entry.answers / max) * UP_SPACE;
-              const downHeight = (entry.escalations / max) * DOWN_SPACE;
+              const upHeight = (entry.answers * GRID_STEP) / step;
+              const downHeight = (entry.escalations * GRID_STEP) / step;
               return (
                 <button
                   key={entry.bucketStart}

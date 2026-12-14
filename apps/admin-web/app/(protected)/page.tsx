@@ -46,9 +46,11 @@ export default async function ProtectedHomePage({ searchParams }: ProtectedHomeP
   const params = await searchParams;
   const period = firstValue(params.period);
   const bucket = firstValue(params.bucket);
+  const from = firstValue(params.from);
+  const to = firstValue(params.to);
   const [settingsResult, hubResult, docsResult, callConfigResult] = await Promise.all([
     getBotSettings(),
-    getChatbotHub({ period, bucket }),
+    getChatbotHub({ period, bucket, from, to }),
     listKnowledgeDocs(),
     getCallConfig(),
   ]);

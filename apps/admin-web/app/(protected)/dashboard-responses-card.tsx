@@ -15,7 +15,7 @@
  * row carrying the 9px legend dots plus the bucket control on the right.
  */
 import { SoftCard } from "@/components/admin/soft-card";
-import { HUB_BUCKETS, type ChatbotHub, type HubBucket, type HubPeriod } from "@/lib/hub";
+import { HUB_BUCKETS, type ChatbotHub, type HubBucket, type HubPeriod, type HubRange } from "@/lib/hub";
 import {
   ResponsesOverTimeChart,
   type ResponsesChartBucket,
@@ -29,13 +29,14 @@ function formatBucketLabel(iso: string): string {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "UTC",
   });
 }
 
 function formatShortBucketLabel(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 export function ResponsesOverTimeCard({ hub }: { hub: ChatbotHub }) {
@@ -63,7 +64,7 @@ export function ResponsesOverTimeCard({ hub }: { hub: ChatbotHub }) {
               Escalated
             </span>
           </div>
-          <BucketSelector period={hub.period} bucket={hub.bucket} />
+          <RangeSelector period={hub.period} bucket={hub.bucket} range={hub.range} />
         </div>
       </div>
 
@@ -81,10 +82,31 @@ export function ResponsesOverTimeCard({ hub }: { hub: ChatbotHub }) {
   );
 }
 
-function BucketSelector({ period, bucket }: { period: HubPeriod; bucket: HubBucket }) {
+const DATE_INPUT_CLASS =
+  "h-8 rounded-lg border border-border bg-card px-2 text-xs text-[var(--ink-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
+/** A GET form, like the rest of the dashboard's selectors: the chosen days
+ * and bucket go into the URL and the server re-reads the numbers. */
+function RangeSelector({
+  period,
+  bucket,
+  range,
+}: {
+  period: HubPeriod;
+  bucket: HubBucket;
+  range: HubRange;
+}) {
   return (
-    <form action="/" method="get" className="flex items-center gap-2" aria-label="Responses chart bucket">
+    <form action="/" method="get" className="flex flex-wrap items-center gap-2" aria-label="Responses chart date range">
       <input type="hidden" name="period" value={period} />
+      <label className="flex items-center gap-1.5 text-xs text-[var(--ink-2)]">
+        From
+        <input type="date" name="from" defaultValue={range.from} required className={DATE_INPUT_CLASS} />
+      </label>
+      <label className="flex items-center gap-1.5 text-xs text-[var(--ink-2)]">
+        To
+        <input type="date" name="to" defaultValue={range.to} required className={DATE_INPUT_CLASS} />
+      </label>
       <fieldset className="flex overflow-hidden rounded-lg border border-border text-xs font-semibold">
         <legend className="sr-only">Bucket</legend>
         {HUB_BUCKETS.map((option: HubBucket) => (

@@ -190,7 +190,7 @@ describe("ProtectedHomePage multi-tenant safety (MANDATORY -- CLAUDE.md §3)", (
       searchParams: makeSearchParams({ tenantId: "attacker-tenant", period: "week", bucket: "day" }),
     });
 
-    expect(getChatbotHubMock).toHaveBeenCalledWith({ period: "week", bucket: "day" });
+    expect(getChatbotHubMock).toHaveBeenCalledWith({ period: "week", bucket: "day", from: undefined, to: undefined });
     const [[calledWith]] = getChatbotHubMock.mock.calls;
     expect(calledWith).not.toHaveProperty("tenantId");
   });

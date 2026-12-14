@@ -37,7 +37,7 @@ function WeeklyConversationBars({ hub }: { hub: ChatbotHub }) {
           place. */}
       <div
         role="img"
-        aria-label={`New conversations by day: ${summary}`}
+        aria-label={`New conversations by date: ${summary}`}
         className="mt-3 flex gap-[9px]"
       >
         {series.map((entry, index) => (
@@ -55,10 +55,10 @@ function WeeklyConversationBars({ hub }: { hub: ChatbotHub }) {
         ))}
       </div>
       <table className="sr-only">
-        <caption>New conversations by day</caption>
+        <caption>New conversations by date</caption>
         <thead>
           <tr>
-            <th scope="col">Day</th>
+            <th scope="col">Date</th>
             <th scope="col">Conversations</th>
           </tr>
         </thead>
@@ -78,7 +78,8 @@ function WeeklyConversationBars({ hub }: { hub: ChatbotHub }) {
 function formatDayLabel(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleDateString(undefined, { weekday: "short" });
+  // UTC: the API's buckets are UTC days, so local time would shift the date.
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 /**

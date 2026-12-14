@@ -17,6 +17,18 @@ export type HubBucket = (typeof HUB_BUCKETS)[number];
 export interface HubQuery {
   period?: string;
   bucket?: string;
+  /** A chosen date range (`YYYY-MM-DD`, UTC days, both inclusive) -- wins
+   * over `period` when it is real, forwards and within the API's limit. */
+  from?: string;
+  to?: string;
+}
+
+/** The days the hub's numbers cover, as `YYYY-MM-DD` (UTC). `custom` when
+ * they came from the date-range picker rather than Week/Month/Year. */
+export interface HubRange {
+  from: string;
+  to: string;
+  custom: boolean;
 }
 
 export interface HubActiveConversation {
@@ -34,6 +46,7 @@ export interface ChatbotHub {
   closedConversations: { total: number };
   period: HubPeriod;
   bucket: HubBucket;
+  range: HubRange;
 }
 
 export type HubResult =
@@ -77,26 +90,96 @@ interface ConversationsCountResponseBody {
 }
 
 function resolvePeriod(value: string | undefined): HubPeriod {
-  return HUB_PERIODS.includes(value as HubPeriod) ? (value as HubPeriod) : "month";
+  return HUB_PERIODS.includes(value as HubPeriod) ? (value as HubPeriod) : "week";
 }
 
 function resolveBucket(value: string | undefined): HubBucket {
   return HUB_BUCKETS.includes(value as HubBucket) ? (value as HubBucket) : "day";
 }
 
-/** Build the only analytics request this hub needs. The browser supplies a
- * small named selector; the server computes actual ISO window boundaries. */
-export function resolveHubQuery(params: HubQuery, now = new Date()): string {
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** `analytics_max_window_days` on the API. */
+const MAX_RANGE_DAYS = 366;
+
+function isoDay(time: number): string {
+  return new Date(time).toISOString().slice(0, 10);
+}
+
+/** `YYYY-MM-DD` -> its UTC midnight, or null for anything that isn't a real
+ * calendar day (`2026-02-31` doesn't round-trip, so it's rejected). */
+function parseDay(value: string | undefined): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return Number.isNaN(time) || isoDay(time) !== value ? null : time;
+}
+
+/** The days to report on: the chosen range when it's usable, else the
+ * period's last N days with today as the last one. Days are UTC, matching
+ * the API's `date_trunc` buckets. */
+export function resolveHubRange(params: HubQuery, now = new Date()): HubRange {
+  const from = parseDay(params.from);
+  const to = parseDay(params.to);
+  if (from !== null && to !== null && from <= to && (to - from) / DAY_MS < MAX_RANGE_DAYS - 1) {
+    return { from: isoDay(from), to: isoDay(to), custom: true };
+  }
   const period = resolvePeriod(params.period);
-  const bucket = resolveBucket(params.bucket);
   const days = period === "week" ? 7 : period === "year" ? 365 : 30;
-  const from = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return { from: isoDay(today - (days - 1) * DAY_MS), to: isoDay(today), custom: false };
+}
+
+/** Build the only analytics request this hub needs. The browser supplies a
+ * small named selector or a date range; the server computes the actual ISO
+ * window boundaries (whole UTC days). */
+export function resolveHubQuery(params: HubQuery, now = new Date()): string {
+  const range = resolveHubRange(params, now);
   const query = new URLSearchParams({
-    from: from.toISOString(),
-    to: now.toISOString(),
-    bucket,
+    from: `${range.from}T00:00:00.000Z`,
+    to: `${range.to}T23:59:59.999Z`,
+    bucket: resolveBucket(params.bucket),
   });
   return query.toString();
+}
+
+type SeriesEntry = AnalyticsOverview["series"][number];
+
+/** The API only returns buckets that had activity; the charts need every
+ * day (or Monday-started week) of the window, with zeros where nothing
+ * happened. A real bucket that doesn't sit on that grid is kept, never
+ * dropped. */
+export function fillSeries(
+  series: SeriesEntry[],
+  from: string,
+  to: string,
+  bucket: HubBucket
+): SeriesEntry[] {
+  const real = new Map(series.map((entry) => [Date.parse(entry.bucketStart), entry]));
+  const start = Date.parse(from);
+  const day = Date.UTC(
+    new Date(start).getUTCFullYear(),
+    new Date(start).getUTCMonth(),
+    new Date(start).getUTCDate()
+  );
+  const first = bucket === "week" ? day - ((new Date(day).getUTCDay() + 6) % 7) * DAY_MS : day;
+  const step = bucket === "week" ? 7 * DAY_MS : DAY_MS;
+  const end = Date.parse(to);
+  const filled: SeriesEntry[] = [];
+  for (let time = first; time <= end; time += step) {
+    const entry = real.get(time);
+    real.delete(time);
+    filled.push(
+      entry ?? {
+        bucketStart: new Date(time).toISOString(),
+        conversations: 0,
+        answers: 0,
+        escalations: 0,
+        bookings: 0,
+      }
+    );
+  }
+  return [...filled, ...real.values()].sort(
+    (a, b) => Date.parse(a.bucketStart) - Date.parse(b.bucketStart)
+  );
 }
 
 function toAnalyticsOverview(body: AnalyticsOverviewResponseBody): AnalyticsOverview {
@@ -145,7 +228,8 @@ function toActiveConversations(body: ActiveConversationsResponseBody): ChatbotHu
 export async function getChatbotHub(params: HubQuery): Promise<HubResult> {
   const period = resolvePeriod(params.period);
   const bucket = resolveBucket(params.bucket);
-  const analyticsPath = `/admin/analytics/overview?${resolveHubQuery({ period, bucket })}`;
+  const range = resolveHubRange(params);
+  const analyticsPath = `/admin/analytics/overview?${resolveHubQuery({ ...params, period, bucket })}`;
   // SR-12 D3: read up to 3 active conversations so the "Answered by chatbot"
   // card can render an honest multi-row activity list (still the same
   // tenant-scoped endpoint; only the `limit` value changes, additively).
@@ -161,9 +245,13 @@ export async function getChatbotHub(params: HubQuery): Promise<HubResult> {
       adminApiFetch(activePath),
       adminApiFetch(closedPath),
     ]);
-    const analytics = toAnalyticsOverview(
+    const overview = toAnalyticsOverview(
       (await analyticsResponse.json()) as AnalyticsOverviewResponseBody
     );
+    const analytics = {
+      ...overview,
+      series: fillSeries(overview.series, overview.window.from, overview.window.to, bucket),
+    };
     const activeConversations = toActiveConversations(
       (await activeResponse.json()) as ActiveConversationsResponseBody
     );
@@ -171,7 +259,7 @@ export async function getChatbotHub(params: HubQuery): Promise<HubResult> {
     const closedConversations = { total: closedBody.total };
     return {
       status: "ok",
-      data: { analytics, activeConversations, closedConversations, period, bucket },
+      data: { analytics, activeConversations, closedConversations, period, bucket, range },
     };
   } catch (error) {
     if (error instanceof AdminApiError) {
