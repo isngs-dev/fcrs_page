@@ -39,6 +39,7 @@
  * the row/trigger that opened it on close.
  */
 import { useActionState, useCallback, useEffect, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { LeadDetail, LeadDetailResult, LeadActivitiesResult } from "@/lib/leads-presentation";
 import { initialsFromName } from "@/lib/leads-presentation";
@@ -49,6 +50,8 @@ import { RecordDrawerTimelinePanel } from "@/components/admin/record-drawer";
 import { cn } from "@/lib/utils";
 import { TABS, type Tab } from "@/app/(protected)/leads/lead-drawer-tabs";
 import { AgentsTab, type LeadActivityResult } from "@/app/(protected)/leads/lead-agents-tab";
+import { formatDuration, formatWhen, humanize } from "@/lib/outreach-format";
+import type { CallSummary } from "@/lib/outreach";
 
 const TAB_LABELS: Record<Tab, string> = {
   timeline: "Timeline",
@@ -342,7 +345,7 @@ function DrawerBody({
         ) : tab === "timeline" ? (
           <TimelineTab leadId={leadId} lead={lead} timelineResult={timelineResult} basePath={basePath} />
         ) : tab === "calls" ? (
-          <CallsTab result={voiceCallsResult} />
+          <CallsTab result={voiceCallsResult} rebecca={agentActivityResult} platformView={!!tenantId} />
         ) : tab === "agents" ? (
           <AgentsTab result={agentActivityResult} platformView={!!tenantId} />
         ) : (
@@ -452,33 +455,96 @@ const ANSWER_LABELS: Record<string, string> = {
   no_response: "No response",
 };
 
-/** The lead's AI confirmation call(s): status + each question with its yes/no answer. */
-function CallsTab({ result }: { result: VoiceCallsResult | null }) {
-  const panel = (children: React.ReactNode) => (
-    <div id="lead-tabpanel-calls" role="tabpanel" aria-labelledby="lead-tab-calls" className="px-[22px] py-[18px]">
-      {children}
-    </div>
+/** One of Rebecca's calls: when, how long, how it ended, her summary, and a
+ * link to the transcript/recording on the Calls page. */
+function RebeccaCallCard({ call }: { call: CallSummary }) {
+  return (
+    <li className="rounded-[12px] border border-[var(--line)] bg-card p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="text-[13px] font-semibold text-foreground">{humanize(call.outcome ?? call.status)}</span>
+        <span className="text-[12px] text-muted-foreground">
+          {formatWhen(call.createdAt)} · {humanize(call.direction)} · {formatDuration(call.durationS)}
+        </span>
+      </div>
+      {call.summary ? <p className="pt-2 text-[12.5px] leading-[1.5] text-foreground">{call.summary}</p> : null}
+      <div className="flex items-center justify-between gap-2 pt-2 text-[12px]">
+        <span className="text-muted-foreground">{call.hasRecording ? "Recording available" : "No recording"}</span>
+        <Link
+          href={`/outreach/calls?call=${encodeURIComponent(call.callId)}`}
+          className="font-semibold text-primary hover:underline"
+        >
+          Open transcript
+        </Link>
+      </div>
+    </li>
   );
-  if (result === null) {
-    return panel(<p className="text-sm text-muted-foreground">Loading calls…</p>);
+}
+
+/** Rebecca's calls to the lead, newest first as the API returns them. */
+function RebeccaCalls({ result, platformView }: { result: LeadActivityResult | null; platformView: boolean }) {
+  if (platformView) {
+    return <p className="text-sm text-muted-foreground">Switch to this chatbot to see Rebecca&apos;s calls for this lead.</p>;
   }
+  if (result === null) return <p className="text-sm text-muted-foreground">Loading calls…</p>;
   if (result.status === "error") {
-    return panel(
+    return (
       <p role="alert" className="text-sm text-destructive">
         {result.message}
       </p>
     );
   }
-  if (result.calls.length === 0) {
-    return panel(
-      <p className="text-sm text-muted-foreground">
-        No AI confirmation call for this lead. A call is placed when a visitor books with a phone
-        number and &quot;AI confirmation call&quot; is switched on in Settings.
+  if (result.activity.calls.length === 0) {
+    return <p className="text-sm text-muted-foreground">Rebecca hasn&apos;t called this lead yet.</p>;
+  }
+  return (
+    <ul className="flex flex-col gap-3">
+      {result.activity.calls.map((call) => (
+        <RebeccaCallCard key={call.callId} call={call} />
+      ))}
+    </ul>
+  );
+}
+
+/** The "AI call" tab: Rebecca's calls, then any AI confirmation calls (the
+ * short yes/no call after a widget booking -- only when switched on). */
+function CallsTab({
+  result,
+  rebecca,
+  platformView,
+}: {
+  result: VoiceCallsResult | null;
+  rebecca: LeadActivityResult | null;
+  platformView: boolean;
+}) {
+  return (
+    <div
+      id="lead-tabpanel-calls"
+      role="tabpanel"
+      aria-labelledby="lead-tab-calls"
+      className="flex flex-col gap-5 px-[22px] py-[18px]"
+    >
+      <RebeccaCalls result={rebecca} platformView={platformView} />
+      <ConfirmationCalls result={result} />
+    </div>
+  );
+}
+
+/** AI confirmation calls: status + each question with its yes/no answer.
+ * Renders nothing when there are none -- the feature is off for most bots. */
+function ConfirmationCalls({ result }: { result: VoiceCallsResult | null }) {
+  if (result === null || (result.status === "ok" && result.calls.length === 0)) return null;
+  if (result.status === "error") {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {result.message}
       </p>
     );
   }
-  return panel(
-    <div className="flex flex-col gap-4">
+  return (
+    <section className="flex flex-col gap-4">
+      <h3 className="text-[12px] font-semibold tracking-[.04em] text-muted-foreground uppercase">
+        AI confirmation calls
+      </h3>
       {result.calls.map((call) => (
         <div key={call.callId} className="rounded-[12px] border border-[var(--line)] bg-card p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2">
@@ -511,7 +577,7 @@ function CallsTab({ result }: { result: VoiceCallsResult | null }) {
           )}
         </div>
       ))}
-    </div>
+    </section>
   );
 }
 

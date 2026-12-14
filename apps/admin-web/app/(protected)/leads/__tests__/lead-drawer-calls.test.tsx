@@ -19,7 +19,18 @@ const baseLead = {
   source: "widget",
 };
 
-function render(voiceCallsResult: Parameters<typeof LeadDrawer>[0]["voiceCallsResult"]): string {
+type Props = Parameters<typeof LeadDrawer>[0];
+
+const noActivity: Props["agentActivityResult"] = {
+  status: "ok",
+  activity: { contactId: "contact-1", plan: null, consents: [], emails: [], calls: [] },
+};
+
+function render(
+  voiceCallsResult: Props["voiceCallsResult"],
+  agentActivityResult: Props["agentActivityResult"] = noActivity,
+  tenantId?: string
+): string {
   return renderToStaticMarkup(
     <LeadDrawer
       leadId="lead-1"
@@ -28,10 +39,29 @@ function render(voiceCallsResult: Parameters<typeof LeadDrawer>[0]["voiceCallsRe
       activitiesResult={null}
       timelineResult={null}
       voiceCallsResult={voiceCallsResult}
+      agentActivityResult={agentActivityResult}
       basePath="/leads"
+      tenantId={tenantId}
     />
   );
 }
+
+const rebeccaCall = {
+  callId: "c-42",
+  direction: "outbound",
+  contactId: "contact-1",
+  fromE164: "+15550000000",
+  toE164: "+15551234567",
+  status: "completed",
+  outcome: "meeting_booked",
+  hasRecording: true,
+  recordingConsent: true,
+  transferReason: null,
+  summary: "Asked about pricing; booked a call for Tuesday.",
+  sentiment: "positive",
+  createdAt: "2026-12-10T15:56:25Z",
+  durationS: 184,
+};
 
 describe("LeadDrawer -- AI call tab", () => {
   it("shows each question with the visitor's yes/no answer and what was heard", () => {
@@ -80,7 +110,26 @@ describe("LeadDrawer -- AI call tab", () => {
     expect(html).toContain("TWILIO_NOT_CONFIGURED");
   });
 
-  it("explains when there is no call yet", () => {
-    expect(render({ status: "ok", calls: [] })).toContain("No AI confirmation call for this lead");
+  it("shows Rebecca's calls: outcome, length, summary, and a link to the transcript", () => {
+    const html = render(
+      { status: "ok", calls: [] },
+      { status: "ok", activity: { contactId: "contact-1", plan: null, consents: [], emails: [], calls: [rebeccaCall] } }
+    );
+    expect(html).toContain("Meeting booked");
+    expect(html).toContain("3m 04s");
+    expect(html).toContain("Asked about pricing; booked a call for Tuesday.");
+    expect(html).toContain('href="/outreach/calls?call=c-42"');
+    expect(html).toContain("Recording");
+    // The unused confirmation-call feature doesn't add an empty-state line.
+    expect(html).not.toContain("No AI confirmation call");
+  });
+
+  it("says plainly when Rebecca hasn't called the lead", () => {
+    expect(render({ status: "ok", calls: [] })).toContain("Rebecca hasn&#x27;t called this lead yet.");
+  });
+
+  it("tells a platform admin to switch to the chatbot, like the Agents tab", () => {
+    const html = render({ status: "ok", calls: [] }, null, "tenant-1");
+    expect(html).toContain("Switch to this chatbot to see Rebecca");
   });
 });

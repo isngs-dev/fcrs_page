@@ -44,7 +44,9 @@ export async function LeadDrawerContainer({
   const timelineResult = tab === "timeline" ? await getLeadTimeline(leadId, { before }) : null;
   const voiceCallsResult = tab === "calls" ? await getLeadVoiceCalls(leadId, tenantId) : null;
   // A8 U11: implicit route only -- the PLATFORM_ADMIN tenant view shows a "switch chatbot" note.
-  const agentActivityResult = tab === "agents" && !tenantId ? await getLeadActivity(leadId) : null;
+  // The "AI call" tab lists Rebecca's calls from the same read.
+  const agentActivityResult =
+    (tab === "agents" || tab === "calls") && !tenantId ? await getLeadActivity(leadId) : null;
 
   return (
     <LeadDrawer
