@@ -1059,3 +1059,12 @@ Owner: after the first call, the second call depends on whether they booked.
   second name/company check). The rest of the call is as before: questions answered, the
   expert's call offered. If they booked meanwhile, this call is cancelled
   (`REMINDER_CALL_INSTEAD`): the reminder is their second call.
+
+## T33 — a correction before the email isn't part of it (2026-12-14)
+
+Live: the read-back had a double y; the caller said "No. It's not double y. It's just single y,
+y a s h p a w a r 3 5 9 5 at g mail dot com." and the booking went to
+`no.it'snotyy.it'sjustsingleyyashpawar3595@gmail.com`. Now, before "at", everything up to the
+last correction word ("no", "not", "just", "sorry", "is", …) or word with an apostrophe is
+dropped, and "single y, y" is one y: `yashpawar3595@gmail.com`. An instruction ("don't change
+anything, send it to it at …") still gives no address, so she asks for it spelled.

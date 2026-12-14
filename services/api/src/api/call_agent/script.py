@@ -1244,6 +1244,11 @@ _NOT_EMAIL_WORDS = {
     "send", "me", "the", "to", "it", "is", "my", "other", "mail", "email", "link", "booking",
     "details", "change", "anything", "don't", "dont", "please", "and", "also", "as", "well",
     "meeting", "invite", "address", "id", "copy", "both", "too", "use", "can", "you", "your"}
+# Live 2026-12-14: "No. It's not double y. It's just single y, y a s h ..." became the
+# address. A correction before it ends at its last word like these (or any word with an
+# apostrophe): the address is what follows.
+_CORRECTION_WORDS = {"no", "not", "just", "only", "sorry", "meant", "mean", "said", "wrong",
+                     "correct", "is", "single", "double"}
 _EMAIL_SUFFIX = re.compile(r"\s+(?:instead|please|thanks|thank you|ok(?:ay)?)\W*$")
 _EMAIL_WORDS = {"dot": ".", "period": ".", "point": ".", "at": "@", "underscore": "_",
                 "dash": "-", "hyphen": "-", "zero": "0", "one": "1", "two": "2", "three": "3",
@@ -1285,6 +1290,7 @@ def parse_spoken_email(text: str) -> str | None:
     t = _EMAIL_SUFFIX.sub("", t[lead.end():] if lead else t).replace("@", " @ ")
     t = re.sub(r"\bat (?:the )?rate(?: of)?\b", " at ", t)
     t = re.sub(r"\b([a-z0-9]) as in \w+", r"\1", t)
+    t = re.sub(r"\bsingle ([a-z0-9])\b,?(?:\s+\1\b)?", r"\1", t)  # "single y, y a s h": one y
     t = re.sub(r"\bdouble ([a-z0-9])\b", r"\1\1", t)
     t = _LETTER_WORD.sub(lambda m: _LETTER_WORDS[m.group(1)], t)
     parts: list[str] = []
@@ -1297,6 +1303,10 @@ def parse_spoken_email(text: str) -> str | None:
         elif re.fullmatch(r"[a-z0-9](?:-[a-z0-9])+", word):  # "K-A-U-S"
             word = word.replace("-", "")
         parts.append(_EMAIL_WORDS.get(word, word))
+    end = parts.index("@") if "@" in parts else len(parts)
+    said = [i for i, p in enumerate(parts[:end])
+            if "'" in p or p.rstrip(".") in _CORRECTION_WORDS]
+    parts = parts[said[-1] + 1:] if said else parts
     local = parts[:parts.index("@")] if "@" in parts else parts
     if any(p in _NOT_EMAIL_WORDS for p in local) and not (declared and len(local) == 1):
         return None

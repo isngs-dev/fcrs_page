@@ -288,6 +288,13 @@ def test_parse_when_reads_the_day_and_time_the_caller_asks_for(
     ("So john at gmail dot com", "john@gmail.com"),
     ("Uh, the email is it at isngs dot com, thanks", "it@isngs.com"),
     ("sarah dot umar at gmail dot com", "sarah.umar@gmail.com"),  # "ah"/"um" inside names stay
+    # Live 2026-12-14: a correction became the address ("no.it'snotyy.it'sjust...@gmail.com").
+    ("So it's No. It's not double y. It's just single y, y a s h p a w a r 3 5 9 5 at g mail "
+     "dot com.", "yashpawar3595@gmail.com"),
+    ("no it's not double y it's just single y y a s h p a w a r 3 5 9 5 at gmail dot com",
+     "yashpawar3595@gmail.com"),
+    ("It's just single y a s h at gmail dot com", "yash@gmail.com"),
+    ("Sorry, not that. It's j a n e at gmail dot com", "jane@gmail.com"),
 ])
 def test_spoken_email_is_turned_into_an_address(speech: str, email: str | None) -> None:
     assert script.parse_spoken_email(speech) == email
