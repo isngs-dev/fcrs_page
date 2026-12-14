@@ -189,6 +189,27 @@ describe("getContactTimeline / getLeadTimeline", () => {
     expect(url).not.toMatch(/tenant/i);
   });
 
+  it("getLeadTimeline reads one chatbot's lead through the PLATFORM_ADMIN tenant route when given a tenant", async () => {
+    getMock.mockReturnValue(undefined);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          subject: { kind: "lead", id: "lead-1", converted_to_contact_id: null },
+          degraded: false,
+          sources: {},
+          items: [],
+          next_before: null,
+        }),
+        { status: 200 }
+      )
+    );
+
+    await getLeadTimeline("lead-1", {}, "tenant 1");
+
+    const [url] = fetchSpy.mock.calls[0] as [string];
+    expect(url).toBe("http://localhost:8000/admin/tenants/tenant%201/leads/lead-1/timeline");
+  });
+
   it("a degraded response from the wire is NOT cached client-side (no caching layer exists here at all -- the backend owns that per M5) and still returns status 'ok' with degraded:true surfaced to the caller", async () => {
     getMock.mockReturnValue(undefined);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(

@@ -60,6 +60,33 @@ describe("LeadDrawerContainer -- timeline tab gating (SR-17)", () => {
     expect(timelineUrl).toMatch(/\/admin\/leads\/lead-1\/timeline/);
   });
 
+  it("a PLATFORM_ADMIN viewing a chatbot reads its timeline through the tenant route", async () => {
+    getMock.mockReturnValue(undefined);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(leadDetailResponse())
+      .mockResolvedValueOnce(timelineResponse());
+
+    await LeadDrawerContainer({ leadId: "lead-1", rawTab: "timeline", basePath: "/clients/t-1/leads", tenantId: "t-1" });
+
+    expect(fetchSpy.mock.calls[1][0] as string).toMatch(/\/admin\/tenants\/t-1\/leads\/lead-1\/timeline/);
+  });
+
+  it.each(["agents", "calls"])(
+    "a PLATFORM_ADMIN viewing a chatbot reads Rebecca's activity for the %s tab through the tenant route",
+    async (tab) => {
+      getMock.mockReturnValue(undefined);
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        new Response(JSON.stringify({ calls: [], items: [], total: 0 }), { status: 200 })
+      );
+
+      await LeadDrawerContainer({ leadId: "lead-1", rawTab: tab, basePath: "/clients/t-1/leads", tenantId: "t-1" });
+
+      const urls = fetchSpy.mock.calls.map((c) => String(c[0]));
+      expect(urls.some((u) => u.includes("/admin/tenants/t-1/outreach/leads/lead-1/activity"))).toBe(true);
+    }
+  );
+
   it("does NOT fetch the timeline when tab is 'details' -- only detail is fetched", async () => {
     getMock.mockReturnValue(undefined);
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(leadDetailResponse());

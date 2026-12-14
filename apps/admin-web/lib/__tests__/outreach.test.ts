@@ -79,6 +79,16 @@ describe("lib/outreach", () => {
     expect(String(spy.mock.calls[2][0])).toContain("/admin/outreach/leads/lead%201/activity");
   });
 
+  it("a PLATFORM_ADMIN viewing one chatbot reads and takes over through its tenant route", async () => {
+    const spy = respond({ contact_id: null, plan: null, consents: [], emails: [], calls: [] });
+    await outreach.getLeadActivity("lead 1", "t 1");
+    expect(String(spy.mock.calls[0][0])).toContain("/admin/tenants/t%201/outreach/leads/lead%201/activity");
+
+    const post = respond({ event_id: "e1" }, 202);
+    await outreach.takeOver("c-1", "t-1");
+    expect(lastRequest(post).url).toContain("/admin/tenants/t-1/outreach/contacts/c-1:takeover");
+  });
+
   it("posts the right mutations", async () => {
     const spy = respond({ event_id: "e1" }, 202);
     expect(await outreach.takeOver("c-1")).toEqual({ status: "ok", result: { eventId: "e1" } });

@@ -70,15 +70,18 @@ export function ScoreSection({ q }: { q: LeadQualification }) {
   );
 }
 
-export function AgentsTab({ result, platformView }: { result: LeadActivityResult | null; platformView: boolean }) {
+/** The Emails/Calls pages exist only in a client workspace, so a PLATFORM_ADMIN
+ * (`tenantId` set) sees the entry as plain text instead of a dead link. */
+function MaybeLink({ href, tenantId, children }: { href: string; tenantId?: string; children: React.ReactNode }) {
+  return tenantId ? <span className="truncate">{children}</span> : <Link href={href} className="truncate">{children}</Link>;
+}
+
+export function AgentsTab({ result, tenantId }: { result: LeadActivityResult | null; tenantId?: string }) {
   const panel = (children: React.ReactNode) => (
     <div id="lead-tabpanel-agents" role="tabpanel" aria-labelledby="lead-tab-agents" className="flex flex-col gap-5 px-[22px] py-[18px]">
       {children}
     </div>
   );
-  if (platformView) {
-    return panel(<p className="text-sm text-muted-foreground">Switch to this chatbot to see Rebecca&apos;s activity for this lead.</p>);
-  }
   if (result === null) return panel(<p className="text-sm text-muted-foreground">Loading…</p>);
   if (result.status === "error") {
     return panel(
@@ -117,7 +120,7 @@ export function AgentsTab({ result, platformView }: { result: LeadActivityResult
             </ol>
             {plan.status === "active" ? (
               <ActionButton
-                action={takeOver.bind(null, contactId)}
+                action={takeOver.bind(null, contactId, tenantId)}
                 label="Take over (stop Rebecca)"
                 variant="outline"
                 confirmText="Stop Rebecca's follow-up for this lead? You'll handle them yourself."
@@ -168,10 +171,10 @@ export function AgentsTab({ result, platformView }: { result: LeadActivityResult
           <ul className="flex flex-col gap-1 text-[12.5px]">
             {activity.emails.map((m) => (
               <li key={m.messageId} className="flex justify-between gap-2">
-                <Link href={`/outreach/emails?status=all&email=${encodeURIComponent(m.messageId)}`} className="truncate">
+                <MaybeLink tenantId={tenantId} href={`/outreach/emails?status=all&email=${encodeURIComponent(m.messageId)}`}>
                   {m.direction === "inbound" ? "↩ " : ""}
                   {m.subject || "(no subject)"}
-                </Link>
+                </MaybeLink>
                 <span className="shrink-0 text-muted-foreground">{humanize(m.status)}</span>
               </li>
             ))}
@@ -186,9 +189,9 @@ export function AgentsTab({ result, platformView }: { result: LeadActivityResult
           <ul className="flex flex-col gap-1 text-[12.5px]">
             {activity.calls.map((c) => (
               <li key={c.callId} className="flex justify-between gap-2">
-                <Link href={`/outreach/calls?call=${encodeURIComponent(c.callId)}`}>
+                <MaybeLink tenantId={tenantId} href={`/outreach/calls?call=${encodeURIComponent(c.callId)}`}>
                   {formatWhen(c.createdAt)} · {humanize(c.direction)}
-                </Link>
+                </MaybeLink>
                 <span className="text-muted-foreground">
                   {humanize(c.outcome ?? c.status)} · {formatDuration(c.durationS)}
                 </span>

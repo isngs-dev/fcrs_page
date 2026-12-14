@@ -196,9 +196,13 @@ export async function getContactTimeline(
 }
 
 /** `GET /admin/leads/{lead_id}/timeline`. Never sends `tenant_id` (D7). */
+/** `tenantId` only for a PLATFORM_ADMIN viewing one chatbot: the backend's
+ * `/admin/tenants/{tenant_id}/...` twin of the same read. */
 export async function getLeadTimeline(
   leadId: string,
-  params: TimelineQueryParams = {}
+  params: TimelineQueryParams = {},
+  tenantId?: string
 ): Promise<TimelineFetchResult> {
-  return fetchTimeline(`/admin/leads/${encodeURIComponent(leadId)}/timeline`, params);
+  const base = tenantId ? `/admin/tenants/${encodeURIComponent(tenantId)}` : "/admin";
+  return fetchTimeline(`${base}/leads/${encodeURIComponent(leadId)}/timeline`, params);
 }

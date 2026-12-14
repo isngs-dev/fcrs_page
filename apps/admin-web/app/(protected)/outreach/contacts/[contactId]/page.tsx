@@ -29,7 +29,7 @@ export default async function ContactAgentsPage({ params }: { params: Promise<{ 
             title={result.activity.name ?? "Contact"}
             subtitle={result.activity.email ?? "No email on file"}
           />
-          <AgentsTab result={result} platformView={false} />
+          <AgentsTab result={result} />
           {claims.role === "CLIENT_ADMIN" ? (
             <div className="flex flex-col gap-1">
               <ActionButton

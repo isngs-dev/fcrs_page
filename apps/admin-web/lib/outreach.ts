@@ -396,8 +396,13 @@ export async function removeSuppression(suppressionId: string) {
 
 // -- Lead drawer "Agents" tab (U11) ---------------------------------------------------
 
-export async function getLeadActivity(leadId: string) {
-  return call<LeadActivity, "activity">("activity", `/leads/${id(leadId)}/activity`);
+/** A PLATFORM_ADMIN viewing one chatbot passes its `tenantId` and goes through the
+ * backend's `/admin/tenants/{tenant_id}/outreach` twin; everyone else, the implicit route. */
+const scoped = (path: string, tenantId?: string) =>
+  tenantId ? `/admin/tenants/${id(tenantId)}/outreach${path}` : path;
+
+export async function getLeadActivity(leadId: string, tenantId?: string) {
+  return call<LeadActivity, "activity">("activity", scoped(`/leads/${id(leadId)}/activity`, tenantId));
 }
 
 /** The same view for a contact with no lead (added by hand / CSV). */
@@ -413,8 +418,12 @@ export async function eraseAgentData(contactId: string) {
   return call<Record<string, unknown>, "result">("result", `/contacts/${id(contactId)}/agent-data`, { method: "DELETE" });
 }
 
-export async function takeOver(contactId: string) {
-  return call<{ eventId: string; tasksCancelled: number }, "result">("result", `/contacts/${id(contactId)}:takeover`, { method: "POST" });
+export async function takeOver(contactId: string, tenantId?: string) {
+  return call<{ eventId: string; tasksCancelled: number }, "result">(
+    "result",
+    scoped(`/contacts/${id(contactId)}:takeover`, tenantId),
+    { method: "POST" }
+  );
 }
 
 // -- Lead intake (A10) -----------------------------------------------------------------

@@ -128,8 +128,14 @@ describe("LeadDrawer -- AI call tab", () => {
     expect(render({ status: "ok", calls: [] })).toContain("Rebecca hasn&#x27;t called this lead yet.");
   });
 
-  it("tells a platform admin to switch to the chatbot, like the Agents tab", () => {
-    const html = render({ status: "ok", calls: [] }, null, "tenant-1");
-    expect(html).toContain("Switch to this chatbot to see Rebecca");
+  it("shows a platform admin the same calls, without a link to the client-only Calls page", () => {
+    const html = render(
+      { status: "ok", calls: [] },
+      { status: "ok", activity: { contactId: "contact-1", plan: null, consents: [], emails: [], calls: [rebeccaCall] } },
+      "tenant-1"
+    );
+    expect(html).toContain("Asked about pricing; booked a call for Tuesday.");
+    expect(html).not.toContain("Switch to this chatbot");
+    expect(html).not.toContain("/outreach/calls");
   });
 });

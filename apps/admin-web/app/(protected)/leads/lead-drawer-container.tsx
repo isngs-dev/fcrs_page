@@ -41,12 +41,12 @@ export async function LeadDrawerContainer({
   // Notes needs the activities list to render/count notes; Details/Timeline
   // don't, so skip the extra round trip when Notes isn't the active tab.
   const activitiesResult = tab === "notes" ? await getLeadActivities(leadId, tenantId) : null;
-  const timelineResult = tab === "timeline" ? await getLeadTimeline(leadId, { before }) : null;
+  const timelineResult = tab === "timeline" ? await getLeadTimeline(leadId, { before }, tenantId) : null;
   const voiceCallsResult = tab === "calls" ? await getLeadVoiceCalls(leadId, tenantId) : null;
-  // A8 U11: implicit route only -- the PLATFORM_ADMIN tenant view shows a "switch chatbot" note.
-  // The "AI call" tab lists Rebecca's calls from the same read.
+  // Rebecca's activity: the Agents tab, and the calls in the "AI call" tab. A
+  // PLATFORM_ADMIN viewing this chatbot reads it through the tenant route.
   const agentActivityResult =
-    (tab === "agents" || tab === "calls") && !tenantId ? await getLeadActivity(leadId) : null;
+    tab === "agents" || tab === "calls" ? await getLeadActivity(leadId, tenantId) : null;
 
   return (
     <LeadDrawer

@@ -243,7 +243,6 @@ describe("Lead drawer Agents tab (U11)", () => {
   it("shows the plan with Take over, consents, emails and calls", () => {
     const html = renderToStaticMarkup(
       <AgentsTab
-        platformView={false}
         result={{
           status: "ok",
           activity: {
@@ -265,12 +264,35 @@ describe("Lead drawer Agents tab (U11)", () => {
     expect(html).toContain("No emails.");
   });
 
-  it("says so when the lead has no agent activity, and in the platform view", () => {
+  it("says so when the lead has no agent activity", () => {
     const empty = renderToStaticMarkup(
-      <AgentsTab platformView={false} result={{ status: "ok", activity: { contactId: null, plan: null, consents: [], emails: [], calls: [] } }} />
+      <AgentsTab result={{ status: "ok", activity: { contactId: null, plan: null, consents: [], emails: [], calls: [] } }} />
     );
     expect(empty).toContain("No agent activity");
-    expect(renderToStaticMarkup(<AgentsTab platformView result={null} />)).toContain("Switch to this chatbot");
+  });
+
+  it("shows a platform admin the same activity, with client-only pages as plain text", () => {
+    const html = renderToStaticMarkup(
+      <AgentsTab
+        tenantId="t-1"
+        result={{
+          status: "ok",
+          activity: {
+            contactId: "c1",
+            plan: { planId: "p1", status: "active", stopReason: null, createdAt: "2026-10-19T10:00:00Z", tasks: [] },
+            consents: [],
+            emails: [],
+            calls: [{ callId: "call-9", direction: "outbound", contactId: "c1", fromE164: "+15550000000", toE164: "+15551234567",
+              status: "completed", outcome: "no_answer", hasRecording: false, recordingConsent: false, transferReason: null,
+              summary: null, sentiment: null, createdAt: "2026-10-19T10:00:00Z", durationS: 12 }],
+          },
+        }}
+      />
+    );
+    expect(html).not.toContain("Switch to this chatbot");
+    expect(html).toContain("Take over (stop Rebecca)");
+    expect(html).toContain("No answer");
+    expect(html).not.toContain("/outreach/calls");
   });
 });
 
