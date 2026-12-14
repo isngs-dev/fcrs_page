@@ -55,7 +55,7 @@ function jsonResponse(body: Record<string, unknown>, status: number): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
-describe("onboardNewClient (the 'Add a chatbot' action)", () => {
+describe("onboardNewClient (the 'Add a client' action)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     adminApiFetchMock.mockReset();
@@ -73,6 +73,7 @@ describe("onboardNewClient (the 'Add a chatbot' action)", () => {
           admin_user_id: "user-1",
           admin_email: "admin@acme.example",
           [ADMIN_PASSWORD_SNAKE]: FIXTURE_GENERATED_SECRET,
+          welcome_email_sent: true,
         },
         201
       )
@@ -85,6 +86,7 @@ describe("onboardNewClient (the 'Add a chatbot' action)", () => {
       expect(state.clientKey).toBe("raw-client-key-abc");
       expect(state.generatedPassword).toBe(FIXTURE_GENERATED_SECRET);
       expect(state.tenant.tenantId).toBe("tenant-1");
+      expect(state.welcomeEmailSent).toBe(true);
     }
   });
 

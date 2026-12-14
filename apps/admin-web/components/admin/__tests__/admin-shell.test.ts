@@ -57,7 +57,7 @@ describe("SR-30 D30-1: nested Overview nav (supersedes SR-15 D6's flat-nav claus
     const clients = platformGroup.items.find((item) => item.href === "/clients")!;
     expect(isNavParent(clients)).toBe(true);
     const child = (clients as NavParent).children.find((c) => c.href === "/clients/new");
-    expect(child?.label).toBe("Add a chatbot");
+    expect(child?.label).toBe("Add a client");
     expect(child?.roles).toEqual(["PLATFORM_ADMIN"]);
   });
 

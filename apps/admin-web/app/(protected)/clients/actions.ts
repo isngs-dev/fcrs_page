@@ -44,6 +44,7 @@ export interface OnboardCreatedResult {
   };
   clientKey: string;
   generatedPassword: string | null;
+  welcomeEmailSent: boolean;
 }
 
 export interface OnboardErrorResult {
@@ -138,6 +139,7 @@ export async function onboardNewClient(
     },
     clientKey: body.client_key,
     generatedPassword: body.admin_password,
+    welcomeEmailSent: body.welcome_email_sent === true,
   };
 }
 

@@ -1,5 +1,5 @@
 /**
- * "Add a chatbot" screen -- a dedicated, nav-reachable destination for the
+ * "Add a client" screen -- a dedicated, nav-reachable destination for the
  * same platform-level onboarding power the Clients page's tile grid links
  * to. PLATFORM_ADMIN-only, gated the same way `/clients` itself is.
  *
@@ -27,12 +27,12 @@ export default async function AddChatbotPage() {
         </Link>
       </div>
       <div className="w-full max-w-xl rounded-[14px] border border-[var(--border)] bg-white p-6">
-        <h1 className="text-lg font-bold text-[var(--foreground)]">Add a chatbot</h1>
+        <h1 className="text-lg font-bold text-[var(--foreground)]">Add a client</h1>
         <p className="mt-1 text-[12.5px] text-[var(--muted-foreground)]">
           Creates a new chatbot for a client -- its own bot settings, knowledge base, and embed
           script, fully independent from every other client&apos;s. This also creates the
-          client&apos;s first admin user. The client key (and generated admin password, if any)
-          are shown exactly once — they cannot be recovered later.
+          client&apos;s first admin user and emails them their sign-in details. The client key
+          (and generated admin password, if any) are shown here exactly once.
         </p>
         <div className="mt-4">
           <OnboardClientForm />

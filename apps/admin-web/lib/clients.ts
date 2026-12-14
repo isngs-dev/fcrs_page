@@ -186,6 +186,7 @@ export interface OnboardClientResponseBody {
   admin_user_id: string;
   admin_email: string;
   admin_password: string | null;
+  welcome_email_sent: boolean;
 }
 
 /**

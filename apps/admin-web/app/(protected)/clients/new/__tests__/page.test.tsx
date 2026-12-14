@@ -44,7 +44,7 @@ describe("AddChatbotPage (/clients/new)", () => {
     const element = await AddChatbotPage();
     const html = renderToStaticMarkup(element);
 
-    expect(html).toMatch(/Add a chatbot/);
+    expect(html).toMatch(/Add a client/);
     expect(html).toMatch(/name="name"/);
     expect(html).toMatch(/name="slug"/);
     expect(html).toMatch(/name="adminEmail"/);

@@ -463,3 +463,89 @@ async def test_rotate_key_logging_never_includes_raw_key(
         extra_values = [str(v) for v in vars(record).values()]
         assert new_key not in message
         assert new_key not in extra_values
+
+
+# ---------------------------------------------------------------------------
+# POST /admin/tenants -- welcome email to the new admin
+# ---------------------------------------------------------------------------
+
+
+async def test_onboard_tenant_emails_the_new_admin_their_login(app: Any) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    with (
+        patch("api.admin.routes.enqueue_notification", AsyncMock(return_value="job-1")) as enq,
+        patch("api.admin.routes.send_notification") as task,
+    ):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(
+                "/admin/tenants",
+                json={"name": "Acme Co", "slug": "acme", "admin_email": "admin@acme.test"},
+                cookies={"access_token": _token(Role.PLATFORM_ADMIN)},
+            )
+
+    body = response.json()
+    assert response.status_code == 201
+    assert body["welcome_email_sent"] is True
+    kwargs = enq.await_args.kwargs
+    claims = enq.await_args.args[1]
+    # Sent from the NEW tenant, never a global (PLATFORM_ADMIN) scope.
+    assert claims.tenant_id == body["tenant_id"]
+    assert kwargs["recipient"] == "admin@acme.test"
+    assert kwargs["dedupe_key"] == f"welcome:{body['admin_user_id']}"
+    assert body["admin_password"] in kwargs["body"]
+    assert "admin@acme.test" in kwargs["body"]
+    assert "Forgot password" in kwargs["body"]
+    assert "Acme Co" in kwargs["subject"]
+    task.delay.assert_called_once()
+    assert task.delay.call_args.kwargs["job_id"] == "job-1"
+    assert task.delay.call_args.kwargs["tenant_id"] == body["tenant_id"]
+
+
+async def test_onboard_tenant_supplied_password_is_never_emailed(app: Any) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    with (
+        patch("api.admin.routes.enqueue_notification", AsyncMock(return_value="job-1")) as enq,
+        patch("api.admin.routes.send_notification"),
+    ):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(
+                "/admin/tenants",
+                json={
+                    "name": "Acme Co",
+                    "slug": "acme",
+                    "admin_email": "admin@acme.test",
+                    "admin_password": _OWN_PASSPHRASE,
+                },
+                cookies={"access_token": _token(Role.PLATFORM_ADMIN)},
+            )
+
+    assert response.json()["welcome_email_sent"] is True
+    assert _OWN_PASSPHRASE not in enq.await_args.kwargs["body"]
+    assert "Forgot password" in enq.await_args.kwargs["body"]
+
+
+async def test_onboard_tenant_still_creates_when_the_email_cannot_be_queued(
+    app: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    with (
+        patch("api.admin.routes.enqueue_notification", AsyncMock(side_effect=RuntimeError("db"))),
+        patch("api.admin.routes.send_notification") as task,
+        caplog.at_level(logging.ERROR),
+    ):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(
+                "/admin/tenants",
+                json={"name": "Acme Co", "slug": "acme", "admin_email": "admin@acme.test"},
+                cookies={"access_token": _token(Role.PLATFORM_ADMIN)},
+            )
+
+    body = response.json()
+    assert response.status_code == 201
+    assert body["welcome_email_sent"] is False
+    task.delay.assert_not_called()
+    assert "welcome_email_failed" in caplog.text
+    assert body["admin_password"] not in caplog.text

@@ -205,7 +205,7 @@ const platformItems: NavEntry[] = [
     icon: Building2,
     roles: ["PLATFORM_ADMIN"],
     children: [
-      { href: "/clients/new", label: "Add a chatbot", icon: PlusCircle, roles: ["PLATFORM_ADMIN"] },
+      { href: "/clients/new", label: "Add a client", icon: PlusCircle, roles: ["PLATFORM_ADMIN"] },
     ],
   },
 ];

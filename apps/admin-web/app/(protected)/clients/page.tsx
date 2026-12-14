@@ -132,7 +132,7 @@ function AddChatbotTile() {
         <span className="grid size-[34px] place-items-center rounded-full bg-[var(--secondary)] text-base">
           +
         </span>
-        <span className="text-xs font-semibold">Add a chatbot</span>
+        <span className="text-xs font-semibold">Add a client</span>
       </Link>
     </li>
   );
@@ -176,7 +176,7 @@ export default async function ClientsPage() {
           href="/clients/new"
           className="ml-auto flex min-h-11 items-center whitespace-nowrap rounded-lg bg-[var(--foreground)] px-4 text-[12.5px] font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--foreground)]"
         >
-          + Add a chatbot
+          + Add a client
         </Link>
       </div>
 

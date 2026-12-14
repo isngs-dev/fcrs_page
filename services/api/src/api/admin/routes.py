@@ -12,9 +12,12 @@ NEVER a raw or hashed client key or password.
 """
 from __future__ import annotations
 
+from typing import Any
+
 from common.auth import AuthClaims, Role
+from common.db import Database
 from common.errors import NotFoundError
-from common.logging import get_logger
+from common.logging import _correlation_id, get_logger  # noqa: PLC2701
 from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel, Field
 
@@ -29,6 +32,9 @@ from api.auth.dependencies import require_roles
 from api.auth.repository import get_tenant_for_switch
 from api.auth.tokens import create_access_token
 from api.config import get_api_settings
+from api.notifications.repository import enqueue_notification
+from api.notifications.tasks import send_notification
+from api.notifications.templates import welcome_admin_message
 
 _log = get_logger(__name__)
 
@@ -67,6 +73,7 @@ class AdminOnboardTenantResponse(BaseModel):
     admin_user_id: str
     admin_email: str
     admin_password: str | None = None
+    welcome_email_sent: bool = False
 
 
 class AdminRotateKeyResponse(BaseModel):
@@ -111,6 +118,7 @@ async def onboard_tenant(
         },
     )
 
+    generated = result["admin_password"] if result["password_was_generated"] else None
     return AdminOnboardTenantResponse(
         tenant_id=result["tenant_id"],
         name=result["name"],
@@ -118,8 +126,53 @@ async def onboard_tenant(
         client_key=result["client_key"],
         admin_user_id=result["admin_user_id"],
         admin_email=result["admin_email"],
-        admin_password=result["admin_password"] if result["password_was_generated"] else None,
+        admin_password=generated,
+        welcome_email_sent=await _send_welcome_email(db, result, generated),
     )
+
+
+async def _send_welcome_email(
+    db: Database, result: dict[str, Any], password: str | None
+) -> bool:
+    """Email the new admin their login (the generated password, if any).
+
+    Best-effort: the tenant + admin already exist, so a failure here never
+    fails the request -- it's logged at ERROR (never with the password) and
+    the console tells the platform admin to share the details by hand. Sent
+    from the NEW tenant's scope (enqueue_notification rejects global
+    callers); with no email settings yet, the platform SMTP sender delivers it.
+    """
+    tenant_id = result["tenant_id"]
+    try:
+        subject, body = welcome_admin_message(
+            client_name=result["name"],
+            email=result["admin_email"],
+            password=password,
+            login_url=f"{get_api_settings().admin_web_base_url}/login",
+        )
+        claims = AuthClaims(
+            subject="system:onboarding", role=Role.CLIENT_ADMIN, tenant_id=tenant_id
+        )
+        job_id = await enqueue_notification(
+            db,
+            claims,
+            channel="email",
+            recipient=result["admin_email"],
+            subject=subject,
+            body=body,
+            dedupe_key=f"welcome:{result['admin_user_id']}",
+        )
+        if job_id is not None:
+            send_notification.delay(
+                job_id=job_id, tenant_id=tenant_id, correlation_id=_correlation_id.get() or ""
+            )
+        return True
+    except Exception:
+        _log.error(
+            "welcome_email_failed",
+            extra={"event": "welcome_email_failed", "tenant_id": tenant_id},
+        )
+        return False
 
 
 class CreateOwnTenantRequest(BaseModel):

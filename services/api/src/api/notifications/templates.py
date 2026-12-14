@@ -189,6 +189,33 @@ def reminder_message(
     return subject, body
 
 
+def welcome_admin_message(
+    *, client_name: str, email: str, password: str | None, login_url: str
+) -> tuple[str, str]:
+    """Build the ``(subject, body)`` for a new client admin's login details.
+
+    ``password`` is the server-generated one (the platform admin chose to have
+    it emailed); ``None`` when the platform admin set it themselves -- that
+    password is never emailed.
+    """
+    subject = f"Your {client_name} chatbot console login"
+    password_line = (
+        f"Password: {password}\n"
+        if password
+        else "Password: the one your administrator set for you\n"
+    )
+    body = (
+        f"Your chatbot console for {client_name} is ready.\n\n"
+        f"Sign in at: {login_url}\n"
+        f"Email: {email}\n"
+        f"{password_line}\n"
+        "To choose your own password, click \"Forgot password\" on the sign-in page and "
+        "we'll email you a link to set a new one.\n\n"
+        "Please keep these details private."
+    )
+    return subject, body
+
+
 def password_reset_message(*, reset_url: str) -> tuple[str, str]:
     """Build the ``(subject, body)`` for a password-reset email.
 

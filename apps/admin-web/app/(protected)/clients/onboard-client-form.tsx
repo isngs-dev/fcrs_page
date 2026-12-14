@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * "Add a chatbot" form -- used by the dedicated `/clients/new` screen.
+ * "Add a client" form -- used by the dedicated `/clients/new` screen.
  * Binds to `clients/actions.ts`'s `onboardNewClient`, which revalidates
  * `/clients` and lands the admin on the new tenant's own settings page
  * (where its embed script already lives, via `InstallSnippet`).
@@ -27,7 +27,7 @@ function SubmitButton() {
   const { pending } = useFormStatus();
   return (
     <Button type="submit" className="w-full" disabled={pending}>
-      {pending ? "Creating chatbot..." : "Create chatbot"}
+      {pending ? "Creating client..." : "Create client"}
     </Button>
   );
 }
@@ -99,6 +99,18 @@ function ResultView({ state }: { state: Extract<OnboardState, { status: "created
           <span className="font-mono">{state.tenant.slug}</span>) created. Admin user{" "}
           <span className="font-medium">{state.tenant.adminEmail}</span>.
         </p>
+        {state.welcomeEmailSent ? (
+          <p className="text-sm text-muted-foreground">
+            We emailed the sign-in details{state.generatedPassword ? ", including the password," : ""}{" "}
+            to {state.tenant.adminEmail}. They can change the password with &quot;Forgot password&quot;
+            on the sign-in page.
+          </p>
+        ) : (
+          <p role="alert" className="text-sm text-destructive">
+            The welcome email couldn&apos;t be sent. Share the sign-in details with{" "}
+            {state.tenant.adminEmail} yourself.
+          </p>
+        )}
       </div>
 
       <Card className="border-destructive/40 bg-destructive/5">
@@ -249,8 +261,8 @@ export function OnboardClientForm() {
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">
-          The server will generate a password and show it once, alongside the client key, after
-          creation.
+          The server will generate a password, email it to the admin, and show it once here
+          alongside the client key.
         </p>
       )}
 
