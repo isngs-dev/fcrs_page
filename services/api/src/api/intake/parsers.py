@@ -252,18 +252,24 @@ def phone_country(e164: str | None) -> str | None:
         return None
 
 
-def infer_timezone(e164: str | None) -> str | None:
-    """A US number's zone when its area code has exactly one; else ``None`` (A10 I4)."""
+def phone_zones(e164: str | None) -> tuple[str, ...]:
+    """Every zone a US (or Indian) number could be in -- ``()`` when unknown. +1 208 is Boise
+    or Los Angeles: calls then keep to the hours of both (live 2026-12-13)."""
     if not e164:
-        return None
+        return ()
     try:
         number = phonenumbers.parse(e164)
     except phonenumbers.NumberParseException:
-        return None
+        return ()
     region = phonenumbers.region_code_for_number(number)
     if region == "IN":  # the test market (owner, 2026-11-24): one zone, so never a guess
-        return "Asia/Kolkata"
+        return ("Asia/Kolkata",)
     if region != "US":
-        return None
-    zones = phone_timezone.time_zones_for_number(number)
-    return zones[0] if len(zones) == 1 and zones[0] != "Etc/Unknown" else None
+        return ()
+    return tuple(z for z in phone_timezone.time_zones_for_number(number) if z != "Etc/Unknown")
+
+
+def infer_timezone(e164: str | None) -> str | None:
+    """A US number's zone when its area code has exactly one; else ``None`` (A10 I4)."""
+    zones = phone_zones(e164)
+    return zones[0] if len(zones) == 1 else None

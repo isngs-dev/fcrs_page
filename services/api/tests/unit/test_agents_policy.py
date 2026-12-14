@@ -143,6 +143,57 @@ def test_call_without_timezone_is_dropped() -> None:
     assert "CONTACT_TIMEZONE_UNKNOWN" in _codes(notes)
 
 
+# Live 2026-12-13: +1 208 is Boise or Los Angeles time, so the call was dropped. Now it rings
+# only when it's inside the calling hours in both (9-20 here: 10-20 Boise, 9-19 LA).
+_SPLIT = ("America/Boise", "America/Los_Angeles")
+
+
+def test_a_number_in_two_time_zones_is_called_inside_the_hours_of_both() -> None:
+    calls = AgentSettings(enabled_channels=("call",), call_window_start=time(9, 0),
+                          call_window_end=time(20, 0))
+    eight_la = datetime(2026, 10, 15, 15, 0, tzinfo=UTC)  # 09:00 Boise, 08:00 LA
+    plan, notes = validate(default_plan("outbound_manual", calls), calls,
+                           _inputs(timezone=None, phone_zones=_SPLIT), eight_la)
+    assert plan is not None and plan.steps[0].channel == "call"
+    assert plan.steps[0].offset == timedelta(hours=1)  # 10:00 Boise = 09:00 LA
+    assert "WINDOW_SHIFTED" in _codes(notes)
+
+    late = datetime(2026, 10, 16, 2, 30, tzinfo=UTC)  # 20:30 Boise, 19:30 LA: Boise is closed
+    plan, _ = validate(default_plan("outbound_manual", calls), calls,
+                       _inputs(timezone=None, phone_zones=_SPLIT), late)
+    assert plan is not None
+    assert late + plan.steps[0].offset == datetime(2026, 10, 16, 16, 0, tzinfo=UTC)
+
+
+def test_two_time_zones_with_no_shared_hours_drop_the_call() -> None:
+    narrow = AgentSettings(enabled_channels=("call", "email"), call_window_start=time(9, 0),
+                           call_window_end=time(9, 30))
+    plan, notes = validate(default_plan("outbound_manual", narrow), narrow,
+                           _inputs(timezone=None, phone_zones=_SPLIT), _NOW)
+    assert plan is not None and "call" not in [s.channel for s in plan.steps]
+    assert "CALL_WINDOWS_NEVER_OVERLAP" in _codes(notes)
+
+
+def test_a_known_time_zone_wins_over_the_phone_number() -> None:
+    calls = AgentSettings(enabled_channels=("call",), call_window_start=time(9, 0),
+                          call_window_end=time(20, 0))
+    eight_la = datetime(2026, 10, 15, 15, 0, tzinfo=UTC)
+    plan, _ = validate(default_plan("outbound_manual", calls), calls,
+                       _inputs(timezone="America/Boise", phone_zones=_SPLIT), eight_la)
+    assert plan is not None and plan.steps[0].offset == timedelta(0)
+
+
+def test_phone_zones_lists_every_zone_a_us_number_could_be_in() -> None:
+    from api.intake.parsers import infer_timezone, phone_zones
+
+    assert phone_zones("+12082020600") == _SPLIT
+    assert phone_zones("+12025550123") == ("America/New_York",)
+    assert phone_zones("+919876543210") == ("Asia/Kolkata",)
+    assert phone_zones("+442079460000") == ()
+    assert phone_zones(None) == phone_zones("not a number") == ()
+    assert infer_timezone("+12082020600") is None  # stored zone stays a sure one only
+
+
 def test_nothing_allowed_returns_none() -> None:
     plan, notes = validate(default_plan("outbound_manual", _SETTINGS),
                            AgentSettings(enabled_channels=()), _inputs(), _NOW)

@@ -1068,3 +1068,16 @@ y a s h p a w a r 3 5 9 5 at g mail dot com." and the booking went to
 last correction word ("no", "not", "just", "sorry", "is", …) or word with an apostrophe is
 dropped, and "single y, y" is one y: `yashpawar3595@gmail.com`. An instruction ("don't change
 anything, send it to it at …") still gives no address, so she asks for it spelled.
+
+## T34 — a number in two time zones keeps to the hours of both (2026-12-14)
+
+Live 2026-12-13: a Roof-Engine form lead ticked AI-call consent but got emails only. Her
++1 208 number is Boise or Los Angeles time, no zone was stored, and calls without a zone are
+dropped (`CONTACT_TIMEZONE_UNKNOWN`). Now, when the contact has no stored zone, the plan and
+the gate use every zone the number could be in (`intake.parsers.phone_zones`: US numbers, and
+India as before) and a call happens only when it is inside the calling window in **all** of
+them (`compliance.next_open_everywhere`): 9–20 becomes 10–20 Boise = 9–19 LA. Zones whose
+windows never overlap drop the call (`CALL_WINDOWS_NEVER_OVERLAP`). A stored zone still wins;
+the stored zone itself is still only set when the number has exactly one (`infer_timezone`).
+A single-zone US number on a contact with no stored zone (e.g. added by hand) now also gets
+its call. Numbers outside the US/India still give no zone.

@@ -31,6 +31,7 @@ from api.agents.repository import (
 )
 from api.audit.repository import record_audit
 from api.contacts.repository import get_contact, get_contact_timezone, list_identities
+from api.intake.parsers import phone_zones
 
 Channel = Literal["email", "call"]
 # "first_response": the first e-mail to someone who just asked us (A12 F4) -- outreach
@@ -93,6 +94,28 @@ def in_window(local: datetime, settings: AgentSettings) -> bool:
 def next_window_open(at: datetime, tz: ZoneInfo, settings: AgentSettings) -> datetime:
     """The first instant >= ``at`` inside the contact-local calling window (UTC)."""
     return _next_open(at, tz, settings.call_window_start, settings.call_window_end)
+
+
+def call_zones(names: tuple[str, ...]) -> tuple[ZoneInfo, ...]:
+    zones = []
+    for name in names:
+        try:
+            zones.append(ZoneInfo(name))
+        except (ZoneInfoNotFoundError, ValueError):
+            continue
+    return tuple(zones)
+
+
+def next_open_everywhere(at: datetime, zones: tuple[ZoneInfo, ...],
+                         settings: AgentSettings) -> datetime | None:
+    """The first instant >= ``at`` inside the calling window in every zone the contact could be
+    in, or ``None`` when those windows never overlap (live 2026-12-13: +1 208)."""
+    for _ in range(8):  # zones hours apart settle in two hops; no overlap never settles
+        later = max(next_window_open(at, tz, settings) for tz in zones)
+        if later == at:
+            return at
+        at = later
+    return None
 
 
 def next_email_window_open(at: datetime, tz: ZoneInfo, settings: AgentSettings) -> datetime:
@@ -160,12 +183,13 @@ async def _decide(
     except ZoneInfoNotFoundError:
         tz = None
     if channel == "call":
-        if tz is None:
+        zones = (tz,) if tz else call_zones(phone_zones(to_e164(contact.phone or "")))
+        if not zones:
             return _block("CONTACT_TIMEZONE_UNKNOWN")
-        local = now.astimezone(tz)
-        if not in_window(local, settings):
-            return _block("OUTSIDE_CALLING_WINDOW", next_window_open(now, tz, settings),
-                          local_time=local.strftime("%H:%M"))
+        opened = next_open_everywhere(now, zones, settings)
+        if opened != now:
+            return _block("OUTSIDE_CALLING_WINDOW", opened,
+                          local_time=now.astimezone(zones[0]).strftime("%H:%M"))
     elif tz is not None and purpose == "outreach":  # A12 F4: follow-ups in working hours
         local = now.astimezone(tz)
         if not _within(local, settings.email_window_start, settings.email_window_end):

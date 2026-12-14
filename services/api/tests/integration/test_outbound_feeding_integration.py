@@ -237,7 +237,8 @@ async def test_add_one_contact_says_why_no_follow_up_started(env: dict[str, Any]
     why each step was dropped (here: calls need the person's timezone)."""
     client, a = env["client"], env["a"]
     r = await client.post("/admin/outreach/contacts:add", cookies=_cookie(a), json={
-        "name": "Vin", "phone": "+91 98900 68591", "call_consent": True,
+        # A number that gives no zone (+91 / US ones now give theirs: 2026-12-14).
+        "name": "Vin", "phone": "+44 20 7946 0101", "call_consent": True,
         "consent_date": "2026-10-27", "consent_source": "demo sign-up",
         "consent_attested": True})
     assert r.status_code == 201, r.text

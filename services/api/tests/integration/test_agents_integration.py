@@ -197,13 +197,28 @@ async def test_gate_codes(db: Database) -> None:
     assert (await _gate(db, a, other, "call")).code == "NO_CONSENT"
     assert (await _gate(db, a, other, "email")).code == "NO_CONSENT"
 
-    no_tz = await _contact(db, a, email="tz@y.com", phone="2025550101", tz=None)
+    # No timezone and a number that gives none (a US one now gives its zones: 2026-12-14).
+    no_tz = await _contact(db, a, email="tz@y.com", phone="+44 20 7946 0101", tz=None)
     await add_consent(db, a, no_tz, channel="call", status="granted",
                       basis="express_written_consent", source="csv")
     await add_consent(db, a, no_tz, channel="email", status="granted",
                       basis="documented_lawful_basis", source="admin_form")
     assert (await _gate(db, a, no_tz, "call")).code == "CONTACT_TIMEZONE_UNKNOWN"
     assert (await _gate(db, a, no_tz, "email")).ok  # email has no window
+
+    # +1 208 is Boise or LA time (live 2026-12-13): it rings only inside the hours of both.
+    split = await _contact(db, a, email="split@y.com", phone="+12082020600", tz=None)
+    await add_consent(db, a, split, channel="call", status="granted",
+                      basis="express_written_consent", source="csv")
+    nine_boise = datetime(2026, 10, 15, 15, 0, tzinfo=UTC)  # 09:00 Boise, 08:00 LA
+    early = await _gate(db, a, split, "call", nine_boise)
+    assert early.code == "OUTSIDE_CALLING_WINDOW"
+    assert early.retry_at == datetime(2026, 10, 15, 16, 0, tzinfo=UTC)  # 09:00 LA
+    assert (await _gate(db, a, split, "call", early.retry_at)).ok
+    # Another tenant can't reach this contact at all.
+    b = _claims()
+    await _ready(db, b, email="b@y.com")
+    assert (await _gate(db, b, split, "call", early.retry_at)).code == "CONTACT_NOT_FOUND"
 
     await upsert_agent_settings(db, a, AgentSettings(enabled_channels=("call", "email"),
                                                       monthly_cost_cap_micros=1000))

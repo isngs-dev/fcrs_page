@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from common.auth import AuthClaims
 from common.db import Database
 from common.errors import NotFoundError
+from common.phone import to_e164
 
 from api.agents.compliance import consent_allows
 from api.agents.models import AgentTask, ConsentRef, OutreachPlan, PlanKind, PolicyNote
@@ -19,6 +20,7 @@ from api.agents.outreach_repository import (
 from api.agents.policy import GateInputs, validate
 from api.agents.repository import AgentSettings, get_agent_settings, latest_consent
 from api.contacts.repository import get_contact, get_contact_timezone
+from api.intake.parsers import phone_zones
 
 _DAY = timedelta(days=2)
 
@@ -118,7 +120,8 @@ async def create_plan(
 
     ``campaign_id`` puts the plan in an existing campaign (one per import/command,
     A5 J8) instead of a new one; ``channels`` limits the plan to those channels."""
-    if await get_contact(db, claims, contact_id) is None:
+    contact = await get_contact(db, claims, contact_id)
+    if contact is None:
         raise NotFoundError("Contact not found.", code="CONTACT_NOT_FOUND")
     settings = await get_agent_settings(db, claims)
     if channels is not None:
@@ -131,6 +134,7 @@ async def create_plan(
         timezone=await get_contact_timezone(db, claims, contact_id),
         touches=stats.touches,
         last_touch_at=stats.last_touch_at,
+        phone_zones=phone_zones(to_e164(contact.phone or "")),
     )
     proposal = OutreachPlan(kind=kind, steps=steps) if steps else default_plan(kind, settings)
     plan, notes = validate(proposal, settings, inputs, now)

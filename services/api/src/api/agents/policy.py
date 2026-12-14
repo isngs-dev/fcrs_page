@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from api.agents.compliance import next_window_open
+from api.agents.compliance import call_zones, next_open_everywhere
 from api.agents.models import AgentTask, OutreachPlan, PolicyNote
 from api.agents.repository import AgentSettings
 
@@ -24,6 +24,7 @@ class GateInputs:
     timezone: str | None
     touches: int
     last_touch_at: datetime | None
+    phone_zones: tuple[str, ...] = ()  # no timezone: every zone their number could be in
 
 
 def _zone(name: str | None) -> ZoneInfo | None:
@@ -39,6 +40,7 @@ def validate(
     notes: list[PolicyNote] = []
     kept: list[AgentTask] = []
     tz = _zone(inputs.timezone)
+    zones = (tz,) if tz else call_zones(inputs.phone_zones)
     gap = timedelta(hours=settings.min_hours_between_touches)
     budget = settings.max_touches_per_contact - inputs.touches
     previous = inputs.last_touch_at
@@ -53,7 +55,7 @@ def validate(
             code = "CHANNEL_DISABLED"
         elif not inputs.consent_ok.get(step.channel, False):
             code = "NO_CONSENT"
-        elif step.channel == "call" and tz is None:
+        elif step.channel == "call" and not zones:
             code = "CONTACT_TIMEZONE_UNKNOWN"
         elif len(kept) >= budget and not reminder:
             code = "MAX_TOUCHES"
@@ -71,8 +73,11 @@ def validate(
         if previous is not None and not gap_exempt and at < previous + gap:
             at = previous + gap
             notes.append(PolicyNote(step_index=index, code="GAP_CLAMPED", detail=at.isoformat()))
-        if step.channel == "call" and tz is not None:
-            opened = next_window_open(at, tz, settings)
+        if step.channel == "call":
+            opened = next_open_everywhere(at, zones, settings)
+            if opened is None:  # the zones it could be in share no calling hours
+                notes.append(PolicyNote(step_index=index, code="CALL_WINDOWS_NEVER_OVERLAP"))
+                continue
             if opened != at and reminder:  # moved, it could ring after their call: dropped
                 notes.append(PolicyNote(step_index=index, code="REMINDER_OUTSIDE_WINDOW"))
                 continue
