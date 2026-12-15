@@ -245,11 +245,12 @@ describe("SR-30 D30-7: the active child auto-expands its parent", () => {
     expect(agent).not.toContain("/outreach/settings");
     expect(admin).toContain("/outreach/intake"); // A10: admin-only (lead PII in the queue)
     expect(agent).not.toContain("/outreach/intake");
-    // A13: performance is aggregates (both roles); status and exceptions name people.
+    // A13: performance is aggregates (both roles); exceptions name people.
     expect(agent).toContain("/outreach/performance");
-    expect(agent).not.toContain("/outreach/status");
     expect(agent).not.toContain("/outreach/exceptions");
-    expect(admin).toEqual(expect.arrayContaining(["/outreach/status", "/outreach/exceptions"]));
+    expect(admin).toContain("/outreach/exceptions");
+    // Lead status moved onto the Leads page (status pills + Follow-up column).
+    expect(admin).not.toContain("/outreach/status");
     expect(visibleLeafHrefsForRole("PLATFORM_ADMIN")).not.toContain("/outreach");
   });
 });

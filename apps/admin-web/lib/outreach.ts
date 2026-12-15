@@ -475,14 +475,6 @@ export async function resolveIntakeEvent(intakeId: string) {
 
 // -- Status, performance, exceptions (A13) ------------------------------------------------
 
-export interface StatusRow {
-  contactId: string;
-  name: string | null;
-  email: string | null;
-  leadId: string | null;
-  status: string;
-}
-
 export interface Performance {
   days: number;
   leads: number;
@@ -538,10 +530,6 @@ export interface Exceptions {
   blocked7d: Record<string, number>;
   needsHuman7d: number;
   intakeQueue: number;
-}
-
-export async function getStatuses(status?: string) {
-  return call<{ counts: Record<string, number>; contacts: StatusRow[] }, "data">("data", `/statuses${q({ status, limit: "200" })}`);
 }
 
 export async function getPerformance(days: number) {

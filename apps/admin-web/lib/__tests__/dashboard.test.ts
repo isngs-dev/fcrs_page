@@ -3,7 +3,7 @@ import { buildPipelineDashboard, DASHBOARD_STAGES } from "@/lib/dashboard";
 import type { LeadsResult } from "@/lib/leads";
 
 function result(total: number): LeadsResult {
-  return { status: "ok", items: [], total, limit: 25, offset: 0 };
+  return { status: "ok", items: [], total, limit: 25, offset: 0, journeyCounts: {} };
 }
 
 describe("buildPipelineDashboard", () => {

@@ -506,6 +506,7 @@ async def list_leads(
     q: str | None = None,
     sort: str = _DEFAULT_SORT,
     direction: str = _DEFAULT_DIRECTION,
+    lead_ids: list[str] | None = None,
 ) -> tuple[list[Lead], int]:
     """Fetch a paginated, filtered page of the caller's tenant leads.
 
@@ -538,6 +539,10 @@ async def list_leads(
     where = "WHERE tenant_id = $1"
     params: list[Any] = [claims.tenant_id]
 
+    if lead_ids is not None:
+        # Only these leads (e.g. Rebecca's follow-up status filter); [] -> none.
+        params.append(lead_ids)
+        where += f" AND lead_id = ANY(${len(params)}::text[])"
     if stage is not None:
         params.append(stage)
         where += f" AND stage = ${len(params)}"

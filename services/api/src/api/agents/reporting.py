@@ -116,6 +116,16 @@ async def status_counts(db: Database, claims: AuthClaims) -> dict[str, int]:
     return {status: found.get(status, 0) for status in STATUSES}
 
 
+async def lead_statuses(db: Database, claims: AuthClaims) -> dict[str, str]:
+    """Rebecca's status per lead (`lead_id -> status`), for the Leads list. Only leads
+    whose contact she has a plan for appear. ponytail: derives every person's status on
+    each call -- cache per tenant if a client's Leads page ever gets slow."""
+    _reject_global(claims)
+    rows = await db.fetch(f"SELECT lead_id, status FROM ({_STATUS_SQL}) s "  # noqa: S608
+                          "WHERE lead_id IS NOT NULL", claims.tenant_id)
+    return {str(r["lead_id"]): str(r["status"]) for r in rows}
+
+
 async def list_statuses(db: Database, claims: AuthClaims, *, status: str | None, limit: int,
                         offset: int) -> list[dict[str, Any]]:
     _reject_global(claims)

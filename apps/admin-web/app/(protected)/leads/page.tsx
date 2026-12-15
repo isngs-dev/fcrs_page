@@ -26,6 +26,8 @@ import { LeadsFilter } from "@/app/(protected)/leads/leads-filter";
 import { LeadsTable } from "@/app/(protected)/leads/leads-table";
 import { LeadsPagination } from "@/app/(protected)/leads/leads-pagination";
 import { LeadDrawerContainer } from "@/app/(protected)/leads/lead-drawer-container";
+import { JourneyPills } from "@/app/(protected)/leads/journey-pills";
+import { OUTREACH_STATUSES } from "@/lib/outreach-format";
 
 interface LeadsPageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
@@ -55,6 +57,8 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   const rawStatus = firstValue(params.status);
   const status =
     rawStatus && (LEAD_STATUSES as readonly string[]).includes(rawStatus) ? rawStatus : undefined;
+  const rawJourney = firstValue(params.journey);
+  const journey = OUTREACH_STATUSES.some((s) => s.value === rawJourney) ? rawJourney : undefined;
   const rawAssignedAgentId = firstValue(params.assigned_agent_id)?.trim();
   const assignedAgentId = rawAssignedAgentId && rawAssignedAgentId.length <= 200
     ? rawAssignedAgentId
@@ -85,6 +89,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   if (page > 1) currentParams.set("page", String(page));
   if (stage) currentParams.set("stage", stage);
   if (status) currentParams.set("status", status);
+  if (journey) currentParams.set("journey", journey);
   if (assignedAgentId) currentParams.set("assigned_agent_id", assignedAgentId);
   if (createdFrom) currentParams.set("from", createdFrom);
   if (createdTo) currentParams.set("to", createdTo);
@@ -95,7 +100,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   }
 
   const hasActiveTableModifier = Boolean(
-    stage || status || assignedAgentId || createdFrom || createdTo || q || sort
+    stage || status || journey || assignedAgentId || createdFrom || createdTo || q || sort
   );
 
   return (
@@ -140,6 +145,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
           page,
           stage,
           status,
+          journey,
           assignedAgentId,
           createdFrom,
           createdTo,
@@ -163,6 +169,7 @@ async function renderLeadsTableSection({
   page,
   stage,
   status,
+  journey,
   assignedAgentId,
   createdFrom,
   createdTo,
@@ -177,6 +184,7 @@ async function renderLeadsTableSection({
   page: number;
   stage: string | undefined;
   status: string | undefined;
+  journey: string | undefined;
   assignedAgentId: string | undefined;
   createdFrom: string | undefined;
   createdTo: string | undefined;
@@ -189,7 +197,7 @@ async function renderLeadsTableSection({
   currentUserId: string;
 }) {
   const result = await listLeads({
-    page, stage, status, assignedAgentId, createdFrom, createdTo, q, sort, direction,
+    page, stage, status, journey, assignedAgentId, createdFrom, createdTo, q, sort, direction,
   });
 
   if (result.status === "error") {
@@ -206,11 +214,16 @@ async function renderLeadsTableSection({
     );
   }
 
+  const pills = (
+    <JourneyPills counts={result.journeyCounts} active={journey} basePath="/leads" currentParams={currentParams} />
+  );
+
   if (result.items.length === 0) {
     return (
       <div className="flex flex-col gap-3">
+        {pills}
         <p role="status" className="rounded-[14px] border border-border bg-secondary p-4 text-sm text-[var(--ink-2)]">
-          {result.total === 0 && (stage || status || assignedAgentId || createdFrom || createdTo || q) ? (
+          {result.total === 0 && (stage || status || journey || assignedAgentId || createdFrom || createdTo || q) ? (
             <>
               No leads match this filter.{" "}
               <Link href="/leads" className="underline">
@@ -244,6 +257,8 @@ async function renderLeadsTableSection({
   const agentsUnavailable = membersResult?.status === "error";
 
   return (
+    <>
+    {pills}
     <LeadsTable
       items={result.items}
       basePath="/leads"
@@ -266,5 +281,6 @@ async function renderLeadsTableSection({
         />
       }
     />
+    </>
   );
 }

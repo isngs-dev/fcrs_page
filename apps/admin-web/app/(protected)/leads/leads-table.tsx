@@ -24,6 +24,7 @@ import type { Role } from "@/lib/auth";
 import type { LeadListItem, LeadSortDirection, LeadSortKey } from "@/lib/leads";
 import { initialsFromName, scoreChipStyle, stageBadgeStyle } from "@/lib/leads";
 import { TableCard, TableHeadCell, TableCell, TableRow } from "@/components/admin/table-card";
+import { OUTREACH_STATUSES } from "@/lib/outreach-format";
 import { Chip } from "@/components/admin/chip";
 import { ColumnFilterMenu, type ColumnFilterOption } from "@/components/admin/column-filter-menu";
 import { ColumnSortLink } from "@/components/admin/column-sort-link";
@@ -49,7 +50,8 @@ type FilterKey = "stage" | "status" | "assigned" | "created";
 interface HeaderDescriptor {
   key: string;
   label: string;
-  sortKey: LeadSortKey;
+  /** Absent for a column the API can't sort by (Rebecca's follow-up status). */
+  sortKey?: LeadSortKey;
   filter?: FilterKey;
 }
 
@@ -63,6 +65,8 @@ const HEADERS: HeaderDescriptor[] = [
   { key: "email", label: "Email", sortKey: "email" },
   { key: "stage", label: "Stage", sortKey: "stage", filter: "stage" },
   { key: "status", label: "Status", sortKey: "status", filter: "status" },
+  // Rebecca's follow-up status (was the separate Lead status page); filtered by the pills above.
+  { key: "journey", label: "Follow-up" },
   { key: "score", label: "Score", sortKey: "score" },
   { key: "assigned", label: "Assigned", sortKey: "assigned", filter: "assigned" },
   { key: "created", label: "Created", sortKey: "created", filter: "created" },
@@ -111,7 +115,11 @@ const HEADER_ICONS: Record<string, ReactNode> = {
 // Roughly matches the reference's `150px 1.5fr 140px 90px 80px 1.5fr 90px`
 // grid template (without the checkbox column we deliberately don't build),
 // adapted to `<colgroup>` proportions for a real `<table>` layout.
-const COLUMN_WIDTHS = ["15%", "22%", "14%", "10%", "9%", "18%", "12%"];
+const JOURNEY_LABELS: Record<string, string> = Object.fromEntries(
+  OUTREACH_STATUSES.map((s) => [s.value, s.label])
+);
+
+const COLUMN_WIDTHS = ["14%", "20%", "13%", "8%", "12%", "8%", "15%", "10%"];
 
 function titleCase(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
@@ -248,24 +256,28 @@ export function LeadsTable({
               key={header.key}
               leftIcon={HEADER_ICONS[header.label]}
               aria-sort={
-                sort === header.sortKey
-                  ? direction === "asc"
-                    ? "ascending"
-                    : "descending"
-                  : "none"
+                !header.sortKey
+                  ? undefined
+                  : sort === header.sortKey
+                    ? direction === "asc"
+                      ? "ascending"
+                      : "descending"
+                    : "none"
               }
               rightControls={
                 <>
-                  <ColumnSortLink
-                    label={header.label}
-                    sortKey={header.sortKey}
-                    basePath={resolvedBasePath}
-                    currentParams={resolvedParams}
-                    currentSort={sort}
-                    currentDirection={direction}
-                    defaultDirection={defaultLeadSortDirection(header.sortKey)}
-                    dropParams={["lead", "tab"]}
-                  />
+                  {header.sortKey ? (
+                    <ColumnSortLink
+                      label={header.label}
+                      sortKey={header.sortKey}
+                      basePath={resolvedBasePath}
+                      currentParams={resolvedParams}
+                      currentSort={sort}
+                      currentDirection={direction}
+                      defaultDirection={defaultLeadSortDirection(header.sortKey)}
+                      dropParams={["lead", "tab"]}
+                    />
+                  ) : null}
                   {header.filter ? (
                     <ColumnFilterMenu
                       label={header.label}
@@ -330,6 +342,9 @@ export function LeadsTable({
                 </Chip>
               </TableCell>
               <TableCell className="text-[var(--ink-2)] capitalize">{lead.status}</TableCell>
+              <TableCell className="text-[var(--ink-2)]">
+                {lead.journey ? (JOURNEY_LABELS[lead.journey] ?? lead.journey) : MUTED}
+              </TableCell>
               <TableCell>
                 {scoreBadge ? (
                   lead.stage === "converted" ? (

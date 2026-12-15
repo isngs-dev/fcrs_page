@@ -15,6 +15,7 @@
 import "server-only";
 
 import { adminApiFetch, AdminApiError } from "@/lib/api";
+import { OUTREACH_STATUSES } from "@/lib/outreach-format";
 import type {
   LeadListItem,
   LeadDetail,
@@ -109,6 +110,7 @@ interface LeadListItemResponseBody {
   assigned_agent_id: string | null;
   source: string;
   created_at: string;
+  journey?: string | null;
 }
 
 interface LeadListResponseBody {
@@ -116,10 +118,19 @@ interface LeadListResponseBody {
   total: number;
   limit: number;
   offset: number;
+  journey_counts?: Record<string, number>;
 }
 
 export type LeadsResult =
-  | { status: "ok"; items: LeadListItem[]; total: number; limit: number; offset: number }
+  | {
+      status: "ok";
+      items: LeadListItem[];
+      total: number;
+      limit: number;
+      offset: number;
+      /** Leads at each of Rebecca's follow-up statuses (the status pills). */
+      journeyCounts: Record<string, number>;
+    }
   | { status: "error"; message: string; correlationId: string };
 
 export interface LeadsQueryParams {
@@ -132,6 +143,8 @@ export interface LeadsQueryParams {
   q?: string;
   sort?: string;
   direction?: string;
+  /** Rebecca's follow-up status (`OUTREACH_STATUSES`); anything else is dropped. */
+  journey?: string;
 }
 
 /**
@@ -181,6 +194,11 @@ export function buildLeadsQuery(params: LeadsQueryParams): string {
     query.set("q", q);
   }
 
+  const journey = params.journey?.trim();
+  if (journey && OUTREACH_STATUSES.some((s) => s.value === journey)) {
+    query.set("journey", journey);
+  }
+
   const sort = params.sort?.trim();
   if (sort && (LEAD_SORT_KEYS as readonly string[]).includes(sort)) {
     const sortKey = sort as LeadSortKey;
@@ -209,6 +227,7 @@ function toLeadListItem(body: LeadListItemResponseBody): LeadListItem {
     assignedAgentId: body.assigned_agent_id,
     source: body.source,
     createdAt: body.created_at,
+    journey: body.journey ?? null,
   };
 }
 
@@ -241,6 +260,7 @@ export async function listLeads(
       total: body.total,
       limit: body.limit,
       offset: body.offset,
+      journeyCounts: body.journey_counts ?? {},
     };
   } catch (error) {
     if (error instanceof AdminApiError) {

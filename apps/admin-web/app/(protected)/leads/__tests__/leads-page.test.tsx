@@ -53,3 +53,69 @@ describe("LeadsPage -- Board view removed (2026-12-12)", () => {
     expect(url).not.toContain("limit=200"); // the old board-only fetch is gone
   });
 });
+
+describe("LeadsPage -- Rebecca's follow-up status (was the separate Lead status page)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    getMock.mockReset();
+  });
+
+  const lead = (id: string, name: string, journey: string | null) => ({
+    lead_id: id, name, email: `${id}@example.com`, phone: null,
+    status: "open", stage: "qualified", qualification_score: 80, assigned_agent_id: null,
+    source: "web_form", created_at: "2026-12-09T00:00:00Z", journey,
+  });
+  const counts = { new: 0, contacted: 0, engaged: 0, qualified: 7, nurture: 0, meeting_booked: 2,
+    no_show: 0, attended: 0, opportunity: 0, won: 0, lost: 0, disqualified: 0, human_handoff: 0,
+    invalid_contact: 0, not_interested: 0, opted_out: 0 };
+
+  function respond() {
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/admin/users")) return new Response("[]", { status: 200 });
+      return new Response(
+        JSON.stringify({
+          items: [lead("lead-1", "Sanvith", "meeting_booked"), lead("lead-2", "Pat", null)],
+          total: 2, limit: 25, offset: 0, journey_counts: counts,
+        }),
+        { status: 200 }
+      );
+    });
+  }
+
+  it("shows each lead's follow-up status in its own column", async () => {
+    getMock.mockReturnValue({ value: signToken("CLIENT_ADMIN") });
+    respond();
+    const html = renderToStaticMarkup(await LeadsPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toMatch(/>Follow-up</);
+    expect(html).toContain("Meeting booked");
+  });
+
+  it("offers status pills with counts that keep the other filters", async () => {
+    getMock.mockReturnValue({ value: signToken("CLIENT_ADMIN") });
+    respond();
+    const html = renderToStaticMarkup(
+      await LeadsPage({ searchParams: Promise.resolve({ stage: "qualified", page: "2" }) })
+    );
+    expect(html).toContain("All (9)");
+    expect(html).toContain("Qualified (7)");
+    expect(html).toContain("Meeting booked (2)");
+    // Picking a pill keeps the stage filter and starts again at page 1.
+    expect(html).toContain('href="/leads?stage=qualified&amp;journey=meeting_booked"');
+  });
+
+  it("filters the list by the picked status", async () => {
+    getMock.mockReturnValue({ value: signToken("CLIENT_ADMIN") });
+    const fetchSpy = respond();
+    await LeadsPage({ searchParams: Promise.resolve({ journey: "meeting_booked" }) });
+    const urls = fetchSpy.mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => u.includes("/admin/leads?") && u.includes("journey=meeting_booked"))).toBe(true);
+  });
+
+  it("ignores an unknown status instead of sending it", async () => {
+    getMock.mockReturnValue({ value: signToken("CLIENT_ADMIN") });
+    const fetchSpy = respond();
+    await LeadsPage({ searchParams: Promise.resolve({ journey: "bogus" }) });
+    expect(fetchSpy.mock.calls.map((c) => String(c[0])).some((u) => u.includes("journey="))).toBe(false);
+  });
+});

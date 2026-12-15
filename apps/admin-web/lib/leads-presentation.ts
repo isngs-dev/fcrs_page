@@ -30,6 +30,8 @@ export interface LeadListItem {
   assignedAgentId: string | null;
   source: string;
   createdAt: string;
+  /** Rebecca's follow-up status (`OUTREACH_STATUSES`); null when she has no plan for the lead. */
+  journey?: string | null;
 }
 
 /** Same leak-free shape as `LeadListItem` minus `createdAt` (mirrors

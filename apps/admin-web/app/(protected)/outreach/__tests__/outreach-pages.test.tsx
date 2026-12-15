@@ -318,33 +318,11 @@ describe("Status, performance, exceptions (A13)", () => {
     by_campaign: [],
   };
 
-  it("status shows every state with its count and links to the lead", async () => {
-    as("CLIENT_ADMIN");
-    backend({
-      "/statuses": {
-        counts: { new: 1, contacted: 0, engaged: 2, qualified: 0, meeting_booked: 1, human_handoff: 0,
-          invalid_contact: 0, not_interested: 0, opted_out: 0 },
-        contacts: [{ contact_id: "c1", name: "Jane", email: "j@x.com", lead_id: "l1", status: "engaged" }],
-      },
-    });
-    const html = renderToStaticMarkup(await StatusPage(params({})));
-    expect(html).toContain("All (4)");
-    expect(html).toContain("Engaged (2)");
-    // Two-word states too: the response is camelized (meeting_booked -> meetingBooked).
-    expect(html).toContain("Meeting booked (1)");
-    expect(html).toContain('href="/leads?lead=l1&amp;tab=agents"');
-  });
-
-  it("a contact without a lead links to its own Agents page", async () => {
-    as("CLIENT_ADMIN");
-    backend({
-      "/statuses": {
-        counts: { new: 1 },
-        contacts: [{ contact_id: "c2", name: "Vinith", email: "v@x.com", lead_id: null, status: "new" }],
-      },
-    });
-    const html = renderToStaticMarkup(await StatusPage(params({})));
-    expect(html).toContain('href="/outreach/contacts/c2"');
+  it("the old Lead status page sends people to the Leads page, keeping the status", async () => {
+    await expect(StatusPage(params({ status: "meeting_booked" }))).rejects.toThrow(
+      "REDIRECT:/leads?journey=meeting_booked"
+    );
+    await expect(StatusPage(params({ status: "bogus" }))).rejects.toThrow(/REDIRECT:\/leads$/);
   });
 
   it("the contact page shows who it is and lets you take over", async () => {
@@ -396,14 +374,13 @@ describe("Status, performance, exceptions (A13)", () => {
     expect(html).toContain("By campaign");
   });
 
-  it("agents get performance without cost; status and exceptions stay admin-only", async () => {
+  it("agents get performance without cost; exceptions stay admin-only", async () => {
     as("CLIENT_AGENT");
     backend({ "/performance": { ...perf, costs: null } });
     const html = renderToStaticMarkup(await PerformancePage(params({})));
     expect(html).not.toContain("Cost per lead");
     expect(html).not.toContain("Cost per attended meeting");
     expect(html).toContain("By source"); // the split is for agents too
-    await expect(StatusPage(params({}))).rejects.toThrow("REDIRECT:/");
     await expect(ExceptionsPage()).rejects.toThrow("REDIRECT:/");
   });
 

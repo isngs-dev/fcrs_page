@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from api.accounts.repository import get_account
+from api.agents import reporting
 from api.audit.repository import record_audit
 from api.auth.dependencies import get_platform_admin_actor, require_roles, resolve_tenant_scope
 from api.auth.repository import get_user_by_id
@@ -151,9 +152,11 @@ _VALID_STATUSES: set[str] = set(_STATUS_BY_STAGE.values())
 
 class LeadListItem(LeadDetailResponse):
     """A single row in the paginated ``GET /admin/leads`` list -- the same
-    leak-free ``LeadDetailResponse`` fields plus ``created_at``."""
+    leak-free ``LeadDetailResponse`` fields plus ``created_at``, and Rebecca's
+    follow-up status (``journey``; ``None`` when she has no plan for the lead)."""
 
     created_at: datetime
+    journey: str | None = None
 
 
 class LeadListResponse(BaseModel):
@@ -166,9 +169,12 @@ class LeadListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+    # How many of the tenant's leads are at each follow-up status (the Leads
+    # page's status pills) -- over all leads, whichever filter is applied.
+    journey_counts: dict[str, int] = {}
 
 
-def _to_list_item(lead: Lead) -> LeadListItem:
+def _to_list_item(lead: Lead, journey: str | None = None) -> LeadListItem:
     return LeadListItem(
         lead_id=lead.lead_id,
         name=lead.name,
@@ -181,6 +187,7 @@ def _to_list_item(lead: Lead) -> LeadListItem:
         source=lead.source,
         converted_to_contact_id=lead.converted_to_contact_id,
         created_at=lead.created_at,
+        journey=journey,
     )
 
 
@@ -228,6 +235,7 @@ async def _list_leads(
     sort: str | None,
     direction: str | None,
     include_converted: bool = False,
+    journey: str | None = None,
 ) -> LeadListResponse:
     """List/filter the caller's tenant leads, newest first, paginated (S12.4).
 
@@ -254,6 +262,10 @@ async def _list_leads(
     if status_ is not None and status_ not in _VALID_STATUSES:
         raise ValidationError(
             f"Unknown status filter {status_!r}.", code="INVALID_LEAD_FILTER",
+        )
+    if journey is not None and journey not in reporting.STATUSES:
+        raise ValidationError(
+            f"Unknown follow-up status filter {journey!r}.", code="INVALID_LEAD_FILTER",
         )
     if created_from is not None and created_to is not None and created_from >= created_to:
         raise ValidationError(
@@ -287,6 +299,12 @@ async def _list_leads(
     clamped_limit = max(1, min(limit, 200))
     clamped_offset = max(0, offset)
 
+    # Rebecca's status per lead, read through the agents module's reporting contract.
+    journeys = await reporting.lead_statuses(db, claims)
+    lead_ids = None
+    if journey is not None:
+        lead_ids = [lead_id for lead_id, s in journeys.items() if s == journey]
+
     leads, total = await list_leads(
         db,
         claims,
@@ -301,6 +319,7 @@ async def _list_leads(
         q=normalized_q,
         sort=effective_sort,
         direction=effective_direction,
+        lead_ids=lead_ids,
     )
 
     _log.info(
@@ -317,6 +336,7 @@ async def _list_leads(
                     "from": created_from,
                     "to": created_to,
                     "q": normalized_q,
+                    "journey": journey,
                 }.items()
                 if v is not None
             ),
@@ -327,10 +347,11 @@ async def _list_leads(
     )
 
     return LeadListResponse(
-        items=[_to_list_item(lead) for lead in leads],
+        items=[_to_list_item(lead, journeys.get(lead.lead_id)) for lead in leads],
         total=total,
         limit=clamped_limit,
         offset=clamped_offset,
+        journey_counts={s: sum(1 for j in journeys.values() if j == s) for s in reporting.STATUSES},
     )
 
 
@@ -348,6 +369,7 @@ async def list_leads_route(
     sort: str | None = Query(default=None),
     direction: str | None = Query(default=None, alias="dir"),
     include_converted: bool = Query(default=False),
+    journey: str | None = Query(default=None),
     claims: AuthClaims = Depends(require_roles(Role.CLIENT_ADMIN, Role.CLIENT_AGENT)),  # noqa: B008
 ) -> LeadListResponse:
     return await _list_leads(
@@ -357,6 +379,7 @@ async def list_leads_route(
         created_from=created_from, created_to=created_to,
         q=q, sort=sort, direction=direction,
         include_converted=include_converted,
+        journey=journey,
     )
 
 
@@ -374,6 +397,7 @@ async def list_leads_route_for_tenant(
     sort: str | None = Query(default=None),
     direction: str | None = Query(default=None, alias="dir"),
     include_converted: bool = Query(default=False),
+    journey: str | None = Query(default=None),
     claims: AuthClaims = Depends(resolve_tenant_scope(Role.CLIENT_ADMIN, Role.CLIENT_AGENT)),  # noqa: B008
 ) -> LeadListResponse:
     """PLATFORM_ADMIN super-user variant of ``GET /admin/leads`` (S12.7)."""
@@ -384,6 +408,7 @@ async def list_leads_route_for_tenant(
         created_from=created_from, created_to=created_to,
         q=q, sort=sort, direction=direction,
         include_converted=include_converted,
+        journey=journey,
     )
 
 

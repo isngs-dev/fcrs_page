@@ -23,6 +23,8 @@ import { LeadsFilter } from "@/app/(protected)/leads/leads-filter";
 import { LeadsTable } from "@/app/(protected)/leads/leads-table";
 import { LeadsPagination } from "@/app/(protected)/leads/leads-pagination";
 import { LeadDrawerContainer } from "@/app/(protected)/leads/lead-drawer-container";
+import { JourneyPills } from "@/app/(protected)/leads/journey-pills";
+import { OUTREACH_STATUSES } from "@/lib/outreach-format";
 
 interface ClientLeadsPageProps {
   params: Promise<{ tenantId: string }>;
@@ -55,6 +57,8 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
   const rawStatus = firstValue(resolvedSearchParams.status);
   const status =
     rawStatus && (LEAD_STATUSES as readonly string[]).includes(rawStatus) ? rawStatus : undefined;
+  const rawJourney = firstValue(resolvedSearchParams.journey);
+  const journey = OUTREACH_STATUSES.some((s) => s.value === rawJourney) ? rawJourney : undefined;
   const rawAssignedAgentId = firstValue(resolvedSearchParams.assigned_agent_id)?.trim();
   const assignedAgentId = rawAssignedAgentId && rawAssignedAgentId.length <= 200
     ? rawAssignedAgentId
@@ -84,6 +88,7 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
   if (page > 1) currentParams.set("page", String(page));
   if (stage) currentParams.set("stage", stage);
   if (status) currentParams.set("status", status);
+  if (journey) currentParams.set("journey", journey);
   if (assignedAgentId) currentParams.set("assigned_agent_id", assignedAgentId);
   if (createdFrom) currentParams.set("from", createdFrom);
   if (createdTo) currentParams.set("to", createdTo);
@@ -94,7 +99,7 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
   }
 
   const result = await listLeads(
-    { page, stage, status, assignedAgentId, createdFrom, createdTo, q, sort, direction },
+    { page, stage, status, journey, assignedAgentId, createdFrom, createdTo, q, sort, direction },
     tenantId
   );
   // The tenant-explicit API derives CLIENT_ADMIN claims for this PLATFORM_ADMIN
@@ -134,10 +139,14 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
             <span className="block text-xs opacity-80">Correlation ID: {result.correlationId}</span>
           ) : null}
         </p>
-      ) : result.items.length === 0 ? (
+      ) : (
+        <JourneyPills counts={result.journeyCounts} active={journey} basePath={basePath} currentParams={currentParams} />
+      )}
+
+      {result.status === "error" ? null : result.items.length === 0 ? (
         <div className="flex flex-col gap-3">
           <p role="status" className="rounded-[14px] border border-[var(--border)] bg-[var(--secondary)] p-4 text-sm text-[var(--ink-2)]">
-          {result.total === 0 && (stage || status || assignedAgentId || createdFrom || createdTo || q) ? (
+          {result.total === 0 && (stage || status || journey || assignedAgentId || createdFrom || createdTo || q) ? (
               <>
                 No leads match this filter.{" "}
                 <Link href={basePath} className="underline">

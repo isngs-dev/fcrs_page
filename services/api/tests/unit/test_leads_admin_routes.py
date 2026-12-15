@@ -213,6 +213,8 @@ class _StubDatabase:
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         q = query.strip().upper()
+        if "OUTREACH_PLANS" in q:
+            return []  # Rebecca's follow-up status: nobody has a plan in these tests
         if "FROM LEAD_ACTIVITIES" in q:
             tenant_id = args[0]
             lead_id = args[1]
@@ -1016,7 +1018,7 @@ async def test_list_leads_happy_path_client_admin(app: Any, db: _StubDatabase) -
 
     assert response.status_code == 200
     data = response.json()
-    assert set(data.keys()) == {"items", "total", "limit", "offset"}
+    assert set(data.keys()) == {"items", "total", "limit", "offset", "journey_counts"}
     assert data["total"] == 1
     assert data["limit"] == 50
     assert data["offset"] == 0

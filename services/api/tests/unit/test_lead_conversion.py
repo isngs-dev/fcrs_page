@@ -192,6 +192,8 @@ class _StubDatabase:
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         q = query.strip().upper()
+        if "OUTREACH_PLANS" in q:
+            return []  # Rebecca's follow-up status: nobody has a plan in these tests
 
         if "FROM LEAD_ACTIVITIES" in q:
             tenant_id, lead_id = args[0], args[1]

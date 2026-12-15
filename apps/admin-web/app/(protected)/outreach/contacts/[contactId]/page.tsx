@@ -18,8 +18,8 @@ export default async function ContactAgentsPage({ params }: { params: Promise<{ 
 
   return (
     <div className="flex flex-col gap-5">
-      <Link href="/outreach/status" className="text-[12.5px] text-muted-foreground">
-        ← Lead status
+      <Link href="/leads" className="text-[12.5px] text-muted-foreground">
+        ← Leads
       </Link>
       {result.status === "error" ? (
         <ErrorCard message={result.message} correlationId={result.correlationId} />
