@@ -45,6 +45,7 @@ class OutboundEmail:
     references: list[str] = field(default_factory=list)
     unsubscribe_url: str | None = None
     custom_args: dict[str, str] = field(default_factory=dict)
+    cc: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -83,8 +84,11 @@ def sendgrid_payload(email: OutboundEmail) -> dict[str, Any]:
     sender: dict[str, str] = {"email": email.from_address}
     if email.from_name:
         sender["name"] = _clean(email.from_name)
+    recipients: dict[str, Any] = {"to": [{"email": email.to}]}
+    if email.cc:
+        recipients["cc"] = [{"email": a} for a in email.cc]
     payload: dict[str, Any] = {
-        "personalizations": [{"to": [{"email": email.to}]}],
+        "personalizations": [recipients],
         "from": sender,
         "subject": _clean(email.subject),
         "content": [
@@ -140,6 +144,8 @@ def smtp_message(email: OutboundEmail) -> EmailMessage:
     name = _clean(email.from_name or "")
     msg["From"] = formataddr((name, email.from_address)) if name else email.from_address
     msg["To"] = email.to
+    if email.cc:
+        msg["Cc"] = ", ".join(email.cc)
     msg["Subject"] = _clean(email.subject)
     msg["Date"] = formatdate(usegmt=True)
     if email.reply_to:

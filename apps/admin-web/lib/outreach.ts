@@ -147,6 +147,8 @@ export interface EmailConfig {
   enabled?: boolean;
   replyDomain?: string | null;
   hasEventKey?: boolean;
+  /** The client's team, CC'd on every email Rebecca sends a lead. */
+  ccAddresses?: string[];
   inboundParseUrl?: string;
   eventWebhookUrl?: string;
 }

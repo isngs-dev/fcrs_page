@@ -49,6 +49,8 @@ class EmailConfigBody(BaseModel):
                                      pattern=r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
     # SendGrid signed Event Webhook verification key (base64 DER public key).
     event_webhook_public_key: str | None = Field(default=None, max_length=500)
+    # The client's team, copied on every email to a lead. Omitted = keep the stored list.
+    cc_addresses: list[EmailStr] | None = Field(default=None, max_length=5)
 
 
 def _config_out(config: Any, tenant_id: str | None = None) -> dict[str, Any]:
@@ -58,7 +60,8 @@ def _config_out(config: Any, tenant_id: str | None = None) -> dict[str, Any]:
            "from_name": config.from_name, "reply_to": config.reply_to,
            "booking_url": config.booking_url, "has_api_key": config.has_api_key,
            "enabled": config.enabled, "reply_domain": config.reply_domain,
-           "has_event_key": bool(config.event_webhook_public_key)}
+           "has_event_key": bool(config.event_webhook_public_key),
+           "cc_addresses": list(config.cc_addresses)}
     if tenant_id is not None:  # the two URLs to paste into SendGrid (A3 F1/F12)
         token = sign_route(tenant_id)
         out["inbound_parse_url"] = public_url(f"/public/email/inbound/{token}")
@@ -130,7 +133,9 @@ def _mount(r: APIRouter, admin: Callable[..., Any], staff: Callable[..., Any]) -
             booking_url=str(body.booking_url) if body.booking_url else None,
             enabled=body.enabled, api_key=body.api_key,
             reply_domain=body.reply_domain.lower() if body.reply_domain else None,
-            event_webhook_public_key=event_key or None)
+            event_webhook_public_key=event_key or None,
+            cc_addresses=(list(dict.fromkeys(str(a).lower() for a in body.cc_addresses))
+                          if body.cc_addresses is not None else None))
         config = await get_email_agent_config(db, claims)
         if config is not None and config.provider == "sendgrid" and not config.has_api_key:
             raise ValidationError("SendGrid needs an API key.", code="EMAIL_CONFIG_INVALID")

@@ -29,7 +29,7 @@ from api.contacts.repository import add_identity, create_contact, set_contact_ti
 from api.email_agent import repository as repo
 from api.email_agent import service
 from api.email_agent.composer import Composed
-from api.email_agent.config_repository import upsert_email_agent_config
+from api.email_agent.config_repository import get_email_agent_config, upsert_email_agent_config
 from api.email_agent.executor import email_executor
 from api.email_agent.links import sign_unsubscribe
 from api.email_agent.providers import OutboundEmail, SentRef
@@ -396,6 +396,53 @@ async def test_one_click_unsubscribe_suppresses_and_stops_plan(
     assert await db.fetchval("SELECT status FROM outreach_plans") == "stopped"
 
     assert (await client.post("/public/email/unsubscribe/forged.token")).status_code == 404
+
+
+async def test_the_clients_cc_list_is_copied_on_every_email(env: dict[str, Any]) -> None:
+    db, mailer, a = env["db"], env["mailer"], _claims(env["a"])
+    contact_id = await _setup(db, a, lead=True)
+    config = await get_email_agent_config(db, a)
+    assert config is not None
+    await upsert_email_agent_config(
+        db, a, provider="sendgrid", from_address=config.from_address, from_name="Acme",
+        reply_to=config.reply_to, booking_url=config.booking_url, enabled=True, api_key=None,
+        cc_addresses=["dinesh@acme.com", "jane@example.com"])
+    await _plan_and_dispatch(db, a, contact_id, datetime.now(UTC))
+    [email] = mailer.sent
+    # The lead is never CC'd on their own email (SendGrid refuses a to/cc duplicate).
+    assert email.to == "jane@example.com" and email.cc == ["dinesh@acme.com"]
+
+
+async def test_cc_addresses_are_set_kept_and_tenant_scoped(
+        env: dict[str, Any], client: AsyncClient) -> None:
+    a = env["a"]
+    admin, agent = _cookie(a), _cookie(a, Role.CLIENT_AGENT, "agent-a")
+    body = {"provider": "sendgrid", "from_address": "rebecca@mail.acme.com", "from_name": "Acme",
+            "api_key": "SG.secret-value",
+            "cc_addresses": ["Dinesh@Acme.com", "dinesh@acme.com", "shreyas@acme.com"]}
+    assert (await client.put("/admin/outreach/email-config", json=body,
+                             cookies=agent)).status_code == 403
+    r = await client.put("/admin/outreach/email-config", json=body, cookies=admin)
+    assert r.status_code == 200
+    assert r.json()["cc_addresses"] == ["dinesh@acme.com", "shreyas@acme.com"]
+    # A save that leaves the list out keeps it.
+    rest = {k: v for k, v in body.items() if k not in ("cc_addresses", "api_key")}
+    r = await client.put("/admin/outreach/email-config", json=rest, cookies=admin)
+    assert r.json()["cc_addresses"] == ["dinesh@acme.com", "shreyas@acme.com"]
+    bad = await client.put("/admin/outreach/email-config", cookies=admin,
+                           json={**rest, "cc_addresses": ["not-an-email"]})
+    assert bad.status_code == 422
+    too_many = await client.put("/admin/outreach/email-config", cookies=admin,
+                                json={**rest, "cc_addresses": [f"p{i}@acme.com" for i in range(6)]})
+    assert too_many.status_code == 422
+    # Tenant B: its own (empty) config, none of A's list.
+    b = _claims(env["b"], subject="admin-b")
+    await upsert_email_agent_config(env["db"], b, provider="sendgrid",
+                                    from_address="r@b.com", from_name="B", reply_to=None,
+                                    booking_url=None, enabled=True, api_key="SG.b")
+    got = (await client.get("/admin/outreach/email-config",
+                            cookies=_cookie(env["b"], subject="admin-b"))).json()
+    assert got["cc_addresses"] == []
 
 
 async def test_email_config_and_settings_rbac(env: dict[str, Any], client: AsyncClient) -> None:

@@ -203,6 +203,8 @@ async def send_message(db: Database, claims: AuthClaims, message_id: str, *, run
             unsubscribe_url=unsubscribe_url(str(claims.tenant_id), message.contact_id or "",
                                             message.to_addr),
             custom_args={"message_id": message.message_id},
+            # The client's team, copied in; never the lead themselves (SendGrid refuses dupes).
+            cc=[a for a in config.cc_addresses if a != message.to_addr.lower()],
         ))
     except ValidationError as exc:  # deterministic: never retried
         await repo.set_status(db, claims, message_id, status="failed",

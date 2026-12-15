@@ -111,6 +111,21 @@ def test_smtp_message_headers() -> None:
     assert msg["Bcc"] is None
 
 
+def test_cc_goes_on_both_transports() -> None:
+    from dataclasses import replace
+
+    email = replace(_EMAIL, cc=["dinesh@acme.com", "shreyas@acme.com"])
+    payload = sendgrid_payload(email)
+    assert payload["personalizations"] == [{
+        "to": [{"email": "jane@example.com"}],
+        "cc": [{"email": "dinesh@acme.com"}, {"email": "shreyas@acme.com"}]}]
+    msg = message_from_bytes(smtp_message(email).as_bytes())
+    assert msg["Cc"] == "dinesh@acme.com, shreyas@acme.com"
+    # No CC configured: no cc key at all (SendGrid rejects an empty list).
+    assert "cc" not in sendgrid_payload(_EMAIL)["personalizations"][0]
+    assert message_from_bytes(smtp_message(_EMAIL).as_bytes())["Cc"] is None
+
+
 # -- SendGrid status mapping -------------------------------------------------------------
 
 

@@ -179,6 +179,11 @@ export function AgentSettingsForm({ settings }: { settings: AgentSettings }) {
 
 // -- Email sender -----------------------------------------------------------------
 
+/** The CC box: addresses split by commas, spaces or new lines (the backend checks each). */
+export function ccList(raw: string): string[] {
+  return raw.split(/[\s,;]+/).filter(Boolean);
+}
+
 export function EmailConfigForm({ config }: { config: EmailConfig }) {
   const { busy, note, save } = useSave();
 
@@ -193,6 +198,7 @@ export function EmailConfigForm({ config }: { config: EmailConfig }) {
         reply_to: optional(data, "reply_to"),
         booking_url: optional(data, "booking_url"),
         reply_domain: optional(data, "reply_domain"),
+        cc_addresses: ccList(text(data, "cc_addresses")),
         // Blank keeps the stored key (backend A8 rule); only a new value replaces it.
         ...(text(data, "event_key") ? { event_webhook_public_key: text(data, "event_key") } : {}),
         enabled: data.get("enabled") === "on",
@@ -228,6 +234,9 @@ export function EmailConfigForm({ config }: { config: EmailConfig }) {
           </Field>
           <Field label="Reply-to (optional)">
             <Input name="reply_to" type="email" defaultValue={config.replyTo ?? ""} />
+          </Field>
+          <Field label="CC on every email (optional, up to 5, comma-separated)">
+            <Input name="cc_addresses" defaultValue={(config.ccAddresses ?? []).join(", ")} />
           </Field>
           <Field label="Booking link (optional)">
             <Input name="booking_url" type="url" defaultValue={config.bookingUrl ?? ""} />

@@ -27,6 +27,7 @@ class EmailAgentConfig:
     enabled: bool
     reply_domain: str | None = None
     event_webhook_public_key: str | None = None  # public key, not a secret
+    cc_addresses: tuple[str, ...] = ()  # copied on every email to a lead
 
 
 def _box() -> SecretBox:
@@ -38,11 +39,15 @@ async def get_email_agent_config(db: Database, claims: AuthClaims) -> EmailAgent
     row = await db.fetchrow(
         "SELECT provider, from_address, from_name, reply_to, booking_url, "
         "api_key_ciphertext IS NOT NULL AS has_api_key, enabled, reply_domain, "
-        "event_webhook_public_key "
+        "event_webhook_public_key, cc_addresses "
         "FROM tenant_email_agent_configs WHERE tenant_id = $1",
         claims.tenant_id,
     )
-    return EmailAgentConfig(**dict(row)) if row is not None else None
+    if row is None:
+        return None
+    values = dict(row)
+    values["cc_addresses"] = tuple(values["cc_addresses"] or ())
+    return EmailAgentConfig(**values)
 
 
 async def get_sendgrid_api_key(db: Database, claims: AuthClaims) -> str | None:
@@ -70,16 +75,18 @@ async def upsert_email_agent_config(
     api_key: str | None,
     reply_domain: str | None = None,
     event_webhook_public_key: str | None = None,
+    cc_addresses: list[str] | None = None,
 ) -> None:
-    """Upsert the config. ``api_key=None`` keeps the stored key; ``""`` clears it."""
+    """Upsert the config. ``api_key=None`` keeps the stored key; ``""`` clears it.
+    ``cc_addresses=None`` keeps the stored CC list."""
     _reject_global(claims)
     ciphertext = (_box().encrypt(api_key, aad=str(claims.tenant_id).encode())
                   if api_key else None)
     await db.execute(
         "INSERT INTO tenant_email_agent_configs (tenant_id, provider, from_address, from_name, "
         "reply_to, booking_url, api_key_ciphertext, enabled, updated_by, reply_domain, "
-        "event_webhook_public_key) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12) "
+        "event_webhook_public_key, cc_addresses) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, coalesce($13::text[], '{}')) "
         "ON CONFLICT (tenant_id) DO UPDATE SET provider = EXCLUDED.provider, "
         "from_address = EXCLUDED.from_address, from_name = EXCLUDED.from_name, "
         "reply_to = EXCLUDED.reply_to, booking_url = EXCLUDED.booking_url, "
@@ -87,7 +94,9 @@ async def upsert_email_agent_config(
         "ELSE tenant_email_agent_configs.api_key_ciphertext END, "
         "enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = now(), "
         "reply_domain = EXCLUDED.reply_domain, "
-        "event_webhook_public_key = EXCLUDED.event_webhook_public_key",
+        "event_webhook_public_key = EXCLUDED.event_webhook_public_key, "
+        "cc_addresses = coalesce($13::text[], tenant_email_agent_configs.cc_addresses)",
         claims.tenant_id, provider, from_address, from_name, reply_to, booking_url, ciphertext,
         enabled, claims.subject, api_key is not None, reply_domain, event_webhook_public_key,
+        cc_addresses,
     )
