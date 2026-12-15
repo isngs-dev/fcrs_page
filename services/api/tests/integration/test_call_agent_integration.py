@@ -3562,6 +3562,7 @@ async def test_the_failed_reason_is_on_the_calls_list_for_that_tenant_only(
     mine = await env["client"].get("/admin/outreach/calls", cookies=_cookie(a))
     assert mine.status_code == 200
     assert [c["summary"] for c in mine.json()] == [script.dial_failed_line("TELNYX_403")]
+    assert [c["contact_name"] for c in mine.json()] == ["Jane Doe"]  # whose call it is
     theirs = await env["client"].get("/admin/outreach/calls", cookies=_cookie(b))
     assert theirs.json() == []  # tenant B never sees A's failed call
 

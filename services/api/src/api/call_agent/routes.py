@@ -26,6 +26,7 @@ from api.auth.dependencies import get_platform_admin_actor, require_roles, resol
 from api.call_agent import realtime, script, service, streams, telnyx
 from api.call_agent import repository as repo
 from api.config import get_api_settings
+from api.contacts.repository import contact_names
 from api.rag.service import prefetch_embedding
 from api.voice_agent.agent import SPEAK_AS_WRITTEN
 from api.voice_agent.plivo import (
@@ -141,7 +142,13 @@ def _mount(r: APIRouter, admin: Callable[..., Any], staff: Callable[..., Any]) -
                          claims: AuthClaims = Depends(staff)) -> list[dict[str, Any]]:  # noqa: B008
         db = request.app.state.db
         rows = await repo.list_sessions(db, claims, status=status, limit=limit, offset=offset)
-        return [_iso(r) for r in rows if await _can_see(db, claims, r["contact_id"])]
+        visible = [_iso(r) for r in rows if await _can_see(db, claims, r["contact_id"])]
+        # Whose call it is: the contact's name, when the call is matched to one.
+        names = await contact_names(db, claims, [r["contact_id"] for r in visible
+                                                 if r["contact_id"]])
+        for r in visible:
+            r["contact_name"] = names.get(r["contact_id"]) if r["contact_id"] else None
+        return visible
 
     @r.get("/calls/latency")
     async def latency(request: Request,

@@ -31,6 +31,7 @@ export default async function OutreachCallsPage({ searchParams }: { searchParams
           <TableCard className="overflow-x-auto">
             <thead>
               <tr>
+                <TableHeadCell>Name</TableHeadCell>
                 <TableHeadCell>Number</TableHeadCell>
                 <TableHeadCell>Direction</TableHeadCell>
                 <TableHeadCell>Outcome</TableHeadCell>
@@ -43,9 +44,10 @@ export default async function OutreachCallsPage({ searchParams }: { searchParams
                 <TableRow key={c.callId} className={c.callId === selected ? "bg-secondary" : undefined}>
                   <TableCell>
                     <Link href={`/outreach/calls?call=${encodeURIComponent(c.callId)}`} className="font-semibold">
-                      {customer(c)}
+                      {c.contactName ?? (c.contactId ? "—" : "Unknown caller")}
                     </Link>
                   </TableCell>
+                  <TableCell>{customer(c)}</TableCell>
                   <TableCell>{humanize(c.direction)}</TableCell>
                   <TableCell>
                     {humanize(c.outcome ?? c.status)}

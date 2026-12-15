@@ -66,6 +66,8 @@ export interface CallSummary {
   sentiment: string | null;
   createdAt: string;
   durationS: number | null;
+  /** On the calls list only: the matched contact's name (null when unmatched or unnamed). */
+  contactName?: string | null;
 }
 
 export interface CallDetail extends CallSummary {

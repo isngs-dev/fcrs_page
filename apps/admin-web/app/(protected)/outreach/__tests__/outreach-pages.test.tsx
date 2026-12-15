@@ -127,6 +127,24 @@ describe("Outreach pages (A8)", () => {
     expect(html).not.toContain("Booked a roof inspection."); // other summaries stay in the call panel
   });
 
+  it("each call row says whose call it is", async () => {
+    as("CLIENT_ADMIN");
+    const base = {
+      direction: "outbound", from_e164: "+17865550000", to_e164: "+15551234567", status: "completed",
+      outcome: "booked", has_recording: false, recording_consent: true, transfer_reason: null, summary: null,
+      sentiment: null, created_at: "2026-12-13T08:00:00Z", duration_s: 93,
+    };
+    backend({ "/calls": [
+      { ...base, call_id: "c1", contact_id: "x", contact_name: "Sanvith Rao" },
+      { ...base, call_id: "c2", contact_id: null, contact_name: null, direction: "inbound", from_e164: "+17868233553" },
+    ] });
+    const html = renderToStaticMarkup(await CallsPage(params({})));
+    expect(html).toMatch(/>Name</);
+    expect(html).toContain("Sanvith Rao");
+    expect(html).toContain("+17868233553"); // the number stays alongside
+    expect(html).toContain("Unknown caller"); // an unmatched inbound call
+  });
+
   it("agents can start outreach but don't get the campaign list", async () => {
     as("CLIENT_AGENT");
     const spy = backend({});

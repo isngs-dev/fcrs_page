@@ -204,6 +204,22 @@ async def get_contact(
     return _row_to_contact(row) if row is not None else None
 
 
+async def contact_names(
+    db: Database, claims: AuthClaims, contact_ids: list[str]
+) -> dict[str, str]:
+    """Names of these contacts in the caller's tenant (unnamed ones are left out)."""
+    _reject_global(claims)
+    if not contact_ids:
+        return {}
+    rows = await db.fetch(
+        "SELECT contact_id, name FROM contacts "
+        "WHERE tenant_id = $1 AND contact_id = ANY($2::text[]) AND name IS NOT NULL",
+        claims.tenant_id,
+        contact_ids,
+    )
+    return {str(r["contact_id"]): str(r["name"]) for r in rows}
+
+
 async def get_contact_by_lead_id(
     db: Database,
     claims: AuthClaims,
