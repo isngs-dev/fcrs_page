@@ -99,16 +99,17 @@ async def insert_message(
     band: str,
     sources: list[Any],
     task_id: str,
+    approved_by: str | None = None,
 ) -> str:
     _reject_global(claims)
     message_id = uuid4().hex
     await db.execute(
         "INSERT INTO email_messages (tenant_id, message_id, thread_id, direction, rfc_message_id, "
         "in_reply_to, \"references\", from_addr, to_addr, subject, body_text, status, band, "
-        "sources, task_id) "
-        "VALUES ($1, $2, $3, 'outbound', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+        "sources, task_id, approved_by) "
+        "VALUES ($1, $2, $3, 'outbound', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         claims.tenant_id, message_id, thread_id, rfc_message_id, in_reply_to, references or None,
-        from_addr, to_addr, subject, body_text, status, band, sources, task_id,
+        from_addr, to_addr, subject, body_text, status, band, sources, task_id, approved_by,
     )
     return message_id
 
@@ -375,4 +376,67 @@ async def delete_for_contact(db: Database, claims: AuthClaims, contact_id: str) 
     _reject_global(claims)
     rows = await db.fetch("DELETE FROM email_threads WHERE tenant_id = $1 AND contact_id = $2 "
                           "RETURNING thread_id", claims.tenant_id, contact_id)
+    await db.execute("DELETE FROM email_task_drafts WHERE tenant_id = $1 AND contact_id = $2",
+                     claims.tenant_id, contact_id)
     return len(rows)
+
+
+# -- Drafts of scheduled emails (migration 0090) -----------------------------------------
+
+
+@dataclass(frozen=True)
+class TaskDraft:
+    task_id: str
+    subject: str
+    body_text: str
+    saved_by: str | None
+    saved_at: datetime | None
+    written_at: datetime
+
+
+_DRAFT_SELECT = ("SELECT task_id, subject, body_text, saved_by, saved_at, written_at "
+                 "FROM email_task_drafts WHERE tenant_id = $1 ")
+
+
+async def task_drafts(db: Database, claims: AuthClaims, task_ids: list[str]
+                      ) -> dict[str, TaskDraft]:
+    _reject_global(claims)
+    rows = await db.fetch(_DRAFT_SELECT + "AND task_id = ANY($2::text[])",
+                          claims.tenant_id, task_ids)
+    return {str(r["task_id"]): TaskDraft(**dict(r)) for r in rows}
+
+
+async def saved_task_draft(db: Database, claims: AuthClaims, task_id: str) -> TaskDraft | None:
+    """The team's saved text for this email task, if they saved one (else Rebecca writes it)."""
+    _reject_global(claims)
+    row = await db.fetchrow(_DRAFT_SELECT + "AND task_id = $2 AND saved_at IS NOT NULL",
+                            claims.tenant_id, task_id)
+    return TaskDraft(**dict(row)) if row is not None else None
+
+
+async def add_task_draft(db: Database, claims: AuthClaims, *, task_id: str, contact_id: str,
+                         subject: str, body_text: str) -> None:
+    """Rebecca's preview; a draft already there (written or saved) is kept."""
+    _reject_global(claims)
+    await db.execute(
+        "INSERT INTO email_task_drafts (tenant_id, task_id, contact_id, subject, body_text) "
+        "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, task_id) DO NOTHING",
+        claims.tenant_id, task_id, contact_id, subject, body_text)
+
+
+async def save_task_draft(db: Database, claims: AuthClaims, *, task_id: str, contact_id: str,
+                          subject: str, body_text: str) -> None:
+    """The team's edit: locked in, sent as saved. Joins the caller's transaction."""
+    _reject_global(claims)
+    await db.execute(
+        "INSERT INTO email_task_drafts (tenant_id, task_id, contact_id, subject, body_text, "
+        "saved_by, saved_at) VALUES ($1, $2, $3, $4, $5, $6, now()) "
+        "ON CONFLICT (tenant_id, task_id) DO UPDATE SET subject = EXCLUDED.subject, "
+        "body_text = EXCLUDED.body_text, saved_by = EXCLUDED.saved_by, saved_at = now()",
+        claims.tenant_id, task_id, contact_id, subject, body_text, claims.subject)
+
+
+async def delete_task_draft(db: Database, claims: AuthClaims, task_id: str) -> None:
+    _reject_global(claims)
+    await db.execute("DELETE FROM email_task_drafts WHERE tenant_id = $1 AND task_id = $2",
+                     claims.tenant_id, task_id)

@@ -18,12 +18,20 @@ from api.agents import compliance, memory, tools
 from api.agents.dispatch import system_claims
 from api.agents.events import backoff
 from api.agents.executors import TransientExecutorError
-from api.agents.outreach_repository import ClaimedTask, finish_task, reschedule_task
+from api.agents.outreach_repository import (
+    ClaimedTask,
+    ScheduledEmail,
+    finish_task,
+    list_scheduled_emails,
+    lock_scheduled_email,
+    reschedule_task,
+)
 from api.agents.repository import get_agent_settings, start_run
 from api.config import get_api_settings
-from api.contacts.repository import get_contact, list_identities
+from api.contacts.repository import Contact, get_contact, list_identities
 from api.email_agent import repository as repo
 from api.email_agent.composer import (
+    Composed,
     assemble_body,
     booked_line,
     compose,
@@ -99,6 +107,72 @@ async def _booking_line(db: Database, claims: AuthClaims, config: EmailAgentConf
     return "Just reply to this email and we'll find a time that suits you."
 
 
+async def _recipient(db: Database, claims: AuthClaims, contact_id: str
+                     ) -> tuple[Contact, str | None]:
+    """The contact (must have an email) and their booked call, written out, if any."""
+    contact = await get_contact(db, claims, contact_id)
+    if contact is None or not contact.email:
+        raise ValidationError("Contact has no email address.", code="CONTACT_NO_EMAIL")
+    # Their call is already booked: the e-mail says so and never asks them to book again.
+    upcoming = await get_upcoming_for_contact(db, claims, lead_id=contact.lead_id,
+                                              email=contact.email)
+    return contact, meeting_when(upcoming.starts_at, upcoming.timezone) if upcoming else None
+
+
+async def _write(db: Database, claims: AuthClaims, contact: Contact, booked_when: str | None,
+                 *, goal: str, intent: str) -> Composed:
+    """Rebecca writes the email from everything known about them right now."""
+    identities = await list_identities(db, claims, contact.contact_id)
+    visitor_ids = [i.identity_value for i in identities if i.identity_type == "visitor_id"]
+    if contact.lead_id:
+        lead = await get_lead(db, claims, contact.lead_id)
+        if lead is not None and lead.visitor_id:
+            visitor_ids.append(lead.visitor_id)
+    return await compose(db, claims, goal=goal, intent=intent, booked_when=booked_when,
+                         first_name=greeting_name(contact.name, contact.email),
+                         visitor_ids=visitor_ids,
+                         memory=await memory.render(db, claims, contact.contact_id,
+                                                    include_chat=False))
+
+
+# -- Drafts of scheduled emails (owner, 2026-12-16) ---------------------------------------
+
+
+async def scheduled_email(db: Database, claims: AuthClaims, task_id: str) -> ScheduledEmail:
+    found = await list_scheduled_emails(db, claims, task_id=task_id, limit=1)
+    if not found:
+        raise NotFoundError("Scheduled email not found.", code="EMAIL_NOT_SCHEDULED")
+    return found[0]
+
+
+async def write_scheduled_draft(db: Database, claims: AuthClaims, task_id: str) -> None:
+    """Opened by the team: Rebecca writes the email now (once) so they can read and edit it."""
+    task = await scheduled_email(db, claims, task_id)
+    if await repo.task_drafts(db, claims, [task_id]):
+        return
+    contact, booked_when = await _recipient(db, claims, task.contact_id)
+    composed = await _write(db, claims, contact, booked_when, goal=task.goal,
+                            intent=task.intent)
+    if composed.band == "escalate":
+        raise ValidationError("Rebecca couldn't write this email from your knowledge base "
+                              f"({composed.reason}). It will be retried when it's due.",
+                              code="EMAIL_NOT_WRITTEN")
+    await repo.add_task_draft(db, claims, task_id=task_id, contact_id=task.contact_id,
+                              subject=composed.subject, body_text=composed.body)
+
+
+async def save_scheduled_draft(db: Database, claims: AuthClaims, task_id: str, *,
+                               subject: str, body_text: str) -> None:
+    """The team's text, sent as saved at the scheduled time. Refused once it has gone out."""
+    task = await scheduled_email(db, claims, task_id)
+    async with db.acquire() as conn, conn.transaction():
+        if not await lock_scheduled_email(conn, claims, task_id):
+            raise ConflictError("This email is already being sent or was cancelled.",
+                                code="EMAIL_NOT_SCHEDULED")
+        await repo.save_task_draft(conn, claims, task_id=task_id, contact_id=task.contact_id,
+                                   subject=subject, body_text=body_text)
+
+
 @dataclass(frozen=True)
 class Prepared:
     status: str  # sent | draft | escalated
@@ -119,26 +193,14 @@ async def prepare_and_maybe_send(
 
     config = await require_ready(db, claims)
     settings = await get_agent_settings(db, claims)
-    contact = await get_contact(db, claims, task.contact_id)
-    if contact is None or not contact.email:
-        raise ValidationError("Contact has no email address.", code="CONTACT_NO_EMAIL")
-    identities = await list_identities(db, claims, contact.contact_id)
-    visitor_ids = [i.identity_value for i in identities if i.identity_type == "visitor_id"]
-    if contact.lead_id:
-        lead = await get_lead(db, claims, contact.lead_id)
-        if lead is not None and lead.visitor_id:
-            visitor_ids.append(lead.visitor_id)
-
-    # Their call is already booked: the e-mail says so and never asks them to book again.
-    upcoming = await get_upcoming_for_contact(db, claims, lead_id=contact.lead_id,
-                                              email=contact.email)
-    booked_when = meeting_when(upcoming.starts_at, upcoming.timezone) if upcoming else None
-    composed = await compose(db, claims, goal=task.goal, intent=task.intent,
-                             booked_when=booked_when,
-                             first_name=greeting_name(contact.name, contact.email),
-                             visitor_ids=visitor_ids,
-                             memory=await memory.render(db, claims, contact.contact_id,
-                                                        include_chat=False))
+    contact, booked_when = await _recipient(db, claims, task.contact_id)
+    # The team saved this email ahead of time: send their text (still with the code-owned
+    # booking line + footer); otherwise Rebecca writes it now, with everything known today.
+    saved = await repo.saved_task_draft(db, claims, task.task_id)
+    composed = (Composed(band="edited", subject=saved.subject, body=saved.body_text)
+                if saved is not None
+                else await _write(db, claims, contact, booked_when, goal=task.goal,
+                                  intent=task.intent))
     if composed.band == "escalate":
         _log.warning("agent email escalated", extra={"event": "agent_email_escalated",
                                                      "reason": composed.reason})
@@ -150,7 +212,8 @@ async def prepare_and_maybe_send(
         booking=booked_line(booked_when) if booked_when
         else await _booking_line(db, claims, config),
         physical_address=str(settings.physical_address),
-        unsubscribe_url=unsubscribe_url(str(claims.tenant_id), contact.contact_id, contact.email),
+        unsubscribe_url=unsubscribe_url(str(claims.tenant_id), contact.contact_id,
+                                       str(contact.email)),
     )
     thread_id, thread_subject = await repo.get_or_create_thread(
         db, claims, contact_id=contact.contact_id, plan_id=task.plan_id, subject=composed.subject)
@@ -159,14 +222,17 @@ async def prepare_and_maybe_send(
     domain = config.from_address.rpartition("@")[2]
     # Plan 2.2: the after-meeting thank-you is always a draft -- the AI wasn't in the meeting,
     # so a person reviews and completes it, whatever the client's email mode.
-    auto = settings.email_mode == "auto_send" and task.plan_kind != "after_meeting"
+    # A saved draft was reviewed by a person: it goes out at its time in either mode.
+    auto = saved is not None or (settings.email_mode == "auto_send"
+                                 and task.plan_kind != "after_meeting")
     status = "approved" if auto else "draft"
     message_id = await repo.insert_message(
         db, claims, thread_id=thread_id, rfc_message_id=f"<{uuid4().hex}@{domain}>",
         in_reply_to=references[-1] if references else None, references=references,
-        from_addr=config.from_address, to_addr=contact.email.strip().lower(), subject=subject,
-        body_text=body, status=status, band=composed.band, sources=composed.sources,
-        task_id=task.task_id,
+        from_addr=config.from_address, to_addr=str(contact.email).strip().lower(),
+        subject=subject, body_text=body, status=status, band=composed.band,
+        sources=composed.sources, task_id=task.task_id,
+        approved_by=saved.saved_by if saved is not None else None,
     )
     if status == "draft":
         return Prepared(status="draft", message_id=message_id)

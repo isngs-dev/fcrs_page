@@ -338,6 +338,45 @@ async def get_task(db: Database, claims: AuthClaims, task_id: str) -> dict[str, 
     return dict(row) if row is not None else None
 
 
+@dataclass(frozen=True)
+class ScheduledEmail:
+    task_id: str
+    plan_id: str
+    contact_id: str
+    goal: str
+    intent: str
+    scheduled_at: datetime
+
+
+_SCHEDULED_EMAILS = (
+    "SELECT t.task_id, t.plan_id, p.contact_id, t.goal, t.intent, t.scheduled_at "
+    "FROM outreach_tasks t JOIN outreach_plans p "
+    "ON p.tenant_id = t.tenant_id AND p.plan_id = t.plan_id "
+    "WHERE t.tenant_id = $1 AND t.channel = 'email' AND t.status = 'scheduled' "
+    "AND p.status = 'active' "
+)
+
+
+async def list_scheduled_emails(
+    db: Database, claims: AuthClaims, *, task_id: str | None = None, limit: int = 200,
+) -> list[ScheduledEmail]:
+    """Email tasks still waiting to go out (active plans), soonest first."""
+    _reject_global(claims)
+    rows = await db.fetch(
+        _SCHEDULED_EMAILS + "AND ($2::text IS NULL OR t.task_id = $2) "
+        "ORDER BY t.scheduled_at LIMIT $3", claims.tenant_id, task_id, limit)
+    return [ScheduledEmail(**dict(r)) for r in rows]
+
+
+async def lock_scheduled_email(conn: Any, claims: AuthClaims, task_id: str) -> bool:
+    """Inside the caller's transaction: lock a still-scheduled email task so the dispatcher
+    (``FOR UPDATE SKIP LOCKED``) can't claim it mid-save. ``False`` once it's claimed/done."""
+    _reject_global(claims)
+    row = await conn.fetchrow(_SCHEDULED_EMAILS + "AND t.task_id = $2 FOR UPDATE OF t",
+                              claims.tenant_id, task_id)
+    return row is not None
+
+
 async def finished_plans_system(db: Database, *, quiet_since: datetime, limit: int
                                 ) -> list[dict[str, Any]]:
     """System-scoped (plan 2.3): active new-enquiry / no-show plans with nothing left to send

@@ -303,6 +303,33 @@ export async function discardEmail(messageId: string) {
   return call<{ status: string }, "result">("result", `/emails/${id(messageId)}:discard`, { method: "POST" });
 }
 
+/** A lead's upcoming email. `draft` is null until someone opens it (Rebecca then writes it). */
+export interface ScheduledEmail {
+  taskId: string;
+  contactId: string;
+  contactName: string | null;
+  to: string | null;
+  goal: string;
+  scheduledAt: string;
+  draft: { subject: string; bodyText: string; saved: boolean; savedBy: string | null; savedAt: string | null } | null;
+}
+
+export async function listScheduledEmails() {
+  return call<ScheduledEmail[], "scheduled">("scheduled", "/scheduled-emails");
+}
+
+export async function writeScheduledEmail(taskId: string) {
+  return call<ScheduledEmail, "scheduled">("scheduled", `/scheduled-emails/${id(taskId)}:write`, { method: "POST" });
+}
+
+export async function saveScheduledEmail(taskId: string, subject: string, bodyText: string) {
+  return call<ScheduledEmail, "scheduled">("scheduled", `/scheduled-emails/${id(taskId)}`, json("PUT", { subject, body_text: bodyText }));
+}
+
+export async function resetScheduledEmail(taskId: string) {
+  return call<ScheduledEmail, "scheduled">("scheduled", `/scheduled-emails/${id(taskId)}`, { method: "DELETE" });
+}
+
 // -- Calls ---------------------------------------------------------------------------
 
 export async function listCalls() {

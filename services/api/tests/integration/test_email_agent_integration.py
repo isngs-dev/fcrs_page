@@ -81,7 +81,8 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[dict[str, Any]]:
     assert _TEST_DB_URL is not None
     db = await Database.connect(_TEST_DB_URL, min_size=1, max_size=5, statement_cache_size=0)
     await db.execute(
-        "TRUNCATE email_messages, email_threads, tenant_email_agent_configs, agent_events, "
+        "TRUNCATE email_task_drafts, email_messages, email_threads, tenant_email_agent_configs, "
+        "agent_events, "
         "outreach_tasks, outreach_plans, outreach_campaigns, agent_tool_calls, agent_runs, "
         "contact_consents, suppression_list, agent_settings, usage_costs, audit_chain_heads, "
         "audit_events")
@@ -517,3 +518,174 @@ async def test_review_queue_rbac_and_isolation(env: dict[str, Any], client: Asyn
     platform = _cookie(None, Role.PLATFORM_ADMIN, "root")
     r = await client.get(f"/admin/tenants/{env['a']}/outreach/emails", cookies=platform)
     assert r.status_code == 200 and len(r.json()) == 2
+
+
+# -- Scheduled email drafts (owner, 2026-12-16) -------------------------------------------
+# Every lead's upcoming emails are listed; opening one has Rebecca write it; a saved draft is
+# locked and sent as saved at its time (even in review mode); anything unsaved is rewritten.
+
+_SCHEDULED = "/admin/outreach/scheduled-emails"
+
+
+async def _email_tasks(db: Database) -> list[str]:
+    rows = await db.fetch("SELECT task_id FROM outreach_tasks WHERE channel = 'email' "
+                          "ORDER BY scheduled_at")
+    return [str(r["task_id"]) for r in rows]
+
+
+def _counting_compose(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls: list[int] = []
+
+    async def compose(db: Any, claims: Any, **kw: Any) -> Composed:
+        calls.append(1)
+        return Composed(band="answer", subject=f"Your roof enquiry #{len(calls)}",
+                        body=f"Hi {kw['first_name']},\n\nVersion {len(calls)} of the text.")
+
+    monkeypatch.setattr(service, "compose", compose)
+    return calls
+
+
+async def test_scheduled_emails_are_listed_and_written_once_when_opened(
+    env: dict[str, Any], client: AsyncClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db, a = env["db"], _claims(env["a"])
+    contact_id = await _setup(db, a, lead=True)
+    await planner.create_plan(db, a, contact_id=contact_id, kind="outbound_manual", goal=None,
+                              now=datetime.now(UTC) + timedelta(hours=1))
+    calls = _counting_compose(monkeypatch)
+    admin = _cookie(env["a"])
+
+    listed = (await client.get(_SCHEDULED, cookies=admin)).json()
+    assert [s["task_id"] for s in listed] == await _email_tasks(db)
+    assert listed[0]["contact_name"] == "Jane Doe" and listed[0]["to"] == "jane@example.com"
+    assert listed[0]["draft"] is None and calls == []  # nothing written until it's opened
+
+    first = listed[0]["task_id"]
+    r = await client.post(f"{_SCHEDULED}/{first}:write", cookies=admin)
+    assert r.status_code == 200, r.text
+    draft = r.json()["draft"]
+    assert draft["subject"] == "Your roof enquiry #1" and draft["saved"] is False
+    assert draft["body_text"].startswith("Hi Jane,")
+    again = (await client.post(f"{_SCHEDULED}/{first}:write", cookies=admin)).json()
+    assert again["draft"]["subject"] == "Your roof enquiry #1" and len(calls) == 1
+
+
+async def test_a_saved_draft_is_sent_as_saved_even_in_review_mode(
+    env: dict[str, Any], client: AsyncClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db, mailer, a = env["db"], env["mailer"], _claims(env["a"])
+    contact_id = await _setup(db, a, mode="draft_for_review", lead=True)
+    now = datetime.now(UTC)
+    await planner.create_plan(db, a, contact_id=contact_id, kind="outbound_manual", goal=None,
+                              now=now)
+    first = (await _email_tasks(db))[0]
+    r = await client.put(f"{_SCHEDULED}/{first}", cookies=_cookie(env["a"]),
+                         json={"subject": "About your roof", "body_text": "Hi Jane,\n\nEdited."})
+    assert r.status_code == 200 and r.json()["draft"]["saved"] is True
+
+    calls = _counting_compose(monkeypatch)
+    await dispatch.dispatch_due_tasks(db, limit=10, now=now)
+    [email] = mailer.sent
+    assert calls == []  # her saved text, not a rewrite
+    assert email.subject == "About your roof"
+    assert email.body_text.startswith("Hi Jane,\n\nEdited.")
+    assert _ADDRESS in email.body_text and "Unsubscribe" in email.body_text  # footer still added
+    message = await repo.get_message_for_task(db, a, first)
+    assert message is not None and message.status == "sent"
+    assert message.band == "edited" and message.approved_by == "admin-a"
+    assert (await db.fetchval("SELECT status FROM outreach_tasks WHERE task_id = $1",
+                              first)) == "completed"
+    # Gone from the scheduled list; saving it now is refused.
+    assert first not in [s["task_id"] for s in
+                         (await client.get(_SCHEDULED, cookies=_cookie(env["a"]))).json()]
+    r = await client.put(f"{_SCHEDULED}/{first}", cookies=_cookie(env["a"]),
+                         json={"subject": "Too late", "body_text": "Too late"})
+    assert r.status_code == 404 and r.json()["error_code"] == "EMAIL_NOT_SCHEDULED"
+
+
+async def test_an_unsaved_or_reset_draft_is_rewritten_when_it_is_due(
+    env: dict[str, Any], client: AsyncClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db, mailer, a = env["db"], env["mailer"], _claims(env["a"])
+    contact_id = await _setup(db, a, lead=True)
+    now = datetime.now(UTC)
+    await planner.create_plan(db, a, contact_id=contact_id, kind="outbound_manual", goal=None,
+                              now=now)
+    first = (await _email_tasks(db))[0]
+    admin = _cookie(env["a"])
+    calls = _counting_compose(monkeypatch)
+    await client.post(f"{_SCHEDULED}/{first}:write", cookies=admin)
+    await client.put(f"{_SCHEDULED}/{first}", cookies=admin,
+                     json={"subject": "Mine", "body_text": "Hi Jane,\n\nMine."})
+    r = await client.delete(f"{_SCHEDULED}/{first}", cookies=admin)  # back to Rebecca
+    assert r.status_code == 200 and r.json()["draft"] is None
+
+    await dispatch.dispatch_due_tasks(db, limit=10, now=now)
+    [email] = mailer.sent
+    assert email.subject == "Your roof enquiry #2" and len(calls) == 2  # written fresh
+    message = await repo.get_message_for_task(db, a, first)
+    assert message is not None and message.band == "answer"
+
+
+async def test_a_draft_rebecca_cannot_write_is_not_stored(
+    env: dict[str, Any], client: AsyncClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db, a = env["db"], _claims(env["a"])
+    contact_id = await _setup(db, a, lead=True)
+    await planner.create_plan(db, a, contact_id=contact_id, kind="outbound_manual", goal=None,
+                              now=datetime.now(UTC) + timedelta(hours=1))
+
+    async def escalate(db: Any, claims: Any, **kw: Any) -> Composed:
+        return Composed(band="escalate", reason="NO_ANSWER_FOUND")
+
+    monkeypatch.setattr(service, "compose", escalate)
+    first = (await _email_tasks(db))[0]
+    r = await client.post(f"{_SCHEDULED}/{first}:write", cookies=_cookie(env["a"]))
+    assert r.status_code == 422 and r.json()["error_code"] == "EMAIL_NOT_WRITTEN"
+    assert await db.fetchval("SELECT count(*) FROM email_task_drafts") == 0
+
+
+async def test_scheduled_drafts_rbac_isolation_and_erasure(
+    env: dict[str, Any], client: AsyncClient,
+) -> None:
+    from api.agents.data_rights import erase_agent_data
+
+    db, a = env["db"], _claims(env["a"])
+    own = await _setup(db, a, email="own@x.com", owner="agent-a")
+    other = await _setup(db, a, email="other@x.com")
+    later = datetime.now(UTC) + timedelta(hours=1)
+    for cid in (own, other):
+        await planner.create_plan(db, a, contact_id=cid, kind="outbound_manual", goal=None,
+                                  now=later)
+    admin = _cookie(env["a"])
+    agent = _cookie(env["a"], Role.CLIENT_AGENT, "agent-a")
+    by_contact: dict[str, str] = {}
+    for s in (await client.get(_SCHEDULED, cookies=admin)).json():
+        by_contact.setdefault(s["contact_id"], s["task_id"])
+    body = {"subject": "S", "body_text": "Hi,\n\nB."}
+
+    # An agent sees and edits only their own contacts' emails.
+    assert {s["contact_id"] for s in
+            (await client.get(_SCHEDULED, cookies=agent)).json()} == {own}
+    assert (await client.put(f"{_SCHEDULED}/{by_contact[own]}", cookies=agent,
+                             json=body)).status_code == 200
+    for method, suffix in (("put", ""), ("post", ":write"), ("delete", "")):
+        kw: dict[str, Any] = {"json": body} if method == "put" else {}
+        r = await getattr(client, method)(f"{_SCHEDULED}/{by_contact[other]}{suffix}",
+                                          cookies=agent, **kw)
+        assert r.status_code == 404, (method, suffix)
+        # Another tenant can't see or touch them at all.
+        r = await getattr(client, method)(f"{_SCHEDULED}/{by_contact[own]}{suffix}",
+                                          cookies=_cookie(env["b"], subject="admin-b"), **kw)
+        assert r.status_code == 404, (method, suffix)
+    assert (await client.get(_SCHEDULED, cookies=_cookie(env["b"], subject="admin-b"))
+            ).json() == []
+    assert (await client.get(_SCHEDULED, cookies=_cookie(env["a"], Role.VISITOR, "v-1"))
+            ).status_code == 403
+    platform = _cookie(None, Role.PLATFORM_ADMIN, "root")
+    r = await client.get(f"/admin/tenants/{env['a']}/outreach/scheduled-emails", cookies=platform)
+    assert r.status_code == 200 and {s["contact_id"] for s in r.json()} == {own, other}
+
+    await erase_agent_data(db, a, own)  # GDPR erase takes their drafts too
+    assert await db.fetchval("SELECT count(*) FROM email_task_drafts WHERE contact_id = $1",
+                             own) == 0

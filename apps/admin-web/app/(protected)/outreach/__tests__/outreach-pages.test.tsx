@@ -94,6 +94,47 @@ describe("Outreach pages (A8)", () => {
     expect(html).toContain("Hi Jane");
   });
 
+  // Owner 2026-12-16: every lead's scheduled emails sit under Drafts, editable before they go.
+  const upcoming = [
+    { task_id: "k1", contact_id: "c1", contact_name: "Jane Doe", to: "jane@example.com", goal: "follow_up",
+      scheduled_at: "2026-12-18T15:00:00Z", draft: null },
+    { task_id: "k2", contact_id: "c2", contact_name: "Raj Patel", to: "raj@example.com", goal: "re_engage",
+      scheduled_at: "2026-12-21T15:00:00Z",
+      draft: { subject: "Checking in on your roof", body_text: "Hi Raj,\n\nOur edit.", saved: true,
+               saved_by: "u1", saved_at: "2026-12-16T10:00:00Z" } },
+  ];
+
+  it("the Drafts tab lists every lead's scheduled emails", async () => {
+    as("CLIENT_AGENT");
+    backend({ "/emails": [], "/scheduled-emails": upcoming });
+    const html = renderToStaticMarkup(await EmailsPage(params({})));
+    expect(html).toContain("Scheduled emails");
+    expect(html).toContain("Jane Doe");
+    expect(html).toContain("Helpful follow-up");
+    expect(html).toContain("Not opened yet");
+    expect(html).toContain("Saved by your team");
+    expect(html).toContain("/outreach/emails?status=draft&amp;scheduled=k2");
+  });
+
+  it("a saved scheduled email opens with its text; an unopened one is being written", async () => {
+    as("CLIENT_ADMIN");
+    backend({ "/emails": [], "/scheduled-emails": upcoming });
+    const saved = renderToStaticMarkup(await EmailsPage(params({ scheduled: "k2" })));
+    expect(saved).toContain('value="Checking in on your roof"');
+    expect(saved).toContain("this exact text is sent");
+    expect(saved).toContain("Let Rebecca write it");
+    const fresh = renderToStaticMarkup(await EmailsPage(params({ scheduled: "k1" })));
+    expect(fresh).toContain("Rebecca is writing this email");
+  });
+
+  it("other tabs don't show scheduled emails", async () => {
+    as("CLIENT_ADMIN");
+    const fetchSpy = backend({ "/emails": [], "/scheduled-emails": upcoming });
+    const html = renderToStaticMarkup(await EmailsPage(params({ status: "sent" })));
+    expect(html).not.toContain("Scheduled emails");
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes("/scheduled-emails"))).toBe(false);
+  });
+
   it("a call shows its transcript and plays the recording through our proxy (U6)", async () => {
     as("CLIENT_ADMIN");
     const call = {

@@ -78,6 +78,14 @@ export const BAND_LABELS: Record<string, string> = {
   answer: "Answered from your knowledge",
   clarify: "Asked a clarifying question",
   escalate: "Handed to your team",
+  edited: "Edited by your team",
+};
+
+/** Plan step goals, as the team calls those emails. */
+export const EMAIL_GOAL_LABELS: Record<string, string> = {
+  acknowledge: "Thank-you & overview",
+  follow_up: "Helpful follow-up",
+  re_engage: "Final check-in",
 };
 
 /** Email list filter pills (U4), in display order. `undefined` = All. */

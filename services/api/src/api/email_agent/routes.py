@@ -20,15 +20,23 @@ from pydantic import BaseModel, EmailStr, Field, HttpUrl
 
 from api.agents.dispatch import system_claims
 from api.agents.events import emit
+from api.agents.outreach_repository import ScheduledEmail, list_scheduled_emails
 from api.agents.repository import add_suppression, contact_visible
 from api.audit.repository import record_audit
 from api.auth.dependencies import get_platform_admin_actor, require_roles, resolve_tenant_scope
+from api.contacts.repository import get_contact
 from api.email_agent import repository as repo
 from api.email_agent.config_repository import get_email_agent_config, upsert_email_agent_config
 from api.email_agent.inbound import verify_event_signature
 from api.email_agent.inbound_service import handle_events, receive
 from api.email_agent.links import public_url, sign_route, verify_route, verify_unsubscribe
-from api.email_agent.service import approve, discard
+from api.email_agent.service import (
+    approve,
+    discard,
+    save_scheduled_draft,
+    scheduled_email,
+    write_scheduled_draft,
+)
 
 router = APIRouter(prefix="/admin/outreach", tags=["email-agent"])
 tenant_scoped_router = APIRouter(prefix="/admin/tenants/{tenant_id}/outreach",
@@ -192,6 +200,78 @@ def _mount(r: APIRouter, admin: Callable[..., Any], staff: Callable[..., Any]) -
                            metadata={"result": result["status"]},
                            actor_context=get_platform_admin_actor(request))
         return result
+
+    # -- Drafts of scheduled emails (owner, 2026-12-16) ---------------------------------
+
+    async def _scheduled_out(db: Any, claims: AuthClaims,
+                             tasks: list[ScheduledEmail]) -> list[dict[str, Any]]:
+        drafts = await repo.task_drafts(db, claims, [t.task_id for t in tasks])
+        out = []
+        for t in tasks:  # ponytail: a contact lookup per row; fine at the 200-row cap
+            contact = await get_contact(db, claims, t.contact_id)
+            d = drafts.get(t.task_id)
+            out.append({
+                "task_id": t.task_id, "contact_id": t.contact_id, "goal": t.goal,
+                "contact_name": contact.name if contact else None,
+                "to": contact.email.strip().lower() if contact and contact.email else None,
+                "scheduled_at": t.scheduled_at.isoformat(),
+                "draft": None if d is None else {
+                    "subject": d.subject, "body_text": d.body_text, "saved": d.saved_at is not None,
+                    "saved_by": d.saved_by,
+                    "saved_at": d.saved_at.isoformat() if d.saved_at else None},
+            })
+        return out
+
+    async def _visible_task(request: Request, claims: AuthClaims,
+                            task_id: str) -> ScheduledEmail:
+        db = request.app.state.db
+        task = await scheduled_email(db, claims, task_id)
+        if not await contact_visible(db, claims, task.contact_id):
+            raise NotFoundError("Scheduled email not found.", code="EMAIL_NOT_SCHEDULED")
+        return task
+
+    async def _one(request: Request, claims: AuthClaims, task_id: str) -> dict[str, Any]:
+        task = await _visible_task(request, claims, task_id)
+        return (await _scheduled_out(request.app.state.db, claims, [task]))[0]
+
+    @r.get("/scheduled-emails")
+    async def list_scheduled(request: Request,
+                             claims: AuthClaims = Depends(staff)) -> list[dict[str, Any]]:  # noqa: B008
+        db = request.app.state.db
+        tasks = await list_scheduled_emails(db, claims)
+        if claims.role is Role.CLIENT_AGENT:
+            tasks = [t for t in tasks if await contact_visible(db, claims, t.contact_id)]
+        return await _scheduled_out(db, claims, tasks)
+
+    @r.post("/scheduled-emails/{task_id}:write")
+    async def write_scheduled(task_id: str, request: Request,
+                              claims: AuthClaims = Depends(staff)) -> dict[str, Any]:  # noqa: B008
+        await _visible_task(request, claims, task_id)
+        await write_scheduled_draft(request.app.state.db, claims, task_id)
+        return await _one(request, claims, task_id)
+
+    @r.put("/scheduled-emails/{task_id}")
+    async def save_scheduled(task_id: str, body: DraftEdit, request: Request,
+                             claims: AuthClaims = Depends(staff)) -> dict[str, Any]:  # noqa: B008
+        await _visible_task(request, claims, task_id)
+        db = request.app.state.db
+        await save_scheduled_draft(db, claims, task_id, subject=body.subject.strip(),
+                                   body_text=body.body_text.strip())
+        await record_audit(db, claims, action="outreach.scheduled_email_saved",
+                           target_type="outreach_task", target_id=task_id,
+                           actor_context=get_platform_admin_actor(request))
+        return await _one(request, claims, task_id)
+
+    @r.delete("/scheduled-emails/{task_id}")
+    async def reset_scheduled(task_id: str, request: Request,
+                              claims: AuthClaims = Depends(staff)) -> dict[str, Any]:  # noqa: B008
+        await _visible_task(request, claims, task_id)
+        db = request.app.state.db
+        await repo.delete_task_draft(db, claims, task_id)
+        await record_audit(db, claims, action="outreach.scheduled_email_reset",
+                           target_type="outreach_task", target_id=task_id,
+                           actor_context=get_platform_admin_actor(request))
+        return await _one(request, claims, task_id)
 
     @r.post("/emails/{message_id}:discard")
     async def discard_email(message_id: str, request: Request,

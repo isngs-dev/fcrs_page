@@ -137,3 +137,25 @@ async def test_compose_gives_the_model_the_facts_and_finishes_its_text(
     assert "Acme" in system.content and "She couldn't reach them." in system.content
     assert "https://cal.example/acme" in user.content and "Jane" in user.content
     assert seen["closed"]
+
+
+# -- Plain characters only: one curly quote would make the whole text UCS-2 (70 chars a
+# part), so a 306-char text would bill as 5 parts instead of 2 (owner, 2026-12-16).
+
+def test_curly_quotes_dashes_and_emoji_become_plain_characters() -> None:
+    out = sms_text.finish("Hi José, it’s Rebecca — “thanks”… "
+                          "see you at 3 pm \U0001F44B [link] €5", company="Acme")
+    assert out == ("Acme: Hi José, it's Rebecca - \"thanks\"... see you at 3 pm (link) "
+                   "EUR5 Reply STOP to opt out.")
+    assert all(ch in sms_text.GSM_BASIC for ch in out)
+
+
+def test_a_business_name_with_fancy_characters_is_made_plain_too() -> None:
+    out = sms_text.finish("Thanks for your time.", company="Smith’s Roofing ™")
+    assert out.startswith("Smith's Roofing TM: Thanks")
+    assert all(ch in sms_text.GSM_BASIC for ch in out)
+
+
+def test_a_long_fancy_text_still_fits_two_parts() -> None:
+    out = sms_text.finish("Acme — “great” " * 60, company="Acme")
+    assert len(out) <= sms_text.MAX_CHARS and all(ch in sms_text.GSM_BASIC for ch in out)
