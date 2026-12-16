@@ -288,6 +288,7 @@ def create_app() -> FastAPI:
     from api.scheduling.calendly_webhook import router as calendly_webhook_router
     from api.scheduling.manage_routes import router as booking_manage_router
     from api.scheduling.routes import router as scheduling_router
+    from api.sms_agent.routes import public_router as sms_agent_public_router
     from api.tasks.routes import router as tasks_router
     from api.tenants.routes import client_accounts_router
     from api.tenants.routes import router as tenants_router
@@ -326,6 +327,7 @@ def create_app() -> FastAPI:
     app.include_router(call_agent_public_router)
     app.include_router(email_agent_router)
     app.include_router(email_agent_public_router)
+    app.include_router(sms_agent_public_router)  # Telnyx STOP replies (2026-12-15)
     app.include_router(analytics_reports_router)
     app.include_router(audit_router)
     app.include_router(auth_router)

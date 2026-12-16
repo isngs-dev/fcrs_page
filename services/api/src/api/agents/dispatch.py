@@ -47,6 +47,10 @@ async def _handle_event(db: Database, claims: AuthClaims, event: events.ClaimedE
         from api.call_agent.service import after_call  # noqa: PLC0415 -- cycle
 
         return await after_call(db, claims, payload)
+    if event.kind == "sms_follow_up_due":  # after her call / before the meeting (2026-12-15)
+        from api.sms_agent.service import handle_sms_due  # noqa: PLC0415 -- cycle
+
+        return await handle_sms_due(db, claims, payload)
     if event.kind == "inbound_lead_created":
         from api.agents.inbound_leads import handle_inbound_lead  # noqa: PLC0415
 

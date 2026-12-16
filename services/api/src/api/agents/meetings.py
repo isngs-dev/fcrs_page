@@ -16,6 +16,7 @@ from common.db import Database
 from common.errors import ConflictError
 
 from api.agents import planner
+from api.agents.events import emit
 from api.agents.models import AgentTask
 from api.agents.outreach_repository import get_active_plan, has_plan_since, stop_plan
 from api.audit.repository import record_audit
@@ -134,6 +135,10 @@ async def handle_reminder_due(db: Database, claims: AuthClaims, payload: dict[st
     active = await get_active_plan(db, claims, contact_id)
     if active is not None and _kind(active) == "meeting_reminder":
         return "ALREADY_PLANNED"  # the event came twice
+    # And a text alongside the call (owner, 2026-12-15): once per booking, by its key.
+    await emit(db, claims, "sms_follow_up_due", {
+        "contact_id": contact_id, "purpose": "reminder", "dedupe_key": f"reminder:{event.event_id}",
+        "starts_at": event.starts_at.isoformat(), "timezone": event.timezone})
     if active is not None:
         await stop_plan(db, claims, active["plan_id"], reason="meeting_reminder")
     try:

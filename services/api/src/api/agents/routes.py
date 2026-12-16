@@ -53,7 +53,8 @@ _PLATFORM = resolve_tenant_scope(Role.CLIENT_ADMIN)
 
 
 class SettingsBody(BaseModel):
-    enabled_channels: list[Literal["email", "call"]] = Field(default_factory=list, max_length=2)
+    enabled_channels: list[Literal["email", "call", "sms"]] = Field(default_factory=list,
+                                                                     max_length=3)
     email_mode: Literal["auto_send", "draft_for_review"] = "auto_send"
     region_profile: str = "US"
     call_window_start: time = time(9, 0)
@@ -130,6 +131,10 @@ async def _put_settings(request: Request, claims: AuthClaims, body: SettingsBody
         from api.call_agent.service import require_ready as require_call_ready  # noqa: PLC0415
 
         await require_call_ready(db, claims)  # A6: CALL_NOT_READY without a call config
+    if "sms" in body.enabled_channels:
+        from api.sms_agent.service import require_ready as require_sms_ready  # noqa: PLC0415
+
+        await require_sms_ready(db, claims)  # 2026-12-15: SMS_NOT_READY without a sender
     new = AgentSettings(
         **{**body.model_dump(exclude={"identity_gate_enabled"}),
            "enabled_channels": tuple(sorted(set(body.enabled_channels))),

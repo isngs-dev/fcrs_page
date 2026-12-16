@@ -10,7 +10,7 @@ from common.db import Database
 from common.errors import ConflictError, ValidationError
 
 from api.agents import memory, planner
-from api.agents.consent_wording import consent_record
+from api.agents.consent_wording import consent_record, with_texts
 from api.agents.outreach_repository import (
     bring_next_call_forward,
     cancel_channel_tasks,
@@ -155,22 +155,19 @@ async def handle_inbound_lead(db: Database, claims: AuthClaims, payload: dict[st
         except ValidationError:
             pass  # invalid browser zone: calls drop with CONTACT_TIMEZONE_UNKNOWN (H9)
     if payload.get("consents"):  # A10: a form's own evidence (source form/meta)
-        for given in payload["consents"]:
-            await add_consent(
-                db, claims, contact_id, channel=given["channel"], status="granted",
-                basis=given["basis"], source=given["source"], wording=given.get("wording"),
-                wording_version=given.get("wording_version"),
-                evidence={**given.get("evidence", {}), "lead_id": lead.lead_id})
+        records = [{**given, "evidence": {**given.get("evidence", {}), "lead_id": lead.lead_id}}
+                   for given in payload["consents"]]
     else:
-        for channel in channels:
-            record = consent_record(channel, payload["version"])
-            await add_consent(
-                db, claims, contact_id, channel=channel, status="granted",
-                basis=record["basis"], source="widget", wording=record["wording"],
-                wording_version=record["wording_version"],
-                evidence={"lead_id": lead.lead_id, "visitor_id": lead.visitor_id,
-                          "captured_at": payload.get("captured_at"),
-                          "form": payload.get("form")})
+        records = [{**consent_record(channel, payload["version"]), "source": "widget",
+                    "evidence": {"lead_id": lead.lead_id, "visitor_id": lead.visitor_id,
+                                 "captured_at": payload.get("captured_at"),
+                                 "form": payload.get("form")}}
+                   for channel in channels]
+    for record in with_texts(records):  # "call or text" wording: text consent too (2026-12)
+        await add_consent(
+            db, claims, contact_id, channel=record["channel"], status="granted",
+            basis=record["basis"], source=record["source"], wording=record.get("wording"),
+            wording_version=record.get("wording_version"), evidence=record["evidence"])
     replanned = False
     chat_call = "call" in channels and payload.get("form") == "chat"
     if "call" in channels:

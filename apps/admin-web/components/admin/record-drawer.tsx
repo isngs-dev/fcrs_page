@@ -366,7 +366,7 @@ function TimelineEventCard({ item }: { item: TimelineItem }) {
     const actor = typeof data.actor === "string" ? data.actor : null;
     const payload = (data.payload ?? {}) as Record<string, unknown>;
     let summary: string | null = null;
-    if (type === "note") {
+    if (type === "note" || type === "agent_sms_sent") {
       summary = typeof payload.text === "string" ? payload.text : null;
     } else if (type === "stage_change") {
       const from = typeof payload.from_stage === "string" ? payload.from_stage : "?";

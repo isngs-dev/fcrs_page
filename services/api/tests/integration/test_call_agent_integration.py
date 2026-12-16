@@ -4111,3 +4111,71 @@ async def test_the_second_call_waits_for_the_reminder_when_they_have_booked(
                              a)
     assert (task["status"], task["last_error"]) == ("cancelled", "REMINDER_CALL_INSTEAD")
     assert await db.fetchval("SELECT count(*) FROM call_sessions WHERE tenant_id = $1", a) == 0
+
+
+# -- Rebecca's texts (owner, 2026-12-15): one after her call, one an hour before the meeting.
+
+
+async def _texts_due(env: dict[str, Any], tenant: str) -> list[dict[str, Any]]:
+    import json
+
+    rows = await env["db"].fetch("SELECT payload FROM agent_events WHERE tenant_id = $1 "
+                                 "AND kind = 'sms_follow_up_due' ORDER BY created_at", tenant)
+    return [json.loads(r["payload"]) if isinstance(r["payload"], str) else dict(r["payload"])
+            for r in rows]
+
+
+async def test_a_text_follows_her_call(env: dict[str, Any]) -> None:
+    db, a = env["db"], env["a"]
+    spoke, _ = await _form_call(env, a)
+    await _webhook(env, spoke, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, spoke, "Sure, how much is a repair?")
+    await _hangup(env, spoke)
+    await dispatch.dispatch_events(db, limit=20)
+    [due] = await _texts_due(env, a)
+    plan_id = await db.fetchval("SELECT plan_id FROM call_sessions WHERE call_id = $1", spoke)
+    assert due["purpose"] == "after_call" and due["dedupe_key"] == f"after_call:{plan_id}"
+    assert due["outcome"] == "completed"
+    assert await _texts_due(env, env["b"]) == []
+
+
+async def test_a_missed_call_is_followed_by_a_text_too(env: dict[str, Any]) -> None:
+    db, a = env["db"], env["a"]
+    missed, _ = await _form_call(env, a)
+    await _webhook(env, missed, "hangup", {"CallUUID": "uuid-1", "CallStatus": "no-answer"})
+    await dispatch.dispatch_events(db, limit=20)
+    [due] = await _texts_due(env, a)
+    assert due["outcome"] == "no_answer" and due["purpose"] == "after_call"
+
+
+async def test_no_text_after_they_say_stop_on_the_call(env: dict[str, Any]) -> None:
+    db, a = env["db"], env["a"]
+    call_id, _ = await _form_call(env, a)
+    await _webhook(env, call_id, "answer", {"CallUUID": "uuid-1"})
+    await _say(env, call_id, "Stop calling me, take me off your list")
+    await _hangup(env, call_id)
+    await dispatch.dispatch_events(db, limit=20)
+    assert await _texts_due(env, a) == []
+
+
+async def test_the_reminder_also_texts_once_per_booking(env: dict[str, Any]) -> None:
+    from api.agents import meetings
+
+    db, a = env["db"], env["a"]
+    claims = AuthClaims(subject="system", role=Role.CLIENT_ADMIN, tenant_id=a)
+    at = datetime.now(UTC) + timedelta(hours=1)
+    contact_id, event_id = await _booked_contact(env, a, at)
+    assert await meetings.handle_reminder_due(db, claims, {"event_id": event_id}) == "planned"
+    assert await meetings.handle_reminder_due(
+        db, claims, {"event_id": event_id}) == "ALREADY_PLANNED"
+    [due] = await _texts_due(env, a)  # queued once; the dedupe key holds it to one text anyway
+    assert due == {"contact_id": contact_id, "purpose": "reminder",
+                   "dedupe_key": f"reminder:{event_id}", "starts_at": due["starts_at"],
+                   "timezone": "America/New_York"}
+    assert datetime.fromisoformat(due["starts_at"]) == at
+    # Her reminder call itself sends no second "after the call" text.
+    await dispatch.dispatch_due_tasks(db, limit=10)
+    call_id = str(await db.fetchval("SELECT call_id FROM call_sessions WHERE tenant_id = $1", a))
+    await _webhook(env, call_id, "hangup", {"CallUUID": "uuid-1", "CallStatus": "no-answer"})
+    await dispatch.dispatch_events(db, limit=20)
+    assert [d["purpose"] for d in await _texts_due(env, a)] == ["reminder"]

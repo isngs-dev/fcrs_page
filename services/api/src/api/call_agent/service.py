@@ -1773,6 +1773,7 @@ async def after_call(db: Database, claims: AuthClaims, payload: dict[str, Any]) 
         if task is not None:
             await bring_email_forward(db, claims, task["plan_id"], at=datetime.now(UTC),
                                       goal="thank_you", intent=THANK_YOU_INTENT)
+    await _text_after_call(db, claims, session, outcome, summary)
     if outcome == "wrong_number" and session.contact_id:  # A12 F3: that number only
         await cancel_channel_tasks(db, claims, session.contact_id, "call",
                                    reason="WRONG_NUMBER")
@@ -1785,6 +1786,22 @@ async def after_call(db: Database, claims: AuthClaims, payload: dict[str, Any]) 
             and any(t["speaker"] == "caller" for t in turns)):
         await _lead_from_caller(db, claims, session, summary)
     return f"outcome:{outcome}"
+
+
+async def _text_after_call(db: Database, claims: AuthClaims, session: repo.CallSessionRow,
+                           outcome: str | None, summary: str | None) -> None:
+    """Owner 2026-12-15: a text right after her follow-up call on a new enquiry, answered or
+    not -- once per enquiry (``after_call:{plan_id}``), so the day-4 call adds none. Not after
+    the reminder call (that booking has its own text). The sms gate decides the rest."""
+    from api.agents.outreach_repository import get_plan_kind  # noqa: PLC0415
+
+    if (session.direction != "outbound" or not session.plan_id or not session.contact_id
+            or outcome in _STOP_OUTCOMES or outcome == "wrong_number"
+            or await get_plan_kind(db, claims, session.plan_id) != "inbound_auto"):
+        return
+    await emit(db, claims, "sms_follow_up_due", {
+        "contact_id": session.contact_id, "purpose": "after_call",
+        "dedupe_key": f"after_call:{session.plan_id}", "outcome": outcome, "summary": summary})
 
 
 async def _lead_from_caller(db: Database, claims: AuthClaims, session: repo.CallSessionRow,

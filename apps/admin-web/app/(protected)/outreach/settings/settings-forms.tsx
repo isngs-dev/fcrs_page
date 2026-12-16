@@ -96,7 +96,7 @@ export function AgentSettingsForm({ settings }: { settings: AgentSettings }) {
     if (cap === undefined) return setNote({ ok: false, text: "Monthly cap must be a dollar amount, e.g. 150 or 150.00." });
     void save(() =>
       saveAgentSettings({
-        enabled_channels: ["email", "call"].filter((ch) => data.get(`channel_${ch}`) === "on"),
+        enabled_channels: ["email", "call", "sms"].filter((ch) => data.get(`channel_${ch}`) === "on"),
         email_mode: text(data, "email_mode"),
         region_profile: "US",
         call_window_start: text(data, "call_window_start"),
@@ -116,7 +116,7 @@ export function AgentSettingsForm({ settings }: { settings: AgentSettings }) {
   }
 
   return (
-    <Card title="Agent settings" help="Which channels Rebecca may use, when she may call, and the limits she works within.">
+    <Card title="Agent settings" help="Which channels Rebecca may use, when she may call, and the limits she works within. Texts: one right after her call, one an hour before a booked meeting.">
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -127,6 +127,7 @@ export function AgentSettingsForm({ settings }: { settings: AgentSettings }) {
         <div className="flex flex-wrap gap-4">
           <Check name="channel_email" label="Email follow-up" defaultChecked={settings.enabledChannels.includes("email")} />
           <Check name="channel_call" label="AI calls" defaultChecked={settings.enabledChannels.includes("call")} />
+          <Check name="channel_sms" label="Texts (SMS)" defaultChecked={settings.enabledChannels.includes("sms")} />
           <Check name="inbound_auto" label="Follow up new chat leads automatically" defaultChecked={settings.inboundAutoEnabled} />
           <Check name="ask_details" label="Chatbot asks for name, email and number" defaultChecked={settings.identityGateEnabled} />
         </div>

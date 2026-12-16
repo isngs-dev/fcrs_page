@@ -232,6 +232,33 @@ async def test_gate_codes(db: Database) -> None:
     assert blocked >= 9
 
 
+async def test_gate_texts_follow_the_call_rules(db: Database) -> None:
+    """Owner 2026-12-15: a text is a call under the TCPA -- its own consent, the calling
+    window, and a "don't call" on the number stops texts too."""
+    a = _claims()
+    contact_id = await _ready(db, a)
+    assert (await _gate(db, a, contact_id, "sms")).code == "CHANNEL_DISABLED"  # opt-in per client
+    await upsert_agent_settings(db, a, AgentSettings(enabled_channels=("call", "email", "sms")))
+    assert (await _gate(db, a, contact_id, "sms")).code == "NO_CONSENT"  # call consent isn't it
+    await add_consent(db, a, contact_id, channel="sms", status="granted",
+                      basis="express_written_consent", source="widget")
+    assert (await _gate(db, a, contact_id, "sms")).ok
+    night = await _gate(db, a, contact_id, "sms", datetime(2026, 10, 15, 6, 0, tzinfo=UTC))
+    assert night.code == "OUTSIDE_CALLING_WINDOW"
+    # Another tenant can't text this contact.
+    b = _claims()
+    await upsert_agent_settings(db, b, AgentSettings(enabled_channels=("sms",)))
+    assert (await _gate(db, b, contact_id, "sms")).code == "CONTACT_NOT_FOUND"
+    await add_suppression(db, a, channel="call", value="+1 786 823 3553", reason="dnc_request",
+                          source="test")
+    assert (await _gate(db, a, contact_id, "sms")).code == "CONTACT_SUPPRESSED"
+    other = await _contact(db, a, email="t@y.com", phone="2025550100")
+    await add_consent(db, a, other, channel="sms", status="granted",
+                      basis="express_written_consent", source="widget")
+    await add_suppression(db, a, channel="sms", value="2025550100", reason="stop", source="sms")
+    assert (await _gate(db, a, other, "sms")).code == "CONTACT_SUPPRESSED"
+
+
 async def test_gate_cadence_touches_and_attempts(db: Database) -> None:
     a = _claims()
     contact_id = await _ready(db, a)

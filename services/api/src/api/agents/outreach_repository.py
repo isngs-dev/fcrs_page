@@ -142,6 +142,16 @@ async def get_plan_contact_id(db: Database, claims: AuthClaims, plan_id: str) ->
     return str(value) if value is not None else None
 
 
+async def get_plan_kind(db: Database, claims: AuthClaims, plan_id: str) -> str | None:
+    """``inbound_auto``, ``meeting_reminder``, ... (stored in ``outreach_plans.plan``)."""
+    _reject_global(claims)
+    value = await db.fetchval(
+        "SELECT plan->>'kind' FROM outreach_plans WHERE tenant_id = $1 AND plan_id = $2",
+        claims.tenant_id, plan_id,
+    )
+    return str(value) if value is not None else None
+
+
 async def list_plan_tasks(db: Database, claims: AuthClaims, plan_id: str) -> list[TaskRow]:
     _reject_global(claims)
     rows = await db.fetch(

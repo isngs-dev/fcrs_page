@@ -252,6 +252,8 @@ class ApiSettings(Settings):
     email_link_secret: str | None = None
     email_draft_ttl_days: int = 7
     email_cost_micros: int = 0
+    # sms_cost_micros: per-text cost recorded in usage_costs (Telnyx pricing).
+    sms_cost_micros: int = 0
     email_send_timeout_seconds: float = 15.0
 
     # Calling Agent (A6). Per-minute telephony cost written to usage_costs, and

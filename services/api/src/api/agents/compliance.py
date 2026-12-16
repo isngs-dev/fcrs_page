@@ -33,7 +33,7 @@ from api.audit.repository import record_audit
 from api.contacts.repository import get_contact, get_contact_timezone, list_identities
 from api.intake.parsers import phone_zones
 
-Channel = Literal["email", "call"]
+Channel = Literal["email", "call", "sms"]
 # "first_response": the first e-mail to someone who just asked us (A12 F4) -- outreach
 # rules, except the e-mail working hours. "after_call": the thank-you right after a call
 # they took part in -- outreach rules, except the working hours and the gap since that call.
@@ -67,7 +67,7 @@ def consent_allows(channel: str, consent: Consent | None) -> bool:
     consent the contact gave us directly (widget / email reply / on a call)."""
     if consent is None or consent.status != "granted":
         return False
-    if channel != "call":
+    if channel not in ("call", "sms"):  # a text is a call under the TCPA: same consent
         return True
     if consent.basis == "express_written_consent":
         return True
@@ -161,7 +161,10 @@ async def _decide(
         normalised = raw.strip().lower() if channel == "email" else to_e164(raw)
         if normalised:
             values.add(normalised)
-    if await is_suppressed(db, claims, channel=channel, values=sorted(values)):
+    blocked = await is_suppressed(db, claims, channel=channel, values=sorted(values))
+    if channel == "sms" and not blocked:  # "don't call" on the number stops texts too
+        blocked = await is_suppressed(db, claims, channel="call", values=sorted(values))
+    if blocked:
         return _block("CONTACT_SUPPRESSED", channel=channel)
 
     if purpose == "reply":
@@ -182,7 +185,7 @@ async def _decide(
         tz = ZoneInfo(tz_name) if tz_name else None
     except ZoneInfoNotFoundError:
         tz = None
-    if channel == "call":
+    if channel in ("call", "sms"):  # a text keeps the calling window (TCPA quiet hours)
         zones = (tz,) if tz else call_zones(phone_zones(to_e164(contact.phone or "")))
         if not zones:
             return _block("CONTACT_TIMEZONE_UNKNOWN")
