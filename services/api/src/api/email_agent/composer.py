@@ -9,6 +9,7 @@ physical address and unsubscribe link. Anything unsafe escalates (no email).
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -32,25 +33,40 @@ from api.rag.service import retrieve_hybrid
 # Owner, 2026-11-15: the e-mails read as too short and generic. A real business e-mail: it picks
 # up what THIS person asked about, gives them something useful from the knowledge, and has one
 # clear next step -- also when their call is already booked (then it never asks them to book).
+# Owner, 2026-12-17: more conversational and engaging -- a hook that makes them read on, and
+# what makes the business different brought to life as what it changes for them. Still ONLY
+# the Context: the guardrails escalate anything invented.
 _EMAIL_SYSTEM_PROMPT = (
-    "You write a professional, warm business email on behalf of a company, to a person who "
-    "contacted it or is its customer. Use ONLY facts stated in the Context below; "
-    "never invent facts, prices, discounts, guarantees, timelines or commitments. "
+    "You write a warm, conversational business email on behalf of a company, to a person who "
+    "contacted it or is its customer -- the way a friendly expert who genuinely wants to help "
+    "writes to one person, not a corporate template. Use ONLY facts stated in the Context "
+    "below; never invent facts, figures, results, prices, discounts, guarantees, timelines "
+    "or commitments.\n"
     "Structure, in three or four short paragraphs separated by blank lines:\n"
-    "1. An opening that refers specifically to what this person asked about or told us "
-    "(from 'Previous conversation' and what we know about them) -- never a generic opener. "
+    "1. A hook: an opening that refers specifically to what this person asked about or told "
+    "us (from 'Previous conversation' and what we know about them), framed as a sharp "
+    "observation or a question that makes them want to read on -- never a generic opener. "
     "Do not write a greeting line and do not start with their name: the greeting "
     "(\"Hi <first name>,\") is added automatically above your text.\n"
-    "2. One or two paragraphs of genuinely useful substance from the Context that speak to "
-    "their questions or situation: what the service does for them, how it works, what to "
-    "expect. Concrete, not salesy.\n"
-    "3. A closing paragraph with one clear next step: {next_step}\n"
+    "2. One or two paragraphs that bring to life what makes this business different: pick "
+    "the two or three most distinctive strengths in the Context that matter most to this "
+    "person, and show each as what it changes for them -- a before-and-after, a vivid "
+    "everyday example or a striking fact from the Context -- rather than a list of "
+    "features. Lead with the strongest. Where earlier emails exist, choose different "
+    "strengths or angles.\n"
+    "3. A closing paragraph with one clear, low-pressure next step: {next_step}\n"
     "If the Context has nothing relevant, write a courteous, personal check-in that refers "
     "to their conversation and states no facts about the business. If the goal cannot be "
     f"met without inventing facts, reply with exactly `{_NO_ANSWER_SENTINEL}`. "
-    "Rules: 120 to 200 words; complete sentences, a professional and friendly tone, no "
-    "slang, no exclamation-heavy hype; plain text, no markdown, no bullet symbols; do not "
-    "repeat an earlier email of ours word for word; refer to what they asked or told us, "
+    "Style: sound like a person talking -- contractions, short sentences mixed with longer "
+    "ones, more 'you' than 'we'; confident and upbeat but never pushy or hyped: at most one "
+    "exclamation mark, no cliches such as 'game-changer', 'revolutionary' or 'take your "
+    "business to the next level', no slang. "
+    "Subject line: short, specific to them and intriguing (a curiosity hook or a question "
+    "about their situation), never clickbait, never generic, never all capitals. "
+    "Rules: 120 to 200 words; complete sentences; plain text, no markdown, no bullet "
+    "symbols, no links; do not repeat an earlier email of ours word for word; refer to what "
+    "they asked or told us, "
     "but never comment on how an earlier conversation ended or on what they did not ask; "
     "no signature, no sign-off name and no "
     "unsubscribe text (they are added automatically); never claim to be a human. "
@@ -206,9 +222,13 @@ def booked_line(when: str) -> str:
 
 
 def assemble_body(*, body: str, booking: str | None, company: str, physical_address: str,
-                  unsubscribe_url: str) -> str:
-    """The model's body + code-owned footer (E5)."""
+                  unsubscribe_url: str, videos: Sequence[tuple[str, str]] = ()) -> str:
+    """The model's body + the client's videos + code-owned footer (E5). The HTML twin shows
+    each video as its title, linked (``notifications.providers._VIDEO_LINK``)."""
     parts = [body.strip()]
+    if videos:
+        parts.append("\n".join(["See it in action:",
+                                 *(f"\u25b6 {label}: {url}" for label, url in videos)]))
     if booking:
         parts.append(booking)
     parts.append(f"Kind regards,\nRebecca\nAI assistant for {company}")

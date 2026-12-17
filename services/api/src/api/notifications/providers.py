@@ -76,6 +76,8 @@ _URL_RE = re.compile(r"https?://[^\s<>\"']+")
 # "Label: <long signed address>" in the plain text -> just "Label" as the HTML link (the
 # plain-text part keeps the address: there it can't be a link). Owner, 2026-11-04 / 11-19.
 _LABELLED_LINK = re.compile(r'(Manage your booking|Unsubscribe): <a href="([^"]+)">[^<]+</a>')
+# A client video in an email, "\u25b6 Title: <url>" -> "\u25b6 Title", linked (2026-12-17).
+_VIDEO_LINK = re.compile(r'(?m)^\u25b6 ([^<\n]+?): <a href="([^"]+)">[^<]+</a>$')
 
 
 def _text_to_html(text: str) -> str:
@@ -89,6 +91,7 @@ def _text_to_html(text: str) -> str:
             out += [html.escape(block[last:match.start()]), f'<a href="{url}">{url}</a>']
             last = match.end()
         linked = "".join([*out, html.escape(block[last:])])
+        linked = _VIDEO_LINK.sub('\u25b6 <a href="\\2">\\1</a>', linked)
         return _LABELLED_LINK.sub(r'<a href="\2">\1</a>', linked)
 
     paragraphs = [linkify(block).replace("\n", "<br>\n") for block in text.strip().split("\n\n")]

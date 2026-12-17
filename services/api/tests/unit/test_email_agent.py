@@ -379,3 +379,46 @@ async def test_the_model_is_told_not_to_write_the_greeting(
     result, provider = await _compose(monkeypatch, "SUBJECT: Your roof\n\nJane, hello there.", ["x"])
     assert "Do not write a greeting line" in provider.prompts[0][0].content
     assert result.body == "Hi Jane,\n\nHello there."
+
+
+# -- Owner 2026-12-17: conversational emails; a client's videos ---------------------------
+
+
+async def test_the_email_is_conversational_intriguing_and_brings_the_usps_to_life(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    _, provider = await _compose(monkeypatch, "SUBJECT: Your roof\n\nHi Jane, hello.", ["x"])
+    system = provider.prompts[0][0].content
+    assert "conversational" in system and "hook" in system
+    assert "what makes this business different" in system
+    assert "what it changes for them" in system  # benefits, not a feature list
+    assert "intriguing" in system  # the subject line
+    assert "at most one exclamation mark" in system  # engaging, never hype
+    assert "ONLY facts stated in the Context" in system  # grounding unchanged
+
+
+_VIDEOS = (("Watch the 20-second tour", "https://vimeo.com/1"),
+           ("See it in a real job", "https://vimeo.com/2"))
+
+
+def test_a_clients_videos_are_code_owned_and_follow_the_text() -> None:
+    body = composer.assemble_body(body="Hi Jane,\n\nHello.", booking="Book: https://cal.com/x",
+                                  company="Acme", physical_address="1 Main St",
+                                  unsubscribe_url="https://u/1", videos=_VIDEOS)
+    block = ("See it in action:\n▶ Watch the 20-second tour: https://vimeo.com/1\n"
+             "▶ See it in a real job: https://vimeo.com/2")
+    assert block in body
+    assert body.index("Hello.") < body.index(block) < body.index("Book:")
+    plain = composer.assemble_body(body="Hi Jane,\n\nHello.", booking=None, company="Acme",
+                                   physical_address="1 Main St", unsubscribe_url="https://u/1")
+    assert "See it in action" not in plain  # no videos set: nothing added
+
+
+def test_a_video_shows_as_its_title_linked_in_html() -> None:
+    from dataclasses import replace
+
+    body = composer.assemble_body(body="Hi Jane,\n\nHello.", booking=None, company="Acme",
+                                  physical_address="1 Main St", unsubscribe_url="https://u/1",
+                                  videos=_VIDEOS)
+    html = sendgrid_payload(replace(_EMAIL, body_text=body))["content"][1]["value"]
+    assert '▶ <a href="https://vimeo.com/1">Watch the 20-second tour</a>' in html
+    assert ">https://vimeo.com/1<" not in html

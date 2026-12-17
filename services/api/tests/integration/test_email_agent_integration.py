@@ -446,6 +446,50 @@ async def test_cc_addresses_are_set_kept_and_tenant_scoped(
     assert got["cc_addresses"] == []
 
 
+async def test_a_clients_videos_are_set_kept_sent_and_tenant_scoped(
+        env: dict[str, Any], client: AsyncClient) -> None:
+    """Owner 2026-12-17: the client's videos go in every follow-up email; no one else's."""
+    db, mailer, a = env["db"], env["mailer"], env["a"]
+    admin, agent = _cookie(a), _cookie(a, Role.CLIENT_AGENT, "agent-a")
+    videos = [{"label": "Watch the 20-second tour", "url": "https://vimeo.com/1256154555"},
+              {"label": "See it in a real job", "url": "https://vimeo.com/1256154554"}]
+    body = {"provider": "sendgrid", "from_address": "rebecca@mail.acme.com", "from_name": "Acme",
+            "api_key": "SG.secret-value", "video_links": videos}
+    assert (await client.put("/admin/outreach/email-config", json=body,
+                             cookies=agent)).status_code == 403
+    r = await client.put("/admin/outreach/email-config", json=body, cookies=admin)
+    assert r.status_code == 200 and r.json()["video_links"] == videos
+    rest = {k: v for k, v in body.items() if k not in ("video_links", "api_key")}
+    r = await client.put("/admin/outreach/email-config", json=rest, cookies=admin)
+    assert r.json()["video_links"] == videos  # left out: kept
+    for bad in ([{"label": "x", "url": "http://vimeo.com/1"}],  # https only
+                [{"label": "", "url": "https://vimeo.com/1"}],
+                [{"label": "a\nb", "url": "https://vimeo.com/1"}],
+                [{"label": f"v{i}", "url": f"https://vimeo.com/{i}"} for i in range(4)]):
+        assert (await client.put("/admin/outreach/email-config", cookies=admin,
+                                 json={**rest, "video_links": bad})).status_code == 422
+
+    claims = _claims(a)
+    contact_id = await _setup(db, claims, lead=True)  # re-saves the config: videos kept
+    await _plan_and_dispatch(db, claims, contact_id, datetime.now(UTC))
+    [email] = mailer.sent
+    assert ("See it in action:\n▶ Watch the 20-second tour: https://vimeo.com/1256154555\n"
+            "▶ See it in a real job: https://vimeo.com/1256154554") in email.body_text
+
+    # Tenant B: none of A's videos.
+    b = _claims(env["b"], subject="admin-b")
+    await upsert_email_agent_config(db, b, provider="sendgrid", from_address="r@b.com",
+                                    from_name="B", reply_to=None, booking_url=None,
+                                    enabled=True, api_key="SG.b")
+    got = (await client.get("/admin/outreach/email-config",
+                            cookies=_cookie(env["b"], subject="admin-b"))).json()
+    assert got["video_links"] == []
+    # An empty list clears A's.
+    r = await client.put("/admin/outreach/email-config", cookies=admin,
+                         json={**rest, "video_links": []})
+    assert r.json()["video_links"] == []
+
+
 async def test_email_config_and_settings_rbac(env: dict[str, Any], client: AsyncClient) -> None:
     a = env["a"]
     admin, agent = _cookie(a), _cookie(a, Role.CLIENT_AGENT, "agent-a")

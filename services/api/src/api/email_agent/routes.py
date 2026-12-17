@@ -44,6 +44,11 @@ tenant_scoped_router = APIRouter(prefix="/admin/tenants/{tenant_id}/outreach",
 public_router = APIRouter(prefix="/public/email", tags=["email-agent"])
 
 
+class VideoLink(BaseModel):
+    label: str = Field(min_length=1, max_length=80, pattern=r"^[^\r\n]*\S[^\r\n]*$")
+    url: str = Field(max_length=500, pattern=r"^https://[^\s<>\"']+$")
+
+
 class EmailConfigBody(BaseModel):
     provider: Literal["sendgrid", "smtp"]
     from_address: EmailStr
@@ -59,6 +64,8 @@ class EmailConfigBody(BaseModel):
     event_webhook_public_key: str | None = Field(default=None, max_length=500)
     # The client's team, copied on every email to a lead. Omitted = keep the stored list.
     cc_addresses: list[EmailStr] | None = Field(default=None, max_length=5)
+    # Owner 2026-12-17: videos added after the text of every follow-up email. Omitted = keep.
+    video_links: list[VideoLink] | None = Field(default=None, max_length=3)
 
 
 def _config_out(config: Any, tenant_id: str | None = None) -> dict[str, Any]:
@@ -69,7 +76,8 @@ def _config_out(config: Any, tenant_id: str | None = None) -> dict[str, Any]:
            "booking_url": config.booking_url, "has_api_key": config.has_api_key,
            "enabled": config.enabled, "reply_domain": config.reply_domain,
            "has_event_key": bool(config.event_webhook_public_key),
-           "cc_addresses": list(config.cc_addresses)}
+           "cc_addresses": list(config.cc_addresses),
+           "video_links": [{"label": label, "url": url} for label, url in config.video_links]}
     if tenant_id is not None:  # the two URLs to paste into SendGrid (A3 F1/F12)
         token = sign_route(tenant_id)
         out["inbound_parse_url"] = public_url(f"/public/email/inbound/{token}")
@@ -143,7 +151,9 @@ def _mount(r: APIRouter, admin: Callable[..., Any], staff: Callable[..., Any]) -
             reply_domain=body.reply_domain.lower() if body.reply_domain else None,
             event_webhook_public_key=event_key or None,
             cc_addresses=(list(dict.fromkeys(str(a).lower() for a in body.cc_addresses))
-                          if body.cc_addresses is not None else None))
+                          if body.cc_addresses is not None else None),
+            video_links=([{"label": v.label.strip(), "url": v.url} for v in body.video_links]
+                         if body.video_links is not None else None))
         config = await get_email_agent_config(db, claims)
         if config is not None and config.provider == "sendgrid" and not config.has_api_key:
             raise ValidationError("SendGrid needs an API key.", code="EMAIL_CONFIG_INVALID")

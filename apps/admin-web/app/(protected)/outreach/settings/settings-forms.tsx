@@ -185,6 +185,20 @@ export function ccList(raw: string): string[] {
   return raw.split(/[\s,;]+/).filter(Boolean);
 }
 
+/** The videos box: one "Title | link" per line; a bare link gets a plain title. */
+export function videoList(raw: string): { label: string; url: string }[] {
+  return raw
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const bar = line.indexOf("|");
+      return bar < 0
+        ? { label: "Watch the video", url: line }
+        : { label: line.slice(0, bar).trim(), url: line.slice(bar + 1).trim() };
+    });
+}
+
 export function EmailConfigForm({ config }: { config: EmailConfig }) {
   const { busy, note, save } = useSave();
 
@@ -200,6 +214,7 @@ export function EmailConfigForm({ config }: { config: EmailConfig }) {
         booking_url: optional(data, "booking_url"),
         reply_domain: optional(data, "reply_domain"),
         cc_addresses: ccList(text(data, "cc_addresses")),
+        video_links: videoList(text(data, "video_links")),
         // Blank keeps the stored key (backend A8 rule); only a new value replaces it.
         ...(text(data, "event_key") ? { event_webhook_public_key: text(data, "event_key") } : {}),
         enabled: data.get("enabled") === "on",
@@ -238,6 +253,14 @@ export function EmailConfigForm({ config }: { config: EmailConfig }) {
           </Field>
           <Field label="CC on every email (optional, up to 5, comma-separated)">
             <Input name="cc_addresses" defaultValue={(config.ccAddresses ?? []).join(", ")} />
+          </Field>
+          <Field label="Videos in every follow-up email (optional, up to 3; one per line: Title | https://link)">
+            <Textarea
+              name="video_links"
+              rows={3}
+              defaultValue={(config.videoLinks ?? []).map((v) => `${v.label} | ${v.url}`).join("\n")}
+              className="text-[13px]"
+            />
           </Field>
           <Field label="Booking link (optional)">
             <Input name="booking_url" type="url" defaultValue={config.bookingUrl ?? ""} />

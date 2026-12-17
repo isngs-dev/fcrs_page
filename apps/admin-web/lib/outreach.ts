@@ -149,6 +149,8 @@ export interface EmailConfig {
   hasEventKey?: boolean;
   /** The client's team, CC'd on every email Rebecca sends a lead. */
   ccAddresses?: string[];
+  /** Videos added after the text of every follow-up email (title, link), up to 3. */
+  videoLinks?: { label: string; url: string }[];
   inboundParseUrl?: string;
   eventWebhookUrl?: string;
 }
