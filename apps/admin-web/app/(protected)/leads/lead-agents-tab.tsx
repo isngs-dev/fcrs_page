@@ -5,7 +5,7 @@
  */
 import Link from "next/link";
 import { takeOver, type LeadActivity, type LeadQualification, type Result } from "@/lib/outreach";
-import { callHref, formatDuration, formatWhen, humanize } from "@/lib/outreach-format";
+import { callHref, emailHref, formatDuration, formatWhen, humanize } from "@/lib/outreach-format";
 import { ActionButton } from "@/app/(protected)/outreach/action-button";
 
 const MEMORY_LABELS: Record<string, string> = {
@@ -73,10 +73,6 @@ export function ScoreSection({ q }: { q: LeadQualification }) {
 /** The Emails/Calls pages exist only in a client workspace, so a PLATFORM_ADMIN
  * (`tenantId` set) sees an email as plain text instead of a dead link; calls
  * have a platform page (`callHref`). */
-function MaybeLink({ href, tenantId, children }: { href: string; tenantId?: string; children: React.ReactNode }) {
-  return tenantId ? <span className="truncate">{children}</span> : <Link href={href} className="truncate">{children}</Link>;
-}
-
 export function AgentsTab({
   result,
   tenantId,
@@ -181,10 +177,10 @@ export function AgentsTab({
           <ul className="flex flex-col gap-1 text-[12.5px]">
             {activity.emails.map((m) => (
               <li key={m.messageId} className="flex justify-between gap-2">
-                <MaybeLink tenantId={tenantId} href={`/outreach/emails?status=all&email=${encodeURIComponent(m.messageId)}`}>
+                <Link href={emailHref(m.messageId, tenantId, leadId)} className="truncate">
                   {m.direction === "inbound" ? "↩ " : ""}
                   {m.subject || "(no subject)"}
-                </MaybeLink>
+                </Link>
                 <span className="shrink-0 text-muted-foreground">{humanize(m.status)}</span>
               </li>
             ))}

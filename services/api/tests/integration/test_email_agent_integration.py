@@ -562,6 +562,12 @@ async def test_review_queue_rbac_and_isolation(env: dict[str, Any], client: Asyn
     platform = _cookie(None, Role.PLATFORM_ADMIN, "root")
     r = await client.get(f"/admin/tenants/{env['a']}/outreach/emails", cookies=platform)
     assert r.status_code == 200 and len(r.json()) == 2
+    # Owner, 2026-12-18: a platform admin opens one email from a lead's Agents tab --
+    # through that chatbot's route only; another chatbot's route can't reach it.
+    r = await client.get(f"/admin/tenants/{env['a']}/outreach/emails/{drafts[own]}", cookies=platform)
+    assert r.status_code == 200 and r.json()["body_text"]
+    assert (await client.get(f"/admin/tenants/{env['b']}/outreach/emails/{drafts[own]}",
+                             cookies=platform)).status_code == 404
 
 
 # -- Scheduled email drafts (owner, 2026-12-16) -------------------------------------------

@@ -397,7 +397,9 @@ describe("Lead drawer Agents tab (U11)", () => {
             contactId: "c1",
             plan: { planId: "p1", status: "active", stopReason: null, createdAt: "2026-10-19T10:00:00Z", tasks: [] },
             consents: [],
-            emails: [],
+            emails: [{ messageId: "m-5", threadId: "th", contactId: "c1", status: "sent", band: null, direction: "outbound",
+              from: "a@x.com", to: "b@y.com", subject: "Your Google Ads enquiry", classification: null, handledAction: null,
+              lastError: null, approvedBy: null, createdAt: "2026-10-19T10:00:00Z", sentAt: "2026-10-19T10:00:00Z" }],
             calls: [{ callId: "call-9", direction: "outbound", contactId: "c1", fromE164: "+15550000000", toE164: "+15551234567",
               status: "completed", outcome: "no_answer", hasRecording: false, recordingConsent: false, transferReason: null,
               summary: null, sentiment: null, createdAt: "2026-10-19T10:00:00Z", durationS: 12 }],
@@ -410,6 +412,9 @@ describe("Lead drawer Agents tab (U11)", () => {
     expect(html).toContain("No answer");
     expect(html).not.toContain("/outreach/calls");
     expect(html).toContain('href="/clients/t-1/calls/call-9?lead=lead-1"');
+    // Owner, 2026-12-18: the lead's emails open too, on the platform admin's email page.
+    expect(html).not.toContain("/outreach/emails");
+    expect(html).toContain('href="/clients/t-1/emails/m-5?lead=lead-1"');
   });
 });
 

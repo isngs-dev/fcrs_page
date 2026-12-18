@@ -302,8 +302,8 @@ export async function listEmails(status?: string) {
   return call<EmailMessage[], "emails">("emails", `/emails${q({ status, limit: "100" })}`);
 }
 
-export async function getEmail(messageId: string) {
-  return call<EmailMessage, "email">("email", `/emails/${id(messageId)}`);
+export async function getEmail(messageId: string, tenantId?: string) {
+  return call<EmailMessage, "email">("email", scoped(`/emails/${id(messageId)}`, tenantId));
 }
 
 export async function saveDraft(messageId: string, subject: string, bodyText: string) {

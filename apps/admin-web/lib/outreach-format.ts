@@ -159,6 +159,15 @@ export function percent(rate: number | null | undefined): string {
   return rate === null || rate === undefined ? "—" : `${(rate * 100).toFixed(rate < 0.1 && rate > 0 ? 1 : 0)}%`;
 }
 
+/** Where one of Rebecca's emails is read: the Emails page in a client workspace, or a
+ * platform admin's per-client email page (which closes back to `leadId`). */
+export function emailHref(messageId: string, tenantId?: string, leadId?: string): string {
+  const email = encodeURIComponent(messageId);
+  if (!tenantId) return `/outreach/emails?status=all&email=${email}`;
+  const back = leadId ? `?lead=${encodeURIComponent(leadId)}` : "";
+  return `/clients/${encodeURIComponent(tenantId)}/emails/${email}${back}`;
+}
+
 /** Where a call's transcript lives: the Calls page in a client workspace, or a
  * platform admin's per-client call page (which closes back to `leadId`). */
 export function callHref(callId: string, tenantId?: string, leadId?: string): string {
