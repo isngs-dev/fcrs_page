@@ -46,7 +46,7 @@ describe("RecordDrawer -- D4 degradation disclosure (MANDATORY, highest-value te
     expect(html).toMatch(/bookings/);
     // The notice appears before the item text in document order.
     const noticeIndex = html.indexOf("incomplete");
-    const itemIndex = html.indexOf("conversation");
+    const itemIndex = html.indexOf("Conversation"); // an unknown kind is shown readable (2026-12-18)
     expect(noticeIndex).toBeGreaterThan(-1);
     expect(itemIndex).toBeGreaterThan(noticeIndex);
   });
@@ -225,5 +225,55 @@ describe("RecordDrawer -- timeline pagination (scope item 10)", () => {
     );
 
     expect(html).not.toMatch(/Load older/i);
+  });
+});
+
+describe("RecordDrawer -- what happened, in plain words (owner, 2026-12-18)", () => {
+  function activity(type: string, payload: Record<string, unknown> | null, actor = "system:agents") {
+    return { kind: "lead_activity", occurredAt: "2026-12-15T05:08:00Z", id: type, data: { type, actor, payload } };
+  }
+
+  it("names what the agent did and who did it, never the internal codes", () => {
+    const result = okResult({
+      items: [
+        activity("agent_email_sent", { summary: "Email sent: Your roof inspection" }),
+        activity("agent_call_completed", { outcome: "voicemail", summary: "Left a short message." }),
+        activity("agent_sms_sent", { text: "Hi Jane, thanks for calling." }),
+        activity("agent_email_needs_human", { classification: "complaint", reason: "Unhappy with the quote" }),
+        activity("intake_form_answers", { roof_type: "Shingle", budget: "$10k" }, "system:intake"),
+        activity("identified_in_chat", { field: "email" }, "visitor"),
+        activity("stage_change", { from_stage: "captured", to_stage: "sales_qualified" }, "system:leads"),
+        { kind: "booking", occurredAt: "2026-12-15T05:08:00Z", id: "b1",
+          data: { source: "web_form", status: "confirmed", starts_at: "2026-12-20T15:00:00Z" } },
+      ],
+    });
+
+    const html = renderToStaticMarkup(
+      <RecordDrawer subject={{ kind: "lead", id: "lead-1", name: "Jane", secondary: null }}
+        result={result} onClose={() => {}} loadOlderHref={null} />
+    );
+
+    for (const text of ["Rebecca sent an email", "Your roof inspection", "Rebecca called", "Voicemail",
+      "Rebecca sent a text", "Reply needs your team", "Unhappy with the quote", "Filled in the contact form",
+      "Roof type: Shingle", "Gave their email in the chat", "Stage changed to Sales qualified",
+      "Contact form", "Confirmed"]) {
+      expect(html).toContain(text);
+    }
+    for (const code of ["agent_email_sent", "agent_call_completed", "agent_sms_sent", "agent_email_needs_human",
+      "intake_form_answers", "identified_in_chat", "system:agents", "system:intake", "web_form",
+      "sales_qualified", "Signals"]) {
+      expect(html).not.toContain(code);
+    }
+  });
+
+  it("an activity type it doesn't know is still made readable", () => {
+    const html = renderToStaticMarkup(
+      <RecordDrawer subject={{ kind: "lead", id: "lead-1", name: "Jane", secondary: null }}
+        result={okResult({ items: [activity("agent_follow_up_logged", { summary: "Checked in" })] })}
+        onClose={() => {}} loadOlderHref={null} />
+    );
+    expect(html).toContain("Follow up logged");
+    expect(html).toContain("Checked in");
+    expect(html).not.toContain("agent_follow_up_logged");
   });
 });

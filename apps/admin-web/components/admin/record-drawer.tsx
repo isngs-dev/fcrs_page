@@ -30,6 +30,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
 import type { TimelineFetchResult, TimelineItem } from "@/lib/timeline";
+import { humanize, sourceLabel } from "@/lib/outreach-format";
 import { cn } from "@/lib/utils";
 
 export interface RecordDrawerSubject {
@@ -319,22 +320,19 @@ function timelineItemLabel(item: TimelineItem): string {
   const data = item.data ?? {};
   if (item.kind === "lead_activity") {
     const type = typeof data.type === "string" ? data.type : "";
-    switch (type) {
-      case "stage_change": {
-        const to = typeof data.to_stage === "string" ? data.to_stage : undefined;
-        const payload = (data.payload ?? {}) as Record<string, unknown>;
-        const toStage = to ?? (typeof payload.to_stage === "string" ? payload.to_stage : "?");
-        return `Stage changed to ${toStage}`;
-      }
-      case "note":
-        return "Note added";
-      case "assignment":
-        return "Lead assigned";
-      case "converted_to_contact":
-        return "Converted to contact";
-      default:
-        return type || "lead_activity";
+    const payload = (data.payload ?? {}) as Record<string, unknown>;
+    if (type === "stage_change") {
+      const to = typeof data.to_stage === "string" ? data.to_stage : undefined;
+      const toStage = to ?? (typeof payload.to_stage === "string" ? payload.to_stage : null);
+      return toStage ? `Stage changed to ${humanize(toStage)}` : "Stage changed";
     }
+    if (type === "identified_in_chat") {
+      const field = typeof payload.field === "string" ? payload.field : null;
+      return field ? `Gave their ${field} in the chat` : "Gave their details in the chat";
+    }
+    // Owner, 2026-12-18: what happened in plain words; an unknown agent_* type drops the
+    // "agent" prefix and is made readable, never shown as a code.
+    return ACTIVITY_TITLES[type] ?? (type ? humanize(type.replace(/^agent_/, "")) : "Activity");
   }
   if (item.kind === "booking") return "Meeting booked";
   if (item.kind === "notification") {
@@ -342,7 +340,34 @@ function timelineItemLabel(item: TimelineItem): string {
     return channel ? `${capitalize(channel)} sent` : "Notification sent";
   }
   if (item.kind === "message") return "Conversation message";
-  return item.kind;
+  return humanize(item.kind);
+}
+
+const ACTIVITY_TITLES: Record<string, string> = {
+  note: "Note added",
+  assignment: "Lead assigned",
+  converted_to_contact: "Converted to contact",
+  agent_email_sent: "Rebecca sent an email",
+  agent_call_completed: "Rebecca called",
+  agent_sms_sent: "Rebecca sent a text",
+  agent_email_needs_human: "Reply needs your team",
+  intake_form_answers: "Filled in the contact form",
+  booked_a_call: "Booked a call",
+  crm_sync: "Sent to your CRM",
+};
+
+/** Who did it, in plain words -- "system:agents" means nothing to an admin. */
+function actorLabel(actor: string): string {
+  if (actor === "system:agents") return "Rebecca (AI agent)";
+  if (actor === "system:intake") return "Contact form";
+  if (actor === "system:crm") return "CRM sync";
+  if (actor === "visitor") return "The visitor";
+  if (actor === "system" || actor.startsWith("system:")) return "Automatic";
+  return actor;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 function formatDateTime(iso: string): string {
@@ -366,20 +391,40 @@ function TimelineEventCard({ item }: { item: TimelineItem }) {
     const actor = typeof data.actor === "string" ? data.actor : null;
     const payload = (data.payload ?? {}) as Record<string, unknown>;
     let summary: string | null = null;
+    let chips: string[] = [];
     if (type === "note" || type === "agent_sms_sent") {
-      summary = typeof payload.text === "string" ? payload.text : null;
+      summary = text(payload.text);
     } else if (type === "stage_change") {
-      const from = typeof payload.from_stage === "string" ? payload.from_stage : "?";
-      const to = typeof payload.to_stage === "string" ? payload.to_stage : "?";
-      summary = `Moved from ${from} to ${to}`;
+      const from = typeof payload.from_stage === "string" ? humanize(payload.from_stage) : "?";
+      const to = typeof payload.to_stage === "string" ? humanize(payload.to_stage) : "?";
+      summary = [`Moved from ${from} to ${to}`, text(payload.reason)].filter(Boolean).join(". ");
     } else if (type === "assignment") {
       const agentId = typeof payload.agent_id === "string" ? payload.agent_id : null;
       summary = agentId ? `Assigned to ${agentId}` : "Unassigned";
+    } else if (type === "agent_email_sent") {
+      summary = text(payload.summary)?.replace(/^Email sent:\s*/, "Subject: ") ?? null;
+    } else if (type === "agent_call_completed") {
+      chips = text(payload.outcome) ? [humanize(String(payload.outcome))] : [];
+      summary = text(payload.summary);
+    } else if (type === "agent_email_needs_human") {
+      chips = text(payload.classification) ? [humanize(String(payload.classification))] : [];
+      summary = text(payload.reason);
+    } else if (type === "intake_form_answers") {
+      summary = Object.entries(payload)
+        .filter(([, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean")
+        .map(([k, v]) => `${humanize(k)}: ${String(v)}`)
+        .join("\n") || null;
+    } else if (type === "booked_a_call") {
+      summary = text(payload.starts_at) ? `Scheduled for ${formatDateTime(String(payload.starts_at))}` : null;
+    } else if (type === "crm_sync") {
+      chips = [text(payload.connector), text(payload.status)].filter((v): v is string => Boolean(v)).map(humanize);
+    } else {
+      summary = text(payload.summary);
     }
     return (
       <TbLCard>
-        {actor ? <OwnerRow actor={actor} /> : null}
-        <SignalsRow chips={type ? [type] : []} />
+        {actor ? <OwnerRow actor={actorLabel(actor)} /> : null}
+        <SignalsRow chips={chips} />
         <SummaryText text={summary} />
       </TbLCard>
     );
@@ -391,7 +436,7 @@ function TimelineEventCard({ item }: { item: TimelineItem }) {
     const startsAt = typeof data.starts_at === "string" ? data.starts_at : null;
     return (
       <TbLCard>
-        <SignalsRow chips={[source, status].filter((v): v is string => Boolean(v))} />
+        <SignalsRow chips={[source && sourceLabel(source), status && humanize(status)].filter((v): v is string => Boolean(v))} />
         <SummaryText text={startsAt ? `Scheduled for ${formatDateTime(startsAt)}` : null} />
       </TbLCard>
     );
@@ -403,7 +448,7 @@ function TimelineEventCard({ item }: { item: TimelineItem }) {
     const subject = typeof data.subject === "string" ? data.subject : null;
     return (
       <TbLCard>
-        <SignalsRow chips={[channel, status].filter((v): v is string => Boolean(v))} />
+        <SignalsRow chips={[channel && humanize(channel), status && humanize(status)].filter((v): v is string => Boolean(v))} />
         <SummaryText text={subject} />
       </TbLCard>
     );
@@ -416,7 +461,7 @@ function TimelineEventCard({ item }: { item: TimelineItem }) {
     const conversationId = typeof data.conversation_id === "string" ? data.conversation_id : null;
     return (
       <TbLCard>
-        <SignalsRow chips={[role, truncated ? "Truncated" : null].filter((v): v is string => Boolean(v))} />
+        <SignalsRow chips={[role && (ROLE_LABELS[role] ?? humanize(role)), truncated ? "Truncated" : null].filter((v): v is string => Boolean(v))} />
         <SummaryText text={content} clamp />
         {conversationId ? (
           <Link
@@ -451,6 +496,8 @@ function TimelineEventCard({ item }: { item: TimelineItem }) {
   );
 }
 
+const ROLE_LABELS: Record<string, string> = { user: "Visitor", visitor: "Visitor", assistant: "Chatbot", bot: "Chatbot" };
+
 function TbLCard({ children }: { children: React.ReactNode }) {
   return (
     <div className="mt-3 rounded-[12px] border border-border bg-card p-[14px]">
@@ -477,7 +524,7 @@ function SignalsRow({ chips }: { chips: string[] }) {
   if (chips.length === 0) return null;
   return (
     <div className="mb-[11px] flex items-center justify-between gap-2 text-[12.5px]">
-      <span className="text-muted-foreground">Signals</span>
+      <span className="text-muted-foreground">Details</span>
       <span className="flex flex-wrap justify-end gap-1.5">
         {chips.map((label) => (
           <span
@@ -497,7 +544,7 @@ function SummaryText({ text, clamp }: { text: string | null; clamp?: boolean }) 
   return (
     <div>
       <p className="mb-[2px] text-[12.5px] text-muted-foreground">Summary</p>
-      <p className={cn("text-[12.5px] leading-[1.5]", clamp && "line-clamp-3")}>{text}</p>
+      <p className={cn("whitespace-pre-line text-[12.5px] leading-[1.5]", clamp && "line-clamp-3")}>{text}</p>
     </div>
   );
 }

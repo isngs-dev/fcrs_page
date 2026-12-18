@@ -17,7 +17,7 @@ const ROW = {
 
 describe("performance split by source / campaign (plan 2.5)", () => {
   it("names lead sources plainly and keeps unknown ones readable", () => {
-    expect(sourceLabel("web_form")).toBe("Website form");
+    expect(sourceLabel("web_form")).toBe("Contact form");
     expect(sourceLabel("chat_identity")).toBe("Chat");
     expect(sourceLabel("booking")).toBe("Booking");
     expect(sourceLabel("meta_api")).toBe("Facebook");
@@ -28,7 +28,7 @@ describe("performance split by source / campaign (plan 2.5)", () => {
   it("shows each segment's leads, meetings, qualified and hand-offs", () => {
     const html = renderToStaticMarkup(<SegmentTable title="By source" rows={[ROW]} label={sourceLabel} />);
     expect(html).toContain("By source");
-    expect(html).toContain("Website form");
+    expect(html).toContain("Contact form");
     expect(html).toContain(">4<");
     expect(html).toContain("2 (50%)");
     expect(html).toContain("3 (75%)");

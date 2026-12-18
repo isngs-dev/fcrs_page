@@ -22,7 +22,7 @@ const REASONS: Record<string, string> = {
 };
 
 const SOURCES: Record<string, string> = {
-  web_form: "Website form",
+  web_form: "Contact form",
   meta_email: "Meta e-mail",
   meta_api: "Meta Lead Ads",
 };

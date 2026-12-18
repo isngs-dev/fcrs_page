@@ -485,7 +485,7 @@ describe("Status, performance, exceptions (A13)", () => {
     expect(html).toContain("Meeting → opportunity");
     expect(html).toContain("Cost per attended meeting");
     expect(html).toContain("By source");
-    expect(html).toContain("Website form");
+    expect(html).toContain("Contact form");
     expect(html).toContain("By campaign");
   });
 
