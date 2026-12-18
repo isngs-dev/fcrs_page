@@ -28,6 +28,7 @@ from api.conversation_store.repository import (
     get_messages,
     list_conversations,
 )
+from api.leads.repository import get_lead_names_by_visitor_ids
 from api.rag.repository import resolve_chunks
 from api.voice_agent.repository import list_voice_call_conversation_ids
 
@@ -55,6 +56,8 @@ class ConversationListItem(BaseModel):
     summary: str | None
     # The conversation includes an AI voice agent call ("Call Us").
     has_voice_call: bool = False
+    # The name the visitor gave the chatbot (their lead), else None (owner, 2026-12-18).
+    visitor_name: str | None = None
 
 
 class ConversationListResponse(BaseModel):
@@ -96,6 +99,8 @@ class ConversationDetailResponse(BaseModel):
     ended_at: datetime | None
     summary: str | None
     messages: list[MessageResponse]
+    # The name the visitor gave the chatbot (their lead), else None (owner, 2026-12-18).
+    visitor_name: str | None = None
 
 
 def _to_list_item(row: ConversationSummaryRow) -> ConversationListItem:
@@ -180,9 +185,12 @@ async def _list_conversations(
         await list_voice_call_conversation_ids(db, claims, [r.conversation_id for r in rows])
         if rows else set()
     )
+    names = await get_lead_names_by_visitor_ids(
+        db, claims, sorted({r.visitor_id for r in rows if r.visitor_id}))
     items = [_to_list_item(r) for r in rows]
     for item in items:
         item.has_voice_call = item.conversation_id in voice_ids
+        item.visitor_name = names.get(item.visitor_id) if item.visitor_id else None
     return ConversationListResponse(
         items=items,
         total=total,
@@ -249,6 +257,9 @@ async def _get_conversation_detail(
         )
 
     messages = await get_messages(db, claims, conversation_id)
+    names = (await get_lead_names_by_visitor_ids(db, claims, [conv.visitor_id])
+             if conv.visitor_id else {})
+    visitor_name = names.get(conv.visitor_id) if conv.visitor_id else None
 
     _log.info(
         "conversation viewed",
@@ -267,6 +278,7 @@ async def _get_conversation_detail(
         started_at=conv.started_at,
         ended_at=conv.ended_at,
         summary=conv.summary,
+        visitor_name=visitor_name,
         messages=[
             MessageResponse(
                 message_id=m.message_id,

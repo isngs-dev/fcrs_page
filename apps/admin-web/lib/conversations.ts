@@ -47,6 +47,8 @@ export interface ConversationListItem {
   summary: string | null;
   /** Includes an AI voice agent ("Call Us") call. */
   hasVoiceCall: boolean;
+  /** The name the visitor gave the chatbot, else null. */
+  visitorName: string | null;
 }
 
 interface ConversationListItemResponseBody {
@@ -59,6 +61,7 @@ interface ConversationListItemResponseBody {
   message_count: number;
   summary: string | null;
   has_voice_call?: boolean;
+  visitor_name?: string | null;
 }
 
 interface ConversationListResponseBody {
@@ -108,6 +111,7 @@ function toConversationListItem(body: ConversationListItemResponseBody): Convers
     status: body.status,
     channel: body.channel,
     visitorId: body.visitor_id,
+    visitorName: body.visitor_name ?? null,
     startedAt: body.started_at,
     endedAt: body.ended_at,
     messageCount: body.message_count,
@@ -234,6 +238,8 @@ export interface ConversationDetail {
   endedAt: string | null;
   summary: string | null;
   messages: ConversationMessage[];
+  /** The name the visitor gave the chatbot, else null. */
+  visitorName: string | null;
 }
 
 interface ConversationDetailResponseBody {
@@ -244,6 +250,7 @@ interface ConversationDetailResponseBody {
   ended_at: string | null;
   summary: string | null;
   messages: MessageResponseBody[];
+  visitor_name?: string | null;
 }
 
 export type ConversationDetailResult =
@@ -272,6 +279,7 @@ function toConversationDetail(body: ConversationDetailResponseBody): Conversatio
     endedAt: body.ended_at,
     summary: body.summary,
     messages: body.messages.map(toConversationMessage),
+    visitorName: body.visitor_name ?? null,
   };
 }
 

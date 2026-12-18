@@ -16,6 +16,7 @@ Data model (migration 0014, ``email_verdict``/``email_verdict_reason``/
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -227,6 +228,28 @@ async def get_lead_email_by_visitor_id(
         visitor_id,
     )
     return str(row["email"]) if row is not None else None
+
+
+async def get_lead_names_by_visitor_ids(
+    db: Database,
+    claims: AuthClaims,
+    visitor_ids: Sequence[str],
+) -> dict[str, str]:
+    """The name each visitor gave (their newest named lead), tenant-scoped -- it labels
+    their chats in the console (owner, 2026-12-18). Visitors who never gave one are absent."""
+    _reject_global(claims)
+    if not visitor_ids:
+        return {}
+
+    rows = await db.fetch(
+        "SELECT DISTINCT ON (visitor_id) visitor_id, name FROM leads "
+        "WHERE tenant_id = $1 AND visitor_id = ANY($2::text[]) "
+        "AND coalesce(btrim(name), '') <> '' "
+        "ORDER BY visitor_id, created_at DESC",
+        claims.tenant_id,
+        list(visitor_ids),
+    )
+    return {str(r["visitor_id"]): str(r["name"]).strip() for r in rows}
 
 
 async def get_lead_id_by_visitor_id(

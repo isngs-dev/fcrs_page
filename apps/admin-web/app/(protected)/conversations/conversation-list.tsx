@@ -54,7 +54,7 @@ export function ConversationList({
       {items.map((item) => {
         const selected = item.conversationId === selectedConversationId;
         const badge = statusBadgeStyle(item.status);
-        const label = visitorLabel(item.visitorId);
+        const label = visitorLabel(item.visitorId, item.visitorName);
         return (
           <li
             key={item.conversationId}
@@ -76,7 +76,7 @@ export function ConversationList({
               className="flex min-h-[44px] gap-[11px] px-4 py-[13px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             >
               <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-[#e4ece3] text-[10px] font-bold text-primary">
-                {initialsFromVisitor(item.visitorId)}
+                {initialsFromVisitor(item.visitorId, item.visitorName)}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2">

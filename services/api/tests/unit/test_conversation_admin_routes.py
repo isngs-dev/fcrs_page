@@ -50,6 +50,11 @@ class _StubDatabase:
         # (tenant_id, chunk_id) -> content -- backs resolve_chunks' knowledge_chunks lookup.
         self._chunks: dict[tuple[str, str], str] = {}
         self.resolve_chunks_calls: list[tuple[str, ...]] = []
+        # (tenant_id, visitor_id, name) -- the leads a chat captured, newest last.
+        self._leads: list[tuple[str, str, str | None]] = []
+
+    def seed_lead(self, *, tenant_id: str, visitor_id: str, name: str | None) -> None:
+        self._leads.append((tenant_id, visitor_id, name))
 
     def seed_conversation(
         self,
@@ -191,6 +196,13 @@ class _StubDatabase:
                 }
                 for r in rows
             ]
+        if "FROM LEADS" in q and "VISITOR_ID = ANY($2" in q:
+            # get_lead_names_by_visitor_ids: each visitor's newest named lead, this tenant
+            names: dict[str, str] = {}
+            for t, v, n in self._leads:
+                if t == args[0] and v in args[1] and n:
+                    names[v] = n
+            return [{"visitor_id": v, "name": n} for v, n in names.items()]
         if "FROM KNOWLEDGE_CHUNKS" in q:
             # resolve_chunks: WHERE chunk_id = ANY($1::text[]) AND tenant_id = $2
             self.resolve_chunks_calls.append(tuple(str(a) for a in args))
@@ -852,3 +864,52 @@ async def test_conversation_detail_includes_source_count(app: Any, db: _StubData
     messages = {m["message_id"]: m for m in response.json()["messages"]}
     assert messages["m-user"]["source_count"] == 0
     assert messages["m-bot"]["source_count"] == 3
+
+
+# -- Owner 2026-12-18: the visitor's name heads the transcript -----------------------------
+
+
+async def test_conversation_detail_names_the_visitor_from_their_lead(
+        app: Any, db: _StubDatabase) -> None:
+    db.seed_conversation(tenant_id=_TENANT_ID, conversation_id="conv-named")
+    visitor = db._conversations[(_TENANT_ID, "conv-named")]["visitor_id"]
+    db.seed_lead(tenant_id=_TENANT_ID, visitor_id=visitor, name="Jane Doe")
+    db.seed_lead(tenant_id=_OTHER_TENANT_ID, visitor_id=visitor, name="Someone Else")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/admin/conversations/conv-named",
+                                    cookies={"access_token": _token(Role.CLIENT_AGENT)})
+
+    assert response.status_code == 200
+    assert response.json()["visitor_name"] == "Jane Doe"
+
+
+async def test_conversation_detail_without_a_name_says_so(app: Any, db: _StubDatabase) -> None:
+    db.seed_conversation(tenant_id=_TENANT_ID, conversation_id="conv-anon")
+    visitor = db._conversations[(_TENANT_ID, "conv-anon")]["visitor_id"]
+    # Another tenant's lead for the same visitor id never names this tenant's chat.
+    db.seed_lead(tenant_id=_OTHER_TENANT_ID, visitor_id=visitor, name="Someone Else")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/admin/conversations/conv-anon",
+                                    cookies={"access_token": _token(Role.CLIENT_ADMIN)})
+
+    assert response.status_code == 200
+    assert response.json()["visitor_name"] is None
+
+
+async def test_conversation_list_names_each_visitor_who_gave_a_name(
+        app: Any, db: _StubDatabase) -> None:
+    db.seed_conversation(tenant_id=_TENANT_ID, conversation_id="conv-jane", visitor_id="v-jane")
+    db.seed_conversation(tenant_id=_TENANT_ID, conversation_id="conv-anon", visitor_id="v-anon")
+    db.seed_lead(tenant_id=_TENANT_ID, visitor_id="v-jane", name="Jane Doe")
+    # Another tenant's lead for the same visitor id never names this tenant's chat.
+    db.seed_lead(tenant_id=_OTHER_TENANT_ID, visitor_id="v-anon", name="Someone Else")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/admin/conversations",
+                                    cookies={"access_token": _token(Role.CLIENT_AGENT)})
+
+    assert response.status_code == 200
+    names = {i["conversation_id"]: i["visitor_name"] for i in response.json()["items"]}
+    assert names == {"conv-jane": "Jane Doe", "conv-anon": None}

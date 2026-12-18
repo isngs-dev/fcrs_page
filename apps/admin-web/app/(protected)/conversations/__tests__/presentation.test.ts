@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  conversationTitle,
   formatDateTime,
   initialsFromVisitor,
   lastActivityAt,
@@ -34,6 +35,11 @@ describe("initialsFromVisitor", () => {
     expect(initialsFromVisitor("4821")).toBe("48");
   });
 
+  it("uses the initials of the name the visitor gave", () => {
+    expect(initialsFromVisitor("4821", "jane doe")).toBe("JD");
+    expect(initialsFromVisitor("4821", "Rima")).toBe("R");
+  });
+
   it("falls back to '?' for a null visitor id", () => {
     expect(initialsFromVisitor(null)).toBe("?");
   });
@@ -50,6 +56,11 @@ describe("visitorLabel", () => {
 
   it("labels a null visitor id as anonymous rather than fabricating a name", () => {
     expect(visitorLabel(null)).toBe("Anonymous visitor");
+  });
+
+  it("uses the name the visitor gave, when there is one", () => {
+    expect(visitorLabel("4821", "Jane Doe")).toBe("Jane Doe");
+    expect(visitorLabel("4821", "  ")).toBe("Visitor 4821");
   });
 });
 
@@ -99,5 +110,17 @@ describe("formatDateTime", () => {
   it("formats a valid ISO timestamp without throwing", () => {
     expect(() => formatDateTime("2026-07-19T12:00:00Z")).not.toThrow();
     expect(formatDateTime("2026-07-19T12:00:00Z")).not.toBe("2026-07-19T12:00:00Z");
+  });
+});
+
+describe("conversationTitle", () => {
+  it("names the conversation after the visitor when they gave a name", () => {
+    expect(conversationTitle({ visitorName: "Jane Doe", startedAt: "2026-12-10T02:34:00Z" })).toBe("Jane Doe");
+  });
+
+  it("falls back to when it started when no name was given", () => {
+    const startedAt = "2026-12-10T02:34:00Z";
+    expect(conversationTitle({ visitorName: null, startedAt })).toBe(formatDateTime(startedAt));
+    expect(conversationTitle({ visitorName: "  ", startedAt })).toBe(formatDateTime(startedAt));
   });
 });

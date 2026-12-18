@@ -26,7 +26,7 @@
  * Reply-bar decision (D13) unchanged -- see `page.tsx`'s header comment for
  * the endpoint evidence; still rendered, still `disabled`, still honest.
  */
-import { formatDateTime, statusBadgeStyle } from "@/app/(protected)/conversations/presentation";
+import { conversationTitle, formatDateTime, statusBadgeStyle } from "@/app/(protected)/conversations/presentation";
 import { MessageSources } from "@/app/(protected)/conversations/message-sources";
 import { shouldShowSourcesAffordance } from "@/app/(protected)/conversations/message-sources-presentation";
 import { getMessageSources, type ConversationDetail, type MessageSourcesResult } from "@/lib/conversations";
@@ -142,8 +142,8 @@ export function TranscriptPane({
       <div className="flex items-center gap-3 border-b border-border bg-card px-5 py-3.5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <p className="truncate font-mono text-[15px] font-semibold text-foreground">
-              {conversation.conversationId}
+            <p className="truncate text-[15px] font-semibold text-foreground" title={conversation.conversationId}>
+              {conversationTitle(conversation)}
             </p>
             <span
               className="flex h-5 items-center gap-1 rounded-[5px] px-2 text-[10px] font-bold"

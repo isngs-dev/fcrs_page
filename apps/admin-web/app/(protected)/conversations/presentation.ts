@@ -44,7 +44,9 @@ export function statusBadgeStyle(status: string): BadgeStyle {
 
 /** Two-letter initials for the visitor avatar chip. A `null` id (fully
  * anonymous visitor) falls back to "?" rather than throwing. */
-export function initialsFromVisitor(visitorId: string | null): string {
+export function initialsFromVisitor(visitorId: string | null, visitorName?: string | null): string {
+  const words = visitorName?.trim().split(/\s+/).filter(Boolean) ?? [];
+  if (words.length > 0) return words.slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   if (!visitorId) return "?";
   const trimmed = visitorId.trim();
   if (trimmed.length === 0) return "?";
@@ -52,9 +54,10 @@ export function initialsFromVisitor(visitorId: string | null): string {
 }
 
 /** Display label for a conversation row -- `visitorId` when present,
- * otherwise a generic "Anonymous visitor" (never fabricate a name; the
- * backend has no visitor-name field at all). */
-export function visitorLabel(visitorId: string | null): string {
+ * otherwise a generic "Anonymous visitor". The name the visitor gave the chatbot
+ * wins when there is one (owner, 2026-12-18); a name is never made up. */
+export function visitorLabel(visitorId: string | null, visitorName?: string | null): string {
+  if (visitorName?.trim()) return visitorName.trim();
   return visitorId ? `Visitor ${visitorId}` : "Anonymous visitor";
 }
 
@@ -103,3 +106,9 @@ function formatDateTime(iso: string): string {
 }
 
 export { formatDateTime };
+
+/** The transcript's heading: the name the visitor gave, else when the chat started
+ * (owner, 2026-12-18 -- the raw conversation id meant nothing to the team). */
+export function conversationTitle(c: { visitorName?: string | null; startedAt: string }): string {
+  return c.visitorName?.trim() || formatDateTime(c.startedAt);
+}
