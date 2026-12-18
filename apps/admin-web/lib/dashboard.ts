@@ -10,7 +10,7 @@ import { listLeads, type LeadListItem, type LeadsResult } from "@/lib/leads";
 export const DASHBOARD_STAGES = [
   { key: "captured", label: "Captured" },
   { key: "qualified", label: "Qualified" },
-  { key: "contacted", label: "Contacted" },
+  { key: "contacted", label: "In conversation" },
   { key: "converted", label: "Converted" },
 ] as const;
 

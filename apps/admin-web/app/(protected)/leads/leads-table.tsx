@@ -24,7 +24,7 @@ import type { Role } from "@/lib/auth";
 import type { LeadListItem, LeadSortDirection, LeadSortKey } from "@/lib/leads";
 import { initialsFromName, scoreChipStyle, stageBadgeStyle } from "@/lib/leads";
 import { TableCard, TableHeadCell, TableCell, TableRow } from "@/components/admin/table-card";
-import { OUTREACH_STATUSES } from "@/lib/outreach-format";
+import { OUTREACH_STATUSES, leadStageLabel } from "@/lib/outreach-format";
 import { Chip } from "@/components/admin/chip";
 import { ColumnFilterMenu, type ColumnFilterOption } from "@/components/admin/column-filter-menu";
 import { ColumnSortLink } from "@/components/admin/column-sort-link";
@@ -137,7 +137,7 @@ function filterOptions(
     return [
       { label: "All stages", values: { stage: undefined }, active: !current },
       ...["captured", "qualified", "contacted", "converted", "disqualified"].map((stage) => ({
-        label: titleCase(stage), values: { stage }, active: current === stage,
+        label: leadStageLabel(stage), values: { stage }, active: current === stage,
       })),
     ];
   }

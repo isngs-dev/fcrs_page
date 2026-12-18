@@ -30,7 +30,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
 import type { TimelineFetchResult, TimelineItem } from "@/lib/timeline";
-import { humanize, sourceLabel } from "@/lib/outreach-format";
+import { humanize, leadStageLabel, sourceLabel } from "@/lib/outreach-format";
 import { cn } from "@/lib/utils";
 
 export interface RecordDrawerSubject {
@@ -249,6 +249,9 @@ function TimelineBody({
 }) {
   const { data } = result;
   const failedSources = Object.entries(data.sources).filter(([, s]) => s.state !== "ok");
+  // Numbering needs the lead's oldest email on screen; with older items still unloaded
+  // the steps would be wrong, so each email keeps the plain title until then.
+  const emailSteps = loadOlderHref ? new Map<TimelineItem, string>() : emailStepTitles(data.items);
 
   return (
     <div className="flex flex-col gap-4">
@@ -279,6 +282,7 @@ function TimelineBody({
             <TimelineRow
               key={`${item.kind}-${item.id}`}
               item={item}
+              title={emailSteps.get(item)}
               index={index}
               isLast={index === data.items.length - 1}
             />
@@ -324,7 +328,7 @@ function timelineItemLabel(item: TimelineItem): string {
     if (type === "stage_change") {
       const to = typeof data.to_stage === "string" ? data.to_stage : undefined;
       const toStage = to ?? (typeof payload.to_stage === "string" ? payload.to_stage : null);
-      return toStage ? `Stage changed to ${humanize(toStage)}` : "Stage changed";
+      return toStage ? `Stage changed to ${leadStageLabel(toStage)}` : "Stage changed";
     }
     if (type === "identified_in_chat") {
       const field = typeof payload.field === "string" ? payload.field : null;
@@ -341,6 +345,26 @@ function timelineItemLabel(item: TimelineItem): string {
   }
   if (item.kind === "message") return "Conversation message";
   return humanize(item.kind);
+}
+
+const ORDINALS = ["", "second ", "third ", "fourth ", "fifth ", "sixth ", "seventh ", "eighth ", "ninth ", "tenth "];
+
+function isEmailSent(item: TimelineItem): boolean {
+  return item.kind === "lead_activity" && item.data?.type === "agent_email_sent";
+}
+
+/** Owner, 2026-12-18: Rebecca's emails read step by step -- the first email, then a
+ * follow-up, then the second follow-up -- instead of the same title repeated. Items
+ * arrive newest first, so steps are counted from the end of the list. */
+export function emailStepTitles(items: TimelineItem[]): Map<TimelineItem, string> {
+  const titles = new Map<TimelineItem, string>();
+  const emails = items.filter(isEmailSent).reverse();
+  emails.forEach((item, step) => {
+    if (step === 0) titles.set(item, "Rebecca sent the first email");
+    else if (step < ORDINALS.length) titles.set(item, `Rebecca sent a ${ORDINALS[step - 1]}follow-up email`);
+    else titles.set(item, `Rebecca sent follow-up email ${step}`);
+  });
+  return titles;
 }
 
 const ACTIVITY_TITLES: Record<string, string> = {
@@ -395,8 +419,8 @@ function TimelineEventCard({ item }: { item: TimelineItem }) {
     if (type === "note" || type === "agent_sms_sent") {
       summary = text(payload.text);
     } else if (type === "stage_change") {
-      const from = typeof payload.from_stage === "string" ? humanize(payload.from_stage) : "?";
-      const to = typeof payload.to_stage === "string" ? humanize(payload.to_stage) : "?";
+      const from = typeof payload.from_stage === "string" ? leadStageLabel(payload.from_stage) : "?";
+      const to = typeof payload.to_stage === "string" ? leadStageLabel(payload.to_stage) : "?";
       summary = [`Moved from ${from} to ${to}`, text(payload.reason)].filter(Boolean).join(". ");
     } else if (type === "assignment") {
       const agentId = typeof payload.agent_id === "string" ? payload.agent_id : null;
@@ -549,7 +573,17 @@ function SummaryText({ text, clamp }: { text: string | null; clamp?: boolean }) 
   );
 }
 
-function TimelineRow({ item, index, isLast }: { item: TimelineItem; index: number; isLast: boolean }) {
+function TimelineRow({
+  item,
+  title,
+  index,
+  isLast,
+}: {
+  item: TimelineItem;
+  title?: string;
+  index: number;
+  isLast: boolean;
+}) {
   return (
     <li className="relative flex gap-[14px]">
       <div className="flex flex-col items-center">
@@ -557,7 +591,7 @@ function TimelineRow({ item, index, isLast }: { item: TimelineItem; index: numbe
         {isLast ? null : <span aria-hidden className="mt-1 w-[1.5px] flex-1 bg-[var(--row-line)]" />}
       </div>
       <div className={cn("min-w-0 flex-1", isLast ? "pb-0" : "pb-[22px]")}>
-        <p className="text-[14px] font-semibold text-foreground">{timelineItemLabel(item)}</p>
+        <p className="text-[14px] font-semibold text-foreground">{title ?? timelineItemLabel(item)}</p>
         <p className="mt-0.5 text-[11.5px] text-muted-foreground">{formatRelative(item.occurredAt)}</p>
         <TimelineEventCard item={item} />
       </div>

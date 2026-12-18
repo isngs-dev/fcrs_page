@@ -253,7 +253,7 @@ describe("RecordDrawer -- what happened, in plain words (owner, 2026-12-18)", ()
         result={result} onClose={() => {}} loadOlderHref={null} />
     );
 
-    for (const text of ["Rebecca sent an email", "Your roof inspection", "Rebecca called", "Voicemail",
+    for (const text of ["Rebecca sent the first email", "Your roof inspection", "Rebecca called", "Voicemail",
       "Rebecca sent a text", "Reply needs your team", "Unhappy with the quote", "Filled in the contact form",
       "Roof type: Shingle", "Gave their email in the chat", "Stage changed to Sales qualified",
       "Contact form", "Confirmed"]) {
@@ -275,5 +275,33 @@ describe("RecordDrawer -- what happened, in plain words (owner, 2026-12-18)", ()
     expect(html).toContain("Follow up logged");
     expect(html).toContain("Checked in");
     expect(html).not.toContain("agent_follow_up_logged");
+  });
+
+  function email(id: string, subject: string) {
+    return { kind: "lead_activity", occurredAt: "2026-12-15T05:08:00Z", id,
+      data: { type: "agent_email_sent", actor: "system:agents", payload: { summary: `Email sent: ${subject}` } } };
+  }
+  // Newest first, as the timeline endpoint returns them.
+  const emails = [email("e4", "Re: D"), email("e3", "Re: C"), email("e2", "Re: B"), email("e1", "A")];
+
+  it("Rebecca's emails read step by step: first email, follow-up, second follow-up", () => {
+    const html = renderToStaticMarkup(
+      <RecordDrawer subject={{ kind: "lead", id: "lead-1", name: "Jane", secondary: null }}
+        result={okResult({ items: emails })} onClose={() => {}} loadOlderHref={null} />
+    );
+    const order = ["Rebecca sent a third follow-up email", "Rebecca sent a second follow-up email",
+      "Rebecca sent a follow-up email", "Rebecca sent the first email"].map((t) => html.indexOf(t));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).not.toContain("Rebecca sent an email");
+  });
+
+  it("with older items still unloaded, emails are not numbered (the first email may not be on screen)", () => {
+    const html = renderToStaticMarkup(
+      <RecordDrawer subject={{ kind: "lead", id: "lead-1", name: "Jane", secondary: null }}
+        result={okResult({ items: emails })} onClose={() => {}} loadOlderHref="/leads?lead=lead-1&before=x" />
+    );
+    expect(html).toContain("Rebecca sent an email");
+    expect(html).not.toContain("first email");
   });
 });

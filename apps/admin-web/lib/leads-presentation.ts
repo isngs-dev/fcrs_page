@@ -90,7 +90,7 @@ export interface BadgeStyle {
 const STAGE_BADGES: Record<string, BadgeStyle> = {
   captured: { label: "CAPTURED", bg: "#eeebe3", fg: "#3d4540" },
   qualified: { label: "QUALIFIED", bg: "#e4ece3", fg: "#1f4b3a" },
-  contacted: { label: "CONTACTED", bg: "#f6e7dc", fg: "#9a4a1e" },
+  contacted: { label: "IN CONVERSATION", bg: "#f6e7dc", fg: "#9a4a1e" },
   converted: { label: "CONVERTED", bg: "#e5efe7", fg: "#2e6a46" },
   disqualified: { label: "DISQUALIFIED", bg: "#f8e6e0", fg: "#b3452f" },
 };

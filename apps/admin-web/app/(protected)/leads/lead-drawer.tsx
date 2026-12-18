@@ -50,7 +50,7 @@ import { RecordDrawerTimelinePanel } from "@/components/admin/record-drawer";
 import { cn } from "@/lib/utils";
 import { TABS, type Tab } from "@/app/(protected)/leads/lead-drawer-tabs";
 import { AgentsTab, type LeadActivityResult } from "@/app/(protected)/leads/lead-agents-tab";
-import { callHref, formatDuration, formatWhen, humanize, sourceLabel } from "@/lib/outreach-format";
+import { callHref, formatDuration, formatWhen, humanize, leadStageLabel, sourceLabel } from "@/lib/outreach-format";
 import type { CallSummary } from "@/lib/outreach";
 
 const TAB_LABELS: Record<Tab, string> = {
@@ -82,7 +82,7 @@ const initialNoteState: AddNoteState = { status: "idle" };
  */
 function buildSummary(lead: LeadDetail): string {
   const assignment = lead.assignedAgentId ? `assigned to ${lead.assignedAgentId}` : "unassigned";
-  return `This lead is ${humanize(lead.stage).toLowerCase()} and ${assignment}. Captured via ${sourceLabel(lead.source).toLowerCase()}.`;
+  return `This lead is ${leadStageLabel(lead.stage).toLowerCase()} and ${assignment}. Captured via ${sourceLabel(lead.source).toLowerCase()}.`;
 }
 
 interface LeadDrawerProps {
@@ -366,7 +366,7 @@ function DetailsTab({ lead }: { lead: LeadDetail }) {
     ["Email", lead.email],
     ["Phone", lead.phone ?? "—"],
     ["Status", humanize(lead.status)],
-    ["Stage", humanize(lead.stage)],
+    ["Stage", leadStageLabel(lead.stage)],
     ["Score", lead.qualificationScore !== null ? String(lead.qualificationScore) : "—"],
     ["Source", sourceLabel(lead.source)],
     ["Assigned agent", lead.assignedAgentId ?? "— Unassigned"],

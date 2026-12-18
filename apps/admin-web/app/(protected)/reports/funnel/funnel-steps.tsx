@@ -17,7 +17,7 @@ import type { FunnelReport } from "@/lib/reports";
 const STAGE_LABELS: Record<string, string> = {
   captured: "Captured",
   qualified: "Qualified",
-  contacted: "Contacted",
+  contacted: "In conversation",
   converted: "Converted",
 };
 

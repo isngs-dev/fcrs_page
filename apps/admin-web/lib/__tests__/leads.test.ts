@@ -446,7 +446,7 @@ describe("stageBadgeStyle", () => {
   it("returns the Pine & Clay progression for each canonical stage (sand, sage, clay, green, red)", () => {
     expect(stageBadgeStyle("captured")).toEqual({ label: "CAPTURED", bg: "#eeebe3", fg: "#3d4540" });
     expect(stageBadgeStyle("qualified")).toEqual({ label: "QUALIFIED", bg: "#e4ece3", fg: "#1f4b3a" });
-    expect(stageBadgeStyle("contacted")).toEqual({ label: "CONTACTED", bg: "#f6e7dc", fg: "#9a4a1e" });
+    expect(stageBadgeStyle("contacted")).toEqual({ label: "IN CONVERSATION", bg: "#f6e7dc", fg: "#9a4a1e" });
     expect(stageBadgeStyle("converted")).toEqual({ label: "CONVERTED", bg: "#e5efe7", fg: "#2e6a46" });
     expect(stageBadgeStyle("disqualified")).toEqual({
       label: "DISQUALIFIED",

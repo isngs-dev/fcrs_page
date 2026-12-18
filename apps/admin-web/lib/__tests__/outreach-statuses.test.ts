@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OUTREACH_STATUSES } from "@/lib/outreach-format";
+import { OUTREACH_STATUSES, leadStageLabel } from "@/lib/outreach-format";
 
 describe("lead statuses (plan 2.4)", () => {
   it("lists the whole journey in pipeline order, matching the API", () => {
@@ -32,5 +32,11 @@ describe("lead statuses (plan 2.4)", () => {
     expect(label.won).toBe("Won");
     expect(label.lost).toBe("Lost");
     expect(label.disqualified).toBe("Disqualified");
+  });
+
+  it("calls the contacted stage 'In conversation' and keeps the other stages readable", () => {
+    expect(leadStageLabel("contacted")).toBe("In conversation");
+    expect(leadStageLabel("qualified")).toBe("Qualified");
+    expect(leadStageLabel("captured")).toBe("Captured");
   });
 });

@@ -6,6 +6,10 @@
 import { OUTREACH_STATUSES } from "@/lib/outreach-format";
 import { FilterPills } from "@/app/(protected)/outreach/outreach-ui";
 
+/** Owner, 2026-12-18: statuses with no pill of their own. Their leads still count in
+ * "All" and still show their status in the table; only the filter button is gone. */
+const NO_PILL = new Set(["engaged", "nurture", "opportunity", "disqualified", "human_handoff", "opted_out"]);
+
 export function JourneyPills({
   counts,
   active,
@@ -30,7 +34,7 @@ export function JourneyPills({
       active={active}
       pills={[
         { label: `All (${total})`, href: href() },
-        ...OUTREACH_STATUSES.map((s) => ({
+        ...OUTREACH_STATUSES.filter((s) => !NO_PILL.has(s.value)).map((s) => ({
           label: `${s.label} (${counts[s.value] ?? 0})`,
           value: s.value,
           href: href(s.value),

@@ -73,6 +73,11 @@ export function humanize(value: string | null | undefined): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** A lead's stage in plain words. Owner, 2026-12-18: "contacted" reads "In conversation". */
+export function leadStageLabel(stage: string | null | undefined): string {
+  return stage === "contacted" ? "In conversation" : humanize(stage);
+}
+
 /** The composer's confidence band (A2) in plain words. */
 export const BAND_LABELS: Record<string, string> = {
   answer: "Answered from your knowledge",
@@ -114,7 +119,7 @@ export const COST_LABELS: Record<string, string> = {
  * ``reporting.STATUSES``; which one a person shows is decided there). */
 export const OUTREACH_STATUSES: { value: string; label: string }[] = [
   { value: "new", label: "New" },
-  { value: "contacted", label: "Contacted" },
+  { value: "contacted", label: "In conversation" },
   { value: "engaged", label: "Engaged" },
   { value: "qualified", label: "Qualified" },
   { value: "nurture", label: "Nurture" },
@@ -126,7 +131,7 @@ export const OUTREACH_STATUSES: { value: string; label: string }[] = [
   { value: "lost", label: "Lost" },
   { value: "disqualified", label: "Disqualified" },
   { value: "human_handoff", label: "With your team" },
-  { value: "invalid_contact", label: "Invalid contact" },
+  { value: "invalid_contact", label: "Invalid" },
   { value: "not_interested", label: "Not interested" },
   { value: "opted_out", label: "Opted out" },
 ];

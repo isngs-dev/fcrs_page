@@ -12,7 +12,7 @@ import { LEAD_STAGES } from "@/lib/leads";
 const STAGE_LABELS: Record<(typeof LEAD_STAGES)[number], string> = {
   captured: "Captured",
   qualified: "Qualified",
-  contacted: "Contacted",
+  contacted: "In conversation",
   converted: "Converted",
   disqualified: "Disqualified",
 };

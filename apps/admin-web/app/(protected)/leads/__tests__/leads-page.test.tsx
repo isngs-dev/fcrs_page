@@ -104,6 +104,20 @@ describe("LeadsPage -- Rebecca's follow-up status (was the separate Lead status 
     expect(html).toContain('href="/leads?stage=qualified&amp;journey=meeting_booked"');
   });
 
+  it("shows only the statuses the team filters by, in plain words", async () => {
+    getMock.mockReturnValue({ value: signToken("CLIENT_ADMIN") });
+    respond();
+    const html = renderToStaticMarkup(await LeadsPage({ searchParams: Promise.resolve({}) }));
+    for (const shown of ["New (", "In conversation (", "Qualified (", "Meeting booked (", "No-show (",
+      "Attended (", "Won (", "Lost (", "Invalid (", "Not interested ("]) {
+      expect(html).toContain(shown);
+    }
+    for (const hidden of ["Contacted (", "Engaged (", "Nurture (", "Opportunity (", "Disqualified (",
+      "With your team (", "Invalid contact (", "Opted out ("]) {
+      expect(html).not.toContain(hidden);
+    }
+  });
+
   it("filters the list by the picked status", async () => {
     getMock.mockReturnValue({ value: signToken("CLIENT_ADMIN") });
     const fetchSpy = respond();
