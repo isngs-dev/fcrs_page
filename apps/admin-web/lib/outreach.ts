@@ -72,6 +72,19 @@ export interface CallSummary {
 
 export interface CallDetail extends CallSummary {
   transcript: { turnIndex: number; speaker: string; text: string; createdAt: string }[];
+  /** The detailed summary (owner 2026-12-18); null until written. */
+  review?: string | null;
+  /** The team's guidance written on this call, newest first. */
+  coaching?: CoachingNote[];
+}
+
+/** The team's guidance for Rebecca's next calls; the newest ten shape every call. */
+export interface CoachingNote {
+  noteId: string;
+  callId: string;
+  note: string;
+  createdBy: string;
+  createdAt: string;
 }
 
 export interface Campaign {
@@ -340,6 +353,22 @@ export async function listCalls() {
 
 export async function getCall(callId: string, tenantId?: string) {
   return call<CallDetail, "call">("call", scoped(`/calls/${id(callId)}`, tenantId));
+}
+
+export async function writeCallReview(callId: string) {
+  return call<{ review: string }, "result">("result", `/calls/${id(callId)}:review`, { method: "POST" });
+}
+
+export async function listCallCoaching() {
+  return call<CoachingNote[], "notes">("notes", "/call-coaching");
+}
+
+export async function addCallCoaching(callId: string, note: string) {
+  return call<CoachingNote, "note">("note", `/calls/${id(callId)}/coaching`, json("POST", { note }));
+}
+
+export async function deleteCallCoaching(noteId: string) {
+  return call<null, "result">("result", `/call-coaching/${id(noteId)}`, { method: "DELETE" });
 }
 
 // -- Starting outreach (A5) ----------------------------------------------------------

@@ -4,6 +4,7 @@
  * recording proxy.
  */
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { CallDetail } from "@/lib/outreach";
 import { formatDuration, formatWhen, humanize } from "@/lib/outreach-format";
 import { SoftCard } from "@/components/admin/soft-card";
@@ -16,16 +17,19 @@ export function customer(call: { direction: string; fromE164: string; toE164: st
   return call.direction === "inbound" ? call.fromE164 : call.toE164;
 }
 
-/** One call: who, when, how long, Rebecca's summary, the recording (through our
- * own proxy at `recordingSrc`) and the transcript turn by turn. */
+/** One call: who, when, how long, Rebecca's summary (the detailed one once written,
+ * 2026-12-18), the recording (through our own proxy at `recordingSrc`) and the transcript
+ * turn by turn. `children`: what the page adds under the summary (writing it, guidance). */
 export function CallPanel({
   call,
   closeHref,
   recordingSrc,
+  children,
 }: {
   call: CallDetail;
   closeHref: string;
   recordingSrc: string;
+  children?: ReactNode;
 }) {
   return (
     <SoftCard className="flex flex-col gap-4 px-5 py-5">
@@ -51,12 +55,18 @@ export function CallPanel({
           </>
         ) : null}
       </dl>
-      {call.summary ? (
+      {call.review ? (
+        <div className="rounded-[10px] bg-secondary px-4 py-3 text-[13px]">
+          <p className="mb-1 text-[12px] font-semibold text-muted-foreground">Detailed summary</p>
+          <p className="whitespace-pre-line">{call.review}</p>
+        </div>
+      ) : call.summary ? (
         <div className="rounded-[10px] bg-secondary px-4 py-3 text-[13px]">
           <p className="mb-1 text-[12px] font-semibold text-muted-foreground">Summary</p>
           {call.summary}
         </div>
       ) : null}
+      {children}
 
       <div className="flex flex-col gap-1.5">
         <p className="text-[12px] font-semibold text-muted-foreground">Recording</p>

@@ -75,6 +75,20 @@ class CallConfigBody(BaseModel):
         return value
 
 
+class CoachingNote(BaseModel):
+    """The team's guidance for Rebecca's next calls, written on a call (2026-12-18)."""
+
+    note: str = Field(max_length=500)
+
+    @field_validator("note")
+    @classmethod
+    def _says_something(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("write the guidance for Rebecca")
+        return value
+
+
 def _config_out(config: repo.CallConfig | None, tenant_id: str | None) -> dict[str, Any]:
     """The call settings, plus which phone network this client's calls go through -- the
     console shows only that network's fields (2026-11-16)."""
@@ -161,7 +175,46 @@ def _mount(r: APIRouter, admin: Callable[..., Any], staff: Callable[..., Any]) -
         db = request.app.state.db
         out = _iso(await _visible_call(db, claims, call_id))
         out["transcript"] = [_iso(t) for t in await repo.list_turns(db, claims, call_id)]
+        out["review"] = await repo.get_review(db, claims, call_id)
+        out["coaching"] = [_iso(n) for n in
+                           await repo.list_coaching_notes(db, claims, call_id=call_id)]
         return out
+
+    @r.post("/calls/{call_id}:review")
+    async def review_call(call_id: str, request: Request,
+                          claims: AuthClaims = Depends(staff)) -> dict[str, Any]:  # noqa: B008
+        """An older call's detailed summary, written the first time it's opened (once)."""
+        db = request.app.state.db
+        await _visible_call(db, claims, call_id)
+        return {"review": await service.write_review(db, claims, call_id)}
+
+    @r.get("/call-coaching")
+    async def list_coaching(request: Request,
+                            claims: AuthClaims = Depends(admin)) -> list[dict[str, Any]]:  # noqa: B008
+        return [_iso(n) for n in await repo.list_coaching_notes(request.app.state.db, claims)]
+
+    @r.post("/calls/{call_id}/coaching")
+    async def add_coaching(call_id: str, body: CoachingNote, request: Request,
+                           claims: AuthClaims = Depends(admin)) -> dict[str, Any]:  # noqa: B008
+        db = request.app.state.db
+        await _visible_call(db, claims, call_id)
+        note = await repo.add_coaching_note(db, claims, call_id, body.note)
+        await record_audit(db, claims, action="outreach.call_coaching_added",
+                           target_type="call_coaching_notes", target_id=note["note_id"],
+                           metadata={"call_id": call_id},
+                           actor_context=get_platform_admin_actor(request))
+        return _iso(note)
+
+    @r.delete("/call-coaching/{note_id}", status_code=204)
+    async def delete_coaching(note_id: str, request: Request,
+                              claims: AuthClaims = Depends(admin)) -> Response:  # noqa: B008
+        db = request.app.state.db
+        if not await repo.delete_coaching_note(db, claims, note_id):
+            raise NotFoundError("Note not found.", code="COACHING_NOTE_NOT_FOUND")
+        await record_audit(db, claims, action="outreach.call_coaching_deleted",
+                           target_type="call_coaching_notes", target_id=note_id,
+                           actor_context=get_platform_admin_actor(request))
+        return Response(status_code=204)
 
     @r.get("/calls/{call_id}/recording")
     async def recording(call_id: str, request: Request,

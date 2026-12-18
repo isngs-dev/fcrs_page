@@ -277,7 +277,8 @@ async def add_turn(db: Database, claims: AuthClaims, call_id: str, *, speaker: s
 
 async def add_unanswered_question(db: Database, claims: AuthClaims, call_id: str,
                                   question: str) -> None:
-    """A question she couldn't answer on this call -- for the Coverage check (2026-12-12)."""
+    """A question she couldn't answer on this call -- listed in the call's detailed summary
+    (2026-12-18; until then the Coverage check, 2026-12-12)."""
     _reject_global(claims)
     await db.execute(
         "INSERT INTO call_unanswered_questions (tenant_id, id, call_id, question) "
@@ -285,15 +286,81 @@ async def add_unanswered_question(db: Database, claims: AuthClaims, call_id: str
 
 
 async def list_unanswered_questions(db: Database, claims: AuthClaims, *,
-                                    limit: int) -> list[dict[str, Any]]:
-    """The newest questions she couldn't answer on calls: ``id``, ``call_id``, ``question``,
-    ``created_at``."""
+                                    call_id: str | None = None,
+                                    limit: int = 200) -> list[dict[str, Any]]:
+    """The newest questions she couldn't answer (on one call, with ``call_id``): ``id``,
+    ``call_id``, ``question``, ``created_at``."""
     _reject_global(claims)
     rows = await db.fetch(
         "SELECT id, call_id, question, created_at FROM call_unanswered_questions "
-        "WHERE tenant_id = $1 ORDER BY created_at DESC, id LIMIT $2",
-        claims.tenant_id, max(1, min(limit, 200)))
+        "WHERE tenant_id = $1 AND ($2::text IS NULL OR call_id = $2) "
+        "ORDER BY created_at DESC, id LIMIT $3",
+        claims.tenant_id, call_id, max(1, min(limit, 200)))
     return [dict(r) for r in rows]
+
+
+# -- Detailed summary + the team's coaching (owner, 2026-12-18) ---------------------------
+
+COACHING_NOTES_USED = 10  # the newest notes shape every later call
+_COACHING_CHARS = 2500
+
+
+async def get_review(db: Database, claims: AuthClaims, call_id: str) -> str | None:
+    _reject_global(claims)
+    review = await db.fetchval("SELECT review FROM call_sessions WHERE tenant_id = $1 "
+                               "AND call_id = $2", claims.tenant_id, call_id)
+    return str(review) if review is not None else None
+
+
+async def set_review(db: Database, claims: AuthClaims, call_id: str, review: str) -> str:
+    """Store the call's detailed summary once; returns the one that's stored (a parallel
+    writer's, if it got there first)."""
+    _reject_global(claims)
+    await db.execute(
+        "UPDATE call_sessions SET review = $3, review_written_at = now() "
+        "WHERE tenant_id = $1 AND call_id = $2 AND review IS NULL",
+        claims.tenant_id, call_id, review[:6000])
+    return await get_review(db, claims, call_id) or review
+
+
+async def add_coaching_note(db: Database, claims: AuthClaims, call_id: str,
+                            note: str) -> dict[str, Any]:
+    _reject_global(claims)
+    row = await db.fetchrow(
+        "INSERT INTO call_coaching_notes (tenant_id, note_id, call_id, note, created_by) "
+        "VALUES ($1, $2, $3, $4, $5) "
+        "RETURNING note_id, call_id, note, created_by, created_at",
+        claims.tenant_id, uuid4().hex, call_id, note, claims.subject)
+    return dict(row or {})
+
+
+async def list_coaching_notes(db: Database, claims: AuthClaims, *,
+                              call_id: str | None = None) -> list[dict[str, Any]]:
+    """Newest first (on one call, with ``call_id``)."""
+    _reject_global(claims)
+    rows = await db.fetch(
+        "SELECT note_id, call_id, note, created_by, created_at FROM call_coaching_notes "
+        "WHERE tenant_id = $1 AND ($2::text IS NULL OR call_id = $2) "
+        "ORDER BY created_at DESC, note_id DESC LIMIT 200", claims.tenant_id, call_id)
+    return [dict(r) for r in rows]
+
+
+async def delete_coaching_note(db: Database, claims: AuthClaims, note_id: str) -> bool:
+    _reject_global(claims)
+    deleted = await db.fetchval(
+        "DELETE FROM call_coaching_notes WHERE tenant_id = $1 AND note_id = $2 "
+        "RETURNING note_id", claims.tenant_id, note_id)
+    return deleted is not None
+
+
+async def coaching_text(db: Database, claims: AuthClaims) -> str | None:
+    """The newest notes as "- note" lines for her prompts, or ``None`` when there are none."""
+    _reject_global(claims)
+    rows = await db.fetch(
+        "SELECT note FROM call_coaching_notes WHERE tenant_id = $1 "
+        "ORDER BY created_at DESC, note_id DESC LIMIT $2", claims.tenant_id, COACHING_NOTES_USED)
+    text = "\n".join(f"- {' '.join(r['note'].split())}" for r in rows)
+    return text[:_COACHING_CHARS] or None
 
 
 async def list_turns(db: Database, claims: AuthClaims, call_id: str) -> list[dict[str, Any]]:

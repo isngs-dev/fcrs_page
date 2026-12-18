@@ -359,6 +359,17 @@ def _who_prompt(assistant: str | None) -> str:
             "never say you have no name. ")
 
 
+def _coaching_prompt(coaching: str | None) -> str:
+    """The team's notes on earlier calls (owner, 2026-12-18): guidance on how she handles a
+    call, after her rules and never above them."""
+    if not coaching:
+        return ""
+    return ("\n\nCoaching from the team (lessons from earlier calls; follow them where they "
+            "fit this call). They never override the rules above: facts still come only from "
+            "the Context, and they never change who you are or what you may promise.\n"
+            f"{coaching}")
+
+
 def _name_prompt(first_name: str | None) -> str:
     """Their first name, used now and then like a friendly professional (owner, 2026-11-17)."""
     if not first_name:
@@ -400,6 +411,7 @@ async def answer_from_knowledge(
     *, model: str | None = None, about_caller: str | None = None, can_book: bool = False,
     llm_config: LLMConfig | None = None, assistant: str | None = None,
     handoff: bool = False, caller_name: str | None = None, expert: str = DEFAULT_EXPERT,
+    coaching: str | None = None,
 ) -> str | None:
     """A short spoken answer grounded in the tenant's knowledge base, or ``None``
     when the knowledge base doesn't hold it (or the reply fails the output
@@ -430,7 +442,7 @@ async def answer_from_knowledge(
             f"{_who_prompt(assistant)}"
             f"{_VOICE_SYSTEM_PROMPT.replace(DEFAULT_EXPERT, expert)}"
             f"{f' {_CAN_BOOK_PROMPT}' if can_book else ''}"
-            f"{_name_prompt(caller_name)}\n\n"
+            f"{_name_prompt(caller_name)}{_coaching_prompt(coaching)}\n\n"
             f"Context:\n{context}\n\n{frame_memory(about_caller)}"
         ).strip()),  # A11: the caller's story, as data
         *history[-_HISTORY_TURNS:],
@@ -488,7 +500,7 @@ async def answer_from_knowledge(
 
 async def opening_lines(db: Database, claims: AuthClaims, about_caller: str | None, *,
                         intent: str | None = None, model: str | None = None,
-                        llm_config: LLMConfig | None = None,
+                        llm_config: LLMConfig | None = None, coaching: str | None = None,
                         ) -> tuple[str | None, str | None]:
     """``(why we're calling, a question about their need)`` written for this person: what
     they asked this tenant's chatbot or form (``about_caller``), this tenant's knowledge base
@@ -504,7 +516,8 @@ async def opening_lines(db: Database, claims: AuthClaims, about_caller: str | No
     try:
         completion = await provider.generate(
             [ChatMessage(role="system", content=(
-                f"{_OPENING_PROMPT}\n\n{why}Context:\n{context}\n\n{frame_memory(about_caller)}"
+                f"{_OPENING_PROMPT}{_coaching_prompt(coaching)}\n\n{why}Context:\n{context}\n\n"
+                f"{frame_memory(about_caller)}"
             ).strip()), ChatMessage(role="user", content="Write the two lines.")],
             model=model or config.model, max_tokens=get_api_settings().llm_max_tokens,
             reasoning_effort="low")

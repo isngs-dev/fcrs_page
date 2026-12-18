@@ -168,6 +168,7 @@ def test_the_time_limit_hands_over_after_answering() -> None:
 async def _answer_with(completion_text: str, stop_reason: str = "stop", *, can_book: bool = False,
                        assistant: str | None = None, handoff: bool = False,
                        caller_name: str | None = None, expert: str | None = None,
+                       coaching: str | None = None,
                        ) -> tuple[str | None, AsyncMock]:
     from api.llm.provider import Completion
 
@@ -187,11 +188,13 @@ async def _answer_with(completion_text: str, stop_reason: str = "stop", *, can_b
         reply = await answer_from_knowledge(object(), object(), "do you fix roofs?", [],  # type: ignore[arg-type]
                                             can_book=can_book, assistant=assistant,
                                             handoff=handoff, caller_name=caller_name,
-                                            **({"expert": expert} if expert else {}))
+                                            **({"expert": expert} if expert else {}),
+                                            **({"coaching": coaching} if coaching else {}))
     return reply, generate
 
 
 async def _lines_with(text: str, about: str | None = None, intent: str | None = None,
+                      coaching: str | None = None,
                       ) -> tuple[tuple[str | None, str | None], AsyncMock]:
     from api.llm.provider import Completion
 
@@ -206,7 +209,8 @@ async def _lines_with(text: str, about: str | None = None, intent: str | None = 
             chunks=[chunk]))),
         patch("api.voice_agent.agent.provider_for", return_value=provider),
     ):
-        lines = await opening_lines(object(), object(), about, intent=intent)  # type: ignore[arg-type]
+        lines = await opening_lines(object(), object(), about, intent=intent,  # type: ignore[arg-type]
+                                    **({"coaching": coaching} if coaching else {}))
     return lines, generate
 
 
@@ -1003,3 +1007,20 @@ async def test_a_streamed_answer_stops_before_a_sentence_about_its_context() -> 
         "Our marketing expert will know."])
     assert reply is None
     assert not any("context" in line for line in spoken)
+
+
+async def test_the_teams_coaching_shapes_her_answers_and_openings_never_the_rules(
+        env: None) -> None:
+    """Owner, 2026-12-18: the team's notes on earlier calls guide her next calls; they come
+    after her rules and never outrank them (facts still only from the Context)."""
+    coaching = "- Mention the free inspection earlier."
+    _, generate = await _answer_with("Sure.", coaching=coaching)
+    system = generate.call_args.args[0][0].content
+    assert "Coaching from the team" in system and "free inspection earlier" in system
+    assert "never override" in system
+    assert system.index("free inspection earlier") < system.index("Context:")
+    _, plain = await _answer_with("Sure.")
+    assert "Coaching from the team" not in plain.call_args.args[0][0].content
+    _, lines = await _lines_with("LINE: Thanks for your message.\nQUESTION: " + _Q,
+                                 coaching=coaching)
+    assert "free inspection earlier" in lines.await_args.args[0][0].content

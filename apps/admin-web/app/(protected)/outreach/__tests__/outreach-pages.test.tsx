@@ -153,6 +153,62 @@ describe("Outreach pages (A8)", () => {
     expect(html).not.toContain("plivo.com");
   });
 
+  it("a call shows its detailed summary and the team's guidance for Rebecca (owner 2026-12-18)", async () => {
+    as("CLIENT_ADMIN");
+    const call = {
+      call_id: "c1", direction: "outbound", contact_id: "x", from_e164: "+17865550000", to_e164: "+12025550123",
+      status: "completed", outcome: "interested", has_recording: false, recording_consent: true, transfer_reason: null,
+      summary: "Asked about repairs.", sentiment: null, created_at: "2026-12-18T10:00:00Z", duration_s: 95,
+    };
+    const note = {
+      note_id: "n1", call_id: "c1", note: "Mention the free inspection earlier.", created_by: "u1",
+      created_at: "2026-12-18T11:00:00Z",
+    };
+    backend({
+      "/calls": [call],
+      "/calls/c1": {
+        ...call,
+        transcript: [{ turn_index: 1, speaker: "caller", text: "How much is a repair?", created_at: "x" }],
+        review: "What they wanted:\n- More roof repair jobs.\nWhat to improve next time:\n- Offer the inspection sooner.",
+        coaching: [note],
+      },
+      "/call-coaching": [note],
+    });
+    const html = renderToStaticMarkup(await CallsPage(params({ call: "c1" })));
+    expect(html).toContain("Detailed summary");
+    expect(html).toContain("What to improve next time:");
+    expect(html).not.toContain("Asked about repairs."); // the short one gives way to the detailed one
+    expect(html).toContain("Guidance for Rebecca");
+    expect(html).toContain("Save guidance");
+    expect(html).toContain("Rebecca&#x27;s coaching"); // every note she uses, with Delete
+    expect(html).toContain("Delete");
+    expect(html.split("Mention the free inspection earlier.").length - 1).toBe(2);
+  });
+
+  it("agents read a call's summary and its guidance but can't write or delete guidance", async () => {
+    as("CLIENT_AGENT");
+    const call = {
+      call_id: "c1", direction: "outbound", contact_id: "x", from_e164: "+17865550000", to_e164: "+12025550123",
+      status: "completed", outcome: "interested", has_recording: false, recording_consent: true, transfer_reason: null,
+      summary: null, sentiment: null, created_at: "2026-12-18T10:00:00Z", duration_s: 95,
+    };
+    const fetchSpy = backend({
+      "/calls": [call],
+      "/calls/c1": {
+        ...call,
+        transcript: [{ turn_index: 1, speaker: "caller", text: "How much is a repair?", created_at: "x" }],
+        review: null,
+        coaching: [{ note_id: "n1", call_id: "c1", note: "Mention the free inspection earlier.", created_by: "u1", created_at: "x" }],
+      },
+    });
+    const html = renderToStaticMarkup(await CallsPage(params({ call: "c1" })));
+    expect(html).toContain("Rebecca is writing the detailed summary"); // an older call, opened
+    expect(html).toContain("Mention the free inspection earlier.");
+    expect(html).not.toContain("Save guidance");
+    expect(html).not.toContain("Rebecca&#x27;s coaching");
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes("/call-coaching"))).toBe(false);
+  });
+
   it("a failed call says why on its row (live 2026-11-28: just 'Failed')", async () => {
     as("CLIENT_ADMIN");
     const failed = {
