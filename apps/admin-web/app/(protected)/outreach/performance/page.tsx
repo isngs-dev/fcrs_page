@@ -1,27 +1,18 @@
 /**
  * Performance (A13 R2/R3): how outreach is doing over a period, and the past meetings
- * still waiting for "did it happen?". Agents see the same numbers without cost.
+ * still waiting for "did it happen?". Owner, 2026-12-21: every box opens the page behind
+ * its number, and the cost boxes are gone.
  */
 import { requireAnyRole } from "@/lib/auth";
 import { getPerformance, setMeetingOutcome } from "@/lib/outreach";
-import { formatMoney, formatWhen, percent, sourceLabel } from "@/lib/outreach-format";
+import { formatWhen, percent, sourceLabel } from "@/lib/outreach-format";
 import { SoftCard } from "@/components/admin/soft-card";
 import { SegmentTable } from "@/app/(protected)/outreach/performance/segment-table";
-import { ErrorCard, FilterPills, OutreachHeader } from "@/app/(protected)/outreach/outreach-ui";
+import { ErrorCard, FilterPills, OutreachHeader, StatCard } from "@/app/(protected)/outreach/outreach-ui";
 import { ActionButton } from "@/app/(protected)/outreach/action-button";
 
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
 const PERIODS = [7, 30, 90];
-
-function Metric({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
-  return (
-    <SoftCard className="flex flex-col gap-1 px-5 py-4">
-      <span className="text-[12px] font-medium text-muted-foreground">{label}</span>
-      <span className="text-[24px] font-semibold text-foreground">{value}</span>
-      {hint ? <span className="text-[11.5px] text-muted-foreground">{hint}</span> : null}
-    </SoftCard>
-  );
-}
 
 export default async function PerformancePage({ searchParams }: { searchParams: SearchParams }) {
   await requireAnyRole("CLIENT_ADMIN", "CLIENT_AGENT");
@@ -42,63 +33,48 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Metric label="New leads" value={result.performance.leads} hint={`${result.performance.contacted} contacted`} />
-            <Metric
+            <StatCard label="New leads" value={result.performance.leads} hint={`${result.performance.contacted} contacted`} href="/leads" />
+            <StatCard
               label="Time to first contact"
               value={result.performance.medianResponseMinutes === null ? "—" : `${result.performance.medianResponseMinutes} min`}
               hint="median"
+              href="/outreach/calls"
             />
-            <Metric label="Reply rate" value={percent(result.performance.replyRate)} hint={`${result.performance.emailsSent} sent`} />
-            <Metric label="Lead → meeting" value={percent(result.performance.leadToMeeting)} hint={`${result.performance.meetings} meetings`} />
-            <Metric
+            <StatCard label="Reply rate" value={percent(result.performance.replyRate)} hint={`${result.performance.emailsSent} sent`} href="/outreach/emails?status=received" />
+            <StatCard label="Lead → meeting" value={percent(result.performance.leadToMeeting)} hint={`${result.performance.meetings} meetings`} href="/leads?journey=meeting_booked" />
+            <StatCard
               label="Show rate"
               value={percent(result.performance.showRate)}
               hint={`${result.performance.attended} attended · ${result.performance.noShow} no-show`}
+              href="/leads?journey=attended"
             />
-            <Metric label="Call connection" value={percent(result.performance.callConnectionRate)} hint={`${result.performance.callsPlaced} calls`} />
-            <Metric label="Bounce rate" value={percent(result.performance.bounceRate)} />
-            <Metric
+            <StatCard label="Call connection" value={percent(result.performance.callConnectionRate)} hint={`${result.performance.callsPlaced} calls`} href="/outreach/calls" />
+            <StatCard label="Bounce rate" value={percent(result.performance.bounceRate)} href="/outreach/emails?status=failed" />
+            <StatCard
               label="Opt-out rate"
               value={percent(result.performance.optOutRate)}
               hint={`complaints ${percent(result.performance.complaintRate)}`}
+              href="/leads?journey=opted_out"
             />
-            <Metric
+            <StatCard
               label="Qualified"
               value={percent(result.performance.qualificationRate)}
               hint={`${result.performance.qualified} scored 45+ · ${result.performance.hotLeads} hot`}
+              href="/leads?journey=qualified"
             />
-            <Metric
+            <StatCard
               label="Handed to your team"
               value={percent(result.performance.handoffRate)}
               hint={`${result.performance.handedOff} leads`}
+              href="/notifications?category=leads"
             />
-            <Metric
+            <StatCard
               label="Meeting → opportunity"
               value={percent(result.performance.meetingToOpportunity)}
               hint={`${result.performance.opportunities} opportunities`}
+              href="/deals"
             />
           </div>
-          {result.performance.costs ? (
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Metric label="Spend" value={formatMoney(result.performance.costs.totalMicros)} />
-              <Metric
-                label="Cost per lead"
-                value={result.performance.costs.perLeadMicros === null ? "—" : formatMoney(result.performance.costs.perLeadMicros)}
-              />
-              <Metric
-                label="Cost per meeting"
-                value={result.performance.costs.perMeetingMicros === null ? "—" : formatMoney(result.performance.costs.perMeetingMicros)}
-              />
-              <Metric
-                label="Cost per attended meeting"
-                value={
-                  result.performance.costs.perAttendedMeetingMicros === null
-                    ? "—"
-                    : formatMoney(result.performance.costs.perAttendedMeetingMicros)
-                }
-              />
-            </div>
-          ) : null}
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <SegmentTable title="By source" rows={result.performance.bySource} label={sourceLabel} />
             <SegmentTable title="By campaign" rows={result.performance.byCampaign} />

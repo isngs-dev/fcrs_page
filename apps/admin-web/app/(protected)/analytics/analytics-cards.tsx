@@ -21,6 +21,7 @@
  * both keep an explicit "No data" state for a `null` rate, never a
  * fabricated 0%-filled ring (CLAUDE.md §3, Decision 6a).
  */
+import Link from "next/link";
 import { formatRate, type AnalyticsOverview } from "@/lib/analytics";
 import { RingGauge } from "@/app/(protected)/analytics/ring-gauge";
 
@@ -30,12 +31,15 @@ function StatCard({
   caption,
   captionTone = "muted",
   ink = false,
+  href,
 }: {
   label: string;
   value: string;
   caption: string;
   captionTone?: "muted" | "positive" | "negative";
   ink?: boolean;
+  /** Owner, 2026-12-21: a card whose number has a page behind it opens it. */
+  href?: string;
 }) {
   const captionColor = ink
     ? "text-white/60"
@@ -45,12 +49,12 @@ function StatCard({
         ? "text-[var(--danger-fg)]"
         : "text-muted-foreground";
 
-  return (
+  const body = (
     <div
       className={
         ink
-          ? "flex flex-col gap-1.5 rounded-[14px] bg-foreground p-4"
-          : "flex flex-col gap-1.5 rounded-[14px] border border-border bg-card p-4 shadow-[0_1px_2px_rgba(28,27,25,.03)]"
+          ? "flex h-full flex-col gap-1.5 rounded-[14px] bg-foreground p-4"
+          : "flex h-full flex-col gap-1.5 rounded-[14px] border border-border bg-card p-4 shadow-[0_1px_2px_rgba(28,27,25,.03)]"
       }
     >
       <span
@@ -77,6 +81,16 @@ function StatCard({
       <span className={`text-[11.5px] font-semibold ${captionColor}`}>{caption}</span>
     </div>
   );
+  return href ? (
+    <Link
+      href={href}
+      className="block rounded-[14px] no-underline transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+    >
+      {body}
+    </Link>
+  ) : (
+    body
+  );
 }
 
 /**
@@ -96,7 +110,14 @@ function MiniTotal({ label, value }: { label: string; value: number }) {
   );
 }
 
-export function AnalyticsCards({ data }: { data: AnalyticsOverview }) {
+export function AnalyticsCards({
+  data,
+  conversationsHref,
+}: {
+  data: AnalyticsOverview;
+  /** Where the Conversations card opens: the conversations of the same chatbot. */
+  conversationsHref?: string;
+}) {
   const deflectedCount =
     data.deflectionRate === null
       ? null
@@ -113,6 +134,7 @@ export function AnalyticsCards({ data }: { data: AnalyticsOverview }) {
           label="Conversations"
           value={data.totals.conversations.toLocaleString()}
           caption={`${data.totals.userTurns.toLocaleString()} visitor turns in this window`}
+          href={conversationsHref}
         />
         {/* SR-27 slice 9: the two rate cards become ring gauges
             (SR-23 spec, r=52/stroke-13/round-cap). Both real fields

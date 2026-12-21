@@ -1,32 +1,16 @@
 /**
- * Outreach overview (A8 U3): is Rebecca running, what needs a person, what
- * happened this week, and (admins) this month's spend vs the cap. Items that
- * need a human already land in Notifications (`agent_*_needs_human`) -- linked
- * here, not duplicated.
+ * Outreach overview (A8 U3): is Rebecca running, what needs a person and what
+ * happened this week. Items that need a human already land in Notifications
+ * (`agent_*_needs_human`) -- linked here, not duplicated. Owner, 2026-12-21: every
+ * box opens the page behind its number; the monthly cost isn't shown here.
  */
 import Link from "next/link";
 import { requireAnyRole } from "@/lib/auth";
 import { getOverview } from "@/lib/outreach";
-import { COST_LABELS, formatMoney, humanize } from "@/lib/outreach-format";
+import { humanize } from "@/lib/outreach-format";
 import { SoftCard } from "@/components/admin/soft-card";
 import { Chip } from "@/components/admin/chip";
-import { OutreachHeader, ErrorCard } from "@/app/(protected)/outreach/outreach-ui";
-
-function Stat({ label, value, href }: { label: string; value: number | string; href?: string }) {
-  const body = (
-    <SoftCard className="flex flex-col gap-1 px-5 py-4">
-      <span className="text-[12px] font-medium text-muted-foreground">{label}</span>
-      <span className="text-[26px] font-semibold text-foreground">{value}</span>
-    </SoftCard>
-  );
-  return href ? (
-    <Link href={href} className="no-underline">
-      {body}
-    </Link>
-  ) : (
-    body
-  );
-}
+import { ErrorCard, OutreachHeader, StatCard } from "@/app/(protected)/outreach/outreach-ui";
 
 export default async function OutreachOverviewPage() {
   await requireAnyRole("CLIENT_ADMIN", "CLIENT_AGENT");
@@ -62,38 +46,15 @@ export default async function OutreachOverviewPage() {
           </SoftCard>
 
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Drafts awaiting review" value={result.overview.draftsAwaiting} href="/outreach/emails?status=draft" />
-            <Stat label="Active follow-up plans" value={result.overview.activePlans} />
-            <Stat label="Steps due in 24 hours" value={result.overview.tasksDue24h} />
-            <Stat label="Emails sent (7 days)" value={result.overview.emailsSent7d} href="/outreach/emails?status=sent" />
-            <Stat label="Calls (7 days)" value={result.overview.calls7d} href="/outreach/calls" />
-            <Stat label="Booked on a call (7 days)" value={result.overview.callsBooked7d} />
+            <StatCard label="Drafts awaiting review" value={result.overview.draftsAwaiting} href="/outreach/emails?status=draft" />
+            <StatCard label="Active follow-up plans" value={result.overview.activePlans} href="/leads" />
+            {/* The Drafts view lists every lead's upcoming emails, with their times. */}
+            <StatCard label="Steps due in 24 hours" value={result.overview.tasksDue24h} href="/outreach/emails?status=draft" />
+            <StatCard label="Emails sent (7 days)" value={result.overview.emailsSent7d} href="/outreach/emails?status=sent" />
+            <StatCard label="Calls (7 days)" value={result.overview.calls7d} href="/outreach/calls" />
+            <StatCard label="Booked on a call (7 days)" value={result.overview.callsBooked7d} href="/leads?journey=meeting_booked" />
           </div>
 
-          {result.overview.costs ? (
-            <SoftCard className="flex flex-col gap-2 px-5 py-4">
-              <h2 className="text-[15px] font-semibold text-foreground">This month&apos;s cost</h2>
-              <p className="text-[24px] font-semibold text-foreground">
-                {formatMoney(result.overview.costs.monthMicros)}
-                <span className="ml-2 text-[13px] font-normal text-muted-foreground">
-                  {result.overview.costs.capMicros !== null
-                    ? `of ${formatMoney(result.overview.costs.capMicros)} cap`
-                    : "no monthly cap set"}
-                </span>
-              </p>
-              {Object.keys(result.overview.costs.byKind).length ? (
-                <ul className="flex flex-wrap gap-2">
-                  {Object.entries(result.overview.costs.byKind).map(([kind, micros]) => (
-                    <li key={kind}>
-                      <Chip>
-                        {COST_LABELS[kind] ?? humanize(kind)}: {formatMoney(micros)}
-                      </Chip>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </SoftCard>
-          ) : null}
         </>
       )}
     </div>

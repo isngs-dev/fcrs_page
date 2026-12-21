@@ -17,6 +17,7 @@ import {
 import {
   ANALYTICS_BUCKETS,
   ANALYTICS_RANGES,
+  CUSTOM_RANGE_KEY,
   DEFAULT_BUCKET,
   DEFAULT_RANGE_KEY,
   getAnalyticsOverview,
@@ -47,16 +48,21 @@ export default async function ClientAnalyticsPage({
   const resolvedSearchParams = await searchParams;
   const rawRange = firstValue(resolvedSearchParams.range);
   const range: AnalyticsRangeKey =
+    rawRange === CUSTOM_RANGE_KEY ||
     (ANALYTICS_RANGES as readonly { key: string }[]).some((r) => r.key === rawRange)
       ? (rawRange as AnalyticsRangeKey)
       : DEFAULT_RANGE_KEY;
+  // Owner, 2026-12-21: the From/To dates are this page's range (no 7/30/90-day pills);
+  // without a valid pair the default window applies (`resolveAnalyticsQuery`).
+  const from = firstValue(resolvedSearchParams.from);
+  const to = firstValue(resolvedSearchParams.to);
   const rawBucket = firstValue(resolvedSearchParams.bucket);
   const bucket: AnalyticsBucket =
     rawBucket && (ANALYTICS_BUCKETS as readonly string[]).includes(rawBucket)
       ? (rawBucket as AnalyticsBucket)
       : DEFAULT_BUCKET;
 
-  const result = await getAnalyticsOverview({ range, bucket }, tenantId);
+  const result = await getAnalyticsOverview({ range, bucket, from, to }, tenantId);
 
   return (
     <div className="flex flex-1 flex-col items-center gap-4 p-8">
@@ -68,7 +74,12 @@ export default async function ClientAnalyticsPage({
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
-          <AnalyticsRange currentRange={range} currentBucket={bucket} basePath={basePath} />
+          <AnalyticsRange
+            currentBucket={bucket}
+            currentFrom={from}
+            currentTo={to}
+            basePath={basePath}
+          />
 
           {result.status === "error" ? (
             <p
@@ -88,7 +99,7 @@ export default async function ClientAnalyticsPage({
             </p>
           ) : (
             <>
-              <AnalyticsCards data={result.data} />
+              <AnalyticsCards data={result.data} conversationsHref={`/clients/${tenantId}/conversations`} />
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <DistributionBars title="Intent distribution" data={result.data.intentDistribution} />
                 <DistributionBars

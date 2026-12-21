@@ -95,7 +95,7 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
             Conversation volume, deflection, and booking outcomes in this window.
           </p>
         </div>
-        <AnalyticsRange currentRange={range} currentBucket={bucket} currentFrom={from} currentTo={to} />
+        <AnalyticsRange currentBucket={bucket} currentFrom={from} currentTo={to} />
       </div>
 
       {result.status === "error" ? (
@@ -119,7 +119,7 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
         </p>
       ) : (
         <>
-          <AnalyticsCards data={result.data} />
+          <AnalyticsCards data={result.data} conversationsHref="/conversations" />
 
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1.5fr_1fr]">
             <div className="flex flex-col gap-4">

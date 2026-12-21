@@ -1,37 +1,18 @@
 /**
- * Range + bucket control (S13.5.md decision 5), styled to the reference's
- * segmented pill toggle (7d / 30d / 90d / Custom). A plain GET `<form>`,
- * no `select` primitive dependency (decision 7), mirroring
- * `leads/leads-filter.tsx`. Submitting navigates to
- * `/analytics?range=...&bucket=...[&from=...&to=...]`, which re-runs the
- * server component.
- *
- * Picking a range pill or a bucket auto-submits the form (`"use client"` +
- * `requestSubmit()` on change) instead of requiring a separate "Apply"
- * click: users reported that clicking a preset pill appeared to do nothing,
- * since the dashboard only updates once the form is actually submitted.
- * The "Apply" button stays -- it's still how a custom `from`/`to` pair
- * gets submitted, since auto-submitting after typing only one of the two
- * date fields would fetch a half-finished range.
- *
- * The visual segmented control is built from radio inputs styled as pills
- * (native `<input type="radio">` + `<label>`) so keyboard/screen reader
- * users get real radio-group semantics instead of a div soup. The "Custom"
- * option reveals two native `<input type="date">` fields; both date inputs
- * are always present in the DOM (not conditionally toggled) and are
- * ignored server-side by `resolveAnalyticsQuery` unless `range=custom` is
- * actually submitted -- so picking a custom date range while a preset pill
- * is still checked has no unexpected effect.
+ * Window + bucket control (S13.5.md decision 5): a plain GET `<form>` that navigates to
+ * `{basePath}?range=custom&from=...&to=...&bucket=...`, re-running the server component.
+ * Owner, 2026-12-21: no 7/30/90-day pills -- the From/To dates are the window (both
+ * needed; with either missing, `resolveAnalyticsQuery` falls back to the default 30 days).
+ * The bucket auto-submits on change; Apply submits the dates (auto-submitting after one
+ * date would fetch a half-finished range).
  */
 "use client";
 
 import type { ChangeEvent } from "react";
 import {
   ANALYTICS_BUCKETS,
-  ANALYTICS_RANGES,
   CUSTOM_RANGE_KEY,
   type AnalyticsBucket,
-  type AnalyticsRangeKey,
 } from "@/lib/analytics-constants";
 
 const BUCKET_LABELS: Record<AnalyticsBucket, string> = {
@@ -47,20 +28,16 @@ const BUCKET_LABELS: Record<AnalyticsBucket, string> = {
  * `/analytics`, preserving the existing CLIENT_ADMIN/AGENT behavior.
  */
 export function AnalyticsRange({
-  currentRange,
   currentBucket,
   currentFrom,
   currentTo,
   basePath = "/analytics",
 }: {
-  currentRange: AnalyticsRangeKey;
   currentBucket: AnalyticsBucket;
   currentFrom?: string;
   currentTo?: string;
   basePath?: string;
 }) {
-  const isCustom = currentRange === CUSTOM_RANGE_KEY;
-
   function submitOnChange(event: ChangeEvent<HTMLInputElement | HTMLSelectElement>): void {
     event.currentTarget.form?.requestSubmit();
   }
@@ -72,42 +49,11 @@ export function AnalyticsRange({
       className="flex flex-wrap items-end gap-3"
       aria-label="Analytics date range and bucket"
     >
-      <fieldset className="flex flex-col gap-1">
-        <legend className="text-xs font-medium text-muted-foreground">Date range</legend>
-        <div className="flex overflow-hidden rounded-[9px] border border-border text-xs font-semibold">
-          {ANALYTICS_RANGES.map((range) => (
-            <label
-              key={range.key}
-              className="cursor-pointer px-3.5 py-[7px] text-[var(--ink-2)] transition-colors has-checked:bg-foreground has-checked:text-white hover:has-[:not(:checked)]:bg-secondary focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-foreground"
-            >
-              <input
-                type="radio"
-                name="range"
-                value={range.key}
-                defaultChecked={currentRange === range.key}
-                onChange={submitOnChange}
-                className="sr-only"
-              />
-              {range.label.replace("Last ", "")}
-            </label>
-          ))}
-          <label className="cursor-pointer border-l border-border px-3.5 py-[7px] text-[var(--ink-2)] transition-colors has-checked:bg-foreground has-checked:text-white hover:has-[:not(:checked)]:bg-secondary focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-foreground">
-            <input
-              type="radio"
-              name="range"
-              value={CUSTOM_RANGE_KEY}
-              defaultChecked={isCustom}
-              onChange={submitOnChange}
-              className="sr-only"
-            />
-            Custom
-          </label>
-        </div>
-      </fieldset>
+      <input type="hidden" name="range" value={CUSTOM_RANGE_KEY} />
 
       <div className="flex flex-col gap-1">
         <label htmlFor="from" className="text-xs font-medium text-muted-foreground">
-          Custom from
+          From
         </label>
         <input
           type="date"
@@ -119,7 +65,7 @@ export function AnalyticsRange({
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor="to" className="text-xs font-medium text-muted-foreground">
-          Custom to
+          To
         </label>
         <input
           type="date"

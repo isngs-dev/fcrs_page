@@ -76,6 +76,26 @@ describe("Outreach pages (A8)", () => {
     expect(html).not.toContain("This month");
   });
 
+  it("every overview box opens the page behind its number, and the monthly cost is gone (owner, 2026-12-21)", async () => {
+    as("CLIENT_ADMIN");
+    backend({
+      "/overview": {
+        outreach_paused: false, platform_paused: false, enabled_channels: ["email", "call"], email_mode: "auto_send",
+        active_plans: 2, tasks_due_24h: 0, drafts_awaiting: 0, emails_sent_7d: 8, calls_7d: 4, calls_booked_7d: 0,
+        costs: { month_micros: 0, cap_micros: null, by_kind: { email: 0 } },
+      },
+    });
+    const html = renderToStaticMarkup(await OverviewPage());
+    expect(html).not.toContain("This month");
+    expect(html).not.toContain("no monthly cap");
+    for (const href of ["/outreach/emails?status=draft", "/leads", "/outreach/emails?status=sent", "/outreach/calls",
+      "/leads?journey=meeting_booked"]) {
+      expect(html).toContain(`href="${href}"`);
+    }
+    // Six boxes, six links (plus the Notifications link in the status bar).
+    expect(html.match(/<a /g)?.length).toBe(7);
+  });
+
   it("a draft opens with edit, approve and discard", async () => {
     as("CLIENT_AGENT");
     backend({ "/emails": [draft], "/emails/m1": draft });
@@ -476,19 +496,25 @@ describe("Status, performance, exceptions (A13)", () => {
     expect(html).toContain("Erase Rebecca&#x27;s data");
   });
 
-  it("performance shows rates, costs for admins and meetings to mark", async () => {
+  it("performance shows rates, each opening its page, and meetings to mark -- no cost boxes", async () => {
     as("CLIENT_ADMIN");
     backend({ "/performance": perf });
     const html = renderToStaticMarkup(await PerformancePage(params({ days: "30" })));
     expect(html).toContain("25%");
-    expect(html).toContain("$2.00");
+    // Owner, 2026-12-21: the cost boxes are gone, for admins too; every box is a link.
+    expect(html).not.toContain("Spend");
+    expect(html).not.toContain("Cost per");
+    for (const href of ["/leads", "/outreach/calls", "/outreach/emails?status=received", "/leads?journey=meeting_booked",
+      "/leads?journey=attended", "/outreach/emails?status=failed", "/leads?journey=opted_out",
+      "/leads?journey=qualified", "/notifications?category=leads", "/deals"]) {
+      expect(html).toContain(`href="${href}"`);
+    }
     expect(html).toContain("Did these meetings happen?");
     expect(html).toContain(">Attended<");
     // Plan 2.5: the new numbers and the split by source / campaign.
     expect(html).toContain("Qualified");
     expect(html).toContain("2 scored 45+ · 1 hot");
     expect(html).toContain("Meeting → opportunity");
-    expect(html).toContain("Cost per attended meeting");
     expect(html).toContain("By source");
     expect(html).toContain("Contact form");
     expect(html).toContain("By campaign");

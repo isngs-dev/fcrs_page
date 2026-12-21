@@ -65,3 +65,30 @@ export function FilterPills({
     </div>
   );
 }
+
+/** A number box on the Outreach overview and Performance pages. Owner, 2026-12-21: every
+ * box opens the page behind its number. */
+export function StatCard({
+  label,
+  value,
+  hint,
+  href,
+}: {
+  label: string;
+  value: string | number;
+  hint?: string;
+  href: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="block rounded-[14px] no-underline transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <SoftCard className="flex h-full flex-col gap-1 px-5 py-4 transition-shadow hover:shadow-md">
+        <span className="text-[12px] font-medium text-muted-foreground">{label}</span>
+        <span className="text-[24px] font-semibold text-foreground">{value}</span>
+        {hint ? <span className="text-[11.5px] text-muted-foreground">{hint}</span> : null}
+      </SoftCard>
+    </Link>
+  );
+}
