@@ -31,6 +31,9 @@ HELPFUL_INTENT = ("Day-2 follow-up: share something genuinely helpful related to
                   "and offer a short call.")
 SECOND_CALL_INTENT = "Second call: answer questions and offer to book a meeting."
 FINAL_INTENT = "Last friendly check-in; easy way to book or opt out."
+MORE_HELP_INTENT = ("Another follow-up: share something new and genuinely helpful related to "
+                    "their need -- not a repeat of an earlier email -- and offer a short call.")
+_LAST_GAP = timedelta(days=3)  # the final check-in comes a little after the rest
 # With a call first, the acknowledgment waits this long: a call that connects turns it into
 # the thank-you (``after_call``), so the lead gets one email, not an acknowledgment AND a
 # thank-you minutes apart; an unanswered call still gets it within 15 minutes.
@@ -38,24 +41,42 @@ ACK_AFTER_CALL = timedelta(minutes=15)
 
 
 def inbound_steps(settings: AgentSettings, call_intent: str | None = None) -> list[AgentTask]:
-    """Plan 1.4 (2026-11-17), the approved new-enquiry sequence: day 0 acknowledgment
-    (alongside a call when they asked for one), day 2 helpful email, day 4 second permitted
-    call, day 7 final email -- then nothing more. Each call is one attempt: the day-4 call
-    is the retry. Consent, window, gap and touch limits still apply (``policy.validate``)."""
+    """Plan 1.4 (2026-11-17), the new-enquiry sequence, sized per chatbot (owner, 2026-12-18:
+    ``follow_up_calls`` / ``follow_up_emails``). The first call rings right away when they
+    asked for one (with no number to ring that call isn't made); the acknowledgment follows;
+    the other emails and calls alternate two days apart; the last email is a final check-in
+    three days on -- then nothing more. The defaults (2 calls, 3 emails) are the original day
+    0/2/4/7 plan. Each call is one attempt: the next call is the retry. Consent, window, gap
+    and touch limits still apply (``policy.validate``)."""
+    calls, emails = settings.follow_up_calls, settings.follow_up_emails
     start = timedelta(minutes=settings.first_inbound_email_delay_minutes)
-    if call_intent:  # a call that connects turns the acknowledgment into its thank-you
-        start = max(start, ACK_AFTER_CALL)
-    first = ([AgentTask(channel="call", offset=timedelta(0), goal="book_meeting",
-                        intent=call_intent, max_attempts=1)] if call_intent else [])
-    return [*first,
-            AgentTask(channel="email", offset=start, goal="acknowledge", intent=ACK_INTENT,
-                      max_attempts=3),
-            AgentTask(channel="email", offset=start + _DAY, goal="follow_up",
-                      intent=HELPFUL_INTENT, max_attempts=3),
-            AgentTask(channel="call", offset=start + 2 * _DAY, goal="book_meeting",
-                      intent=SECOND_CALL_INTENT, max_attempts=1),
-            AgentTask(channel="email", offset=start + timedelta(days=7), goal="re_engage",
-                      intent=FINAL_INTENT, max_attempts=3)]
+    first: list[AgentTask] = []
+    if calls:
+        calls -= 1  # the right-away call's slot, used only when they asked for a call
+        if call_intent:  # a call that connects turns the acknowledgment into its thank-you
+            start = max(start, ACK_AFTER_CALL)
+            first = [AgentTask(channel="call", offset=timedelta(0), goal="book_meeting",
+                               intent=call_intent, max_attempts=1)]
+    steps = [*first, AgentTask(channel="email", offset=start, goal="acknowledge",
+                               intent=ACK_INTENT, max_attempts=3)]
+    helpful, final = max(emails - 2, 0), emails >= 2
+    at = start
+    while helpful or calls:
+        if helpful:
+            at += _DAY
+            steps.append(AgentTask(channel="email", offset=at, goal="follow_up",
+                                   intent=HELPFUL_INTENT if helpful == emails - 2
+                                   else MORE_HELP_INTENT, max_attempts=3))
+            helpful -= 1
+        if calls:
+            at += _DAY
+            steps.append(AgentTask(channel="call", offset=at, goal="book_meeting",
+                                   intent=SECOND_CALL_INTENT, max_attempts=1))
+            calls -= 1
+    if final:
+        steps.append(AgentTask(channel="email", offset=at + _LAST_GAP, goal="re_engage",
+                               intent=FINAL_INTENT, max_attempts=3))
+    return steps
 
 
 def default_plan(kind: PlanKind, settings: AgentSettings) -> OutreachPlan:

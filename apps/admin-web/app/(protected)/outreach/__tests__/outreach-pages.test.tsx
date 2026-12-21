@@ -505,8 +505,8 @@ describe("Status, performance, exceptions (A13)", () => {
     expect(html).not.toContain("Spend");
     expect(html).not.toContain("Cost per");
     for (const href of ["/leads", "/outreach/calls", "/outreach/emails?status=received", "/leads?journey=meeting_booked",
-      "/leads?journey=attended", "/outreach/emails?status=failed", "/leads?journey=opted_out",
-      "/leads?journey=qualified", "/notifications?category=leads", "/deals"]) {
+      "/outreach/emails?status=failed", "/leads?journey=opted_out",
+      "/leads?journey=qualified", "/notifications?category=leads"]) {
       expect(html).toContain(`href="${href}"`);
     }
     expect(html).toContain("Did these meetings happen?");
@@ -514,7 +514,11 @@ describe("Status, performance, exceptions (A13)", () => {
     // Plan 2.5: the new numbers and the split by source / campaign.
     expect(html).toContain("Qualified");
     expect(html).toContain("2 scored 45+ · 1 hot");
-    expect(html).toContain("Meeting → opportunity");
+    // Owner, 2026-12-21: only Rebecca's own work -- no show rate, no meeting -> opportunity.
+    expect(html).not.toContain("Show rate");
+    expect(html).not.toContain("Meeting → opportunity");
+    expect(html).toContain("Call connection");
+    expect(html).toContain("Handed to your team");
     expect(html).toContain("By source");
     expect(html).toContain("Contact form");
     expect(html).toContain("By campaign");

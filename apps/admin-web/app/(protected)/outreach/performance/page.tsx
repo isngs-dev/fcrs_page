@@ -1,7 +1,9 @@
 /**
  * Performance (A13 R2/R3): how outreach is doing over a period, and the past meetings
  * still waiting for "did it happen?". Owner, 2026-12-21: every box opens the page behind
- * its number, and the cost boxes are gone.
+ * its number, and the cost boxes are gone. Only Rebecca's own work is measured here: the
+ * show rate (the team marks attendance) and meeting -> opportunity (the team opens deals)
+ * are left out.
  */
 import { requireAnyRole } from "@/lib/auth";
 import { getPerformance, setMeetingOutcome } from "@/lib/outreach";
@@ -42,12 +44,6 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             />
             <StatCard label="Reply rate" value={percent(result.performance.replyRate)} hint={`${result.performance.emailsSent} sent`} href="/outreach/emails?status=received" />
             <StatCard label="Lead → meeting" value={percent(result.performance.leadToMeeting)} hint={`${result.performance.meetings} meetings`} href="/leads?journey=meeting_booked" />
-            <StatCard
-              label="Show rate"
-              value={percent(result.performance.showRate)}
-              hint={`${result.performance.attended} attended · ${result.performance.noShow} no-show`}
-              href="/leads?journey=attended"
-            />
             <StatCard label="Call connection" value={percent(result.performance.callConnectionRate)} hint={`${result.performance.callsPlaced} calls`} href="/outreach/calls" />
             <StatCard label="Bounce rate" value={percent(result.performance.bounceRate)} href="/outreach/emails?status=failed" />
             <StatCard
@@ -67,12 +63,6 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
               value={percent(result.performance.handoffRate)}
               hint={`${result.performance.handedOff} leads`}
               href="/notifications?category=leads"
-            />
-            <StatCard
-              label="Meeting → opportunity"
-              value={percent(result.performance.meetingToOpportunity)}
-              hint={`${result.performance.opportunities} opportunities`}
-              href="/deals"
             />
           </div>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">

@@ -214,7 +214,8 @@ async def prepare_and_maybe_send(
         physical_address=str(settings.physical_address),
         unsubscribe_url=unsubscribe_url(str(claims.tenant_id), contact.contact_id,
                                        str(contact.email)),
-        videos=config.video_links,
+        # A reminder an hour before their call is about the call, not a pitch.
+        videos=() if task.goal == "reminder" else config.video_links,
     )
     thread_id, thread_subject = await repo.get_or_create_thread(
         db, claims, contact_id=contact.contact_id, plan_id=task.plan_id, subject=composed.subject)

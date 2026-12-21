@@ -56,6 +56,9 @@ class AgentSettings:
     inbound_auto_enabled: bool = False  # A4: widget leads with channel consent get a plan
     email_window_start: time = time(8, 0)  # A12 F4: contact-local e-mail working hours
     email_window_end: time = time(18, 0)
+    # Owner, 2026-12-18: the size of the new-enquiry follow-up plan (``planner.inbound_steps``).
+    follow_up_calls: int = 2
+    follow_up_emails: int = 3
 
 
 _SETTINGS_COLUMNS = [f.name for f in fields(AgentSettings)]
@@ -69,7 +72,7 @@ async def get_agent_settings(db: Database, claims: AuthClaims) -> AgentSettings:
         "call_window_start, call_window_end, max_touches_per_contact, max_call_attempts, "
         "min_hours_between_touches, first_inbound_email_delay_minutes, "
         "monthly_cost_cap_micros, physical_address, inbound_auto_enabled, "
-        "email_window_start, email_window_end "
+        "email_window_start, email_window_end, follow_up_calls, follow_up_emails "
         "FROM agent_settings WHERE tenant_id = $1",
         claims.tenant_id,
     )
@@ -92,8 +95,9 @@ async def upsert_agent_settings(
         "region_profile, call_window_start, call_window_end, max_touches_per_contact, "
         "max_call_attempts, min_hours_between_touches, first_inbound_email_delay_minutes, "
         "monthly_cost_cap_micros, physical_address, inbound_auto_enabled, "
-        "email_window_start, email_window_end, updated_by) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) "
+        "email_window_start, email_window_end, follow_up_calls, follow_up_emails, updated_by) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, "
+        "$18, $19) "
         "ON CONFLICT (tenant_id) DO UPDATE SET enabled_channels = EXCLUDED.enabled_channels, "
         "email_mode = EXCLUDED.email_mode, outreach_paused = EXCLUDED.outreach_paused, "
         "region_profile = EXCLUDED.region_profile, "
@@ -108,6 +112,8 @@ async def upsert_agent_settings(
         "inbound_auto_enabled = EXCLUDED.inbound_auto_enabled, "
         "email_window_start = EXCLUDED.email_window_start, "
         "email_window_end = EXCLUDED.email_window_end, "
+        "follow_up_calls = EXCLUDED.follow_up_calls, "
+        "follow_up_emails = EXCLUDED.follow_up_emails, "
         "updated_by = EXCLUDED.updated_by, updated_at = now()",
         claims.tenant_id,
         *values,

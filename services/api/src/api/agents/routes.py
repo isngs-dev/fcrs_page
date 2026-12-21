@@ -59,7 +59,7 @@ class SettingsBody(BaseModel):
     region_profile: str = "US"
     call_window_start: time = time(9, 0)
     call_window_end: time = time(20, 0)
-    max_touches_per_contact: int = Field(default=3, ge=1, le=10)
+    max_touches_per_contact: int = Field(default=5, ge=1, le=10)  # fits the default plan
     max_call_attempts: int = Field(default=2, ge=1, le=5)
     min_hours_between_touches: int = Field(default=48, ge=1, le=720)
     first_inbound_email_delay_minutes: int = Field(default=5, ge=0, le=1440)
@@ -68,6 +68,10 @@ class SettingsBody(BaseModel):
     inbound_auto_enabled: bool = False
     email_window_start: time = time(8, 0)  # A12 F4
     email_window_end: time = time(18, 0)
+    # Owner, 2026-12-18: the size of the follow-up plan for a new enquiry. The reminder call
+    # and email an hour before a booked meeting always happen and aren't counted here.
+    follow_up_calls: int = Field(default=2, ge=0, le=5)
+    follow_up_emails: int = Field(default=3, ge=1, le=6)
     # The chatbot asks for name, email and number. Stored with the orchestrator config it
     # drives; ``None`` (omitted) leaves it as it is.
     identity_gate_enabled: bool | None = None
@@ -81,6 +85,20 @@ class SettingsBody(BaseModel):
             if start >= end:
                 raise ValueError(f"{what}_window_start must be before {what}_window_end.")
         return self
+
+
+def check_plan_fits(body: SettingsBody) -> None:
+    """The limits are checked on every send: a plan bigger than them would quietly lose its
+    last steps, so it is refused when saved, saying what to change."""
+    planned = body.follow_up_calls + body.follow_up_emails
+    if planned > body.max_touches_per_contact:
+        raise ValidationError(f"The follow-up plan has {planned} calls and emails. Raise "
+                              f"Max touches per contact to at least {planned}, or plan fewer.",
+                              code="FOLLOW_UP_PLAN_TOO_BIG")
+    if body.follow_up_calls > body.max_call_attempts:
+        raise ValidationError(f"The follow-up plan has {body.follow_up_calls} calls. Raise "
+                              f"Max call attempts to at least {body.follow_up_calls}, or plan "
+                              "fewer.", code="FOLLOW_UP_PLAN_TOO_BIG")
 
 
 def _settings_out(s: AgentSettings, *, identity_gate_enabled: bool) -> dict[str, Any]:
@@ -101,6 +119,8 @@ def _settings_out(s: AgentSettings, *, identity_gate_enabled: bool) -> dict[str,
         "inbound_auto_enabled": s.inbound_auto_enabled,
         "email_window_start": s.email_window_start.strftime("%H:%M"),
         "email_window_end": s.email_window_end.strftime("%H:%M"),
+        "follow_up_calls": s.follow_up_calls,
+        "follow_up_emails": s.follow_up_emails,
     }
 
 
@@ -123,6 +143,7 @@ async def _put_settings(request: Request, claims: AuthClaims, body: SettingsBody
     if body.region_profile != "US":
         raise ValidationError("Only the US region profile is supported.",
                               code="REGION_UNSUPPORTED")
+    check_plan_fits(body)
     db = request.app.state.db
     current = await get_agent_settings(db, claims)
     if "email" in body.enabled_channels:

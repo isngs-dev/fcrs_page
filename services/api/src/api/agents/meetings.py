@@ -118,11 +118,25 @@ REMINDER_INTENT = ("Their call with our team is in about an hour: remind them, c
                    "still make it, and answer any questions before it.")
 # Closer than this to the start, the reminder would only interrupt their preparation.
 REMINDER_TOO_LATE = timedelta(minutes=15)
+REMINDER_EMAIL_INTENT = ("Their call with our team is in about an hour: a short, friendly "
+                         "reminder of the time, that we're looking forward to it, and that "
+                         "they can simply reply with any questions before it.")
+
+
+def reminder_steps() -> list[AgentTask]:
+    """The last step of every follow-up (owner, 2026-12-18), always: an hour before their
+    booked call Rebecca rings to remind them and sends a reminder email. Each is gated on its
+    own channel's consent, so one still goes when the other can't."""
+    return [AgentTask(channel="call", offset=timedelta(0), goal="reminder",
+                      intent=REMINDER_INTENT, max_attempts=1),
+            AgentTask(channel="email", offset=timedelta(0), goal="reminder",
+                      intent=REMINDER_EMAIL_INTENT, max_attempts=3)]
 
 
 async def handle_reminder_due(db: Database, claims: AuthClaims, payload: dict[str, Any]) -> str:
-    """An hour before their booked call, Rebecca rings to remind them (owner, 2026-12-12) --
-    for a contact who agreed to calls; the gate still checks consent and calling hours. Their
+    """An hour before their booked call, Rebecca rings to remind them (owner, 2026-12-12) and
+    emails a reminder (2026-12-18) -- each for a contact who agreed to that channel; the gate
+    still checks consent, and calling hours for the call. Their
     other follow-ups stop: the booking is what's next. Planned once per booking."""
     event = await get_event(db, claims, payload["event_id"])
     if event is None or event.status != "booked":
@@ -144,9 +158,7 @@ async def handle_reminder_due(db: Database, claims: AuthClaims, payload: dict[st
     try:
         outcome = await planner.create_plan(
             db, claims, contact_id=contact_id, kind="meeting_reminder", goal="reminder",
-            now=datetime.now(UTC), steps=[AgentTask(
-                channel="call", offset=timedelta(0), goal="reminder", intent=REMINDER_INTENT,
-                max_attempts=1)])
+            now=datetime.now(UTC), steps=reminder_steps())
     except ConflictError:
         return "ALREADY_PLANNED"
     return "planned" if outcome.plan_id else "NO_ALLOWED_CHANNEL"
