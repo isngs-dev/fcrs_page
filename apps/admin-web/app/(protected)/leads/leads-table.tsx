@@ -243,7 +243,7 @@ export function LeadsTable({
   const resolvedParams = currentParams ?? new URLSearchParams();
 
   return (
-    <TableCard footer={footer} allowOverflow>
+    <TableCard footer={footer}>
       <colgroup>
         {COLUMN_WIDTHS.map((width, index) => (
           <col key={HEADERS[index].key} style={{ width }} />

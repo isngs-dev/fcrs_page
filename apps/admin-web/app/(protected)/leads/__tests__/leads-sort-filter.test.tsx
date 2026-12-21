@@ -81,7 +81,12 @@ describe("SR-25 lead table controls", () => {
     expect(markup).toContain('aria-sort="descending"');
     expect(markup).toContain("Assigned to me");
     expect(markup).not.toContain("Unassigned");
-    expect(markup).toContain("overflow-visible");
+    // Owner, 2026-12-21: a wide table scrolls inside its card (never the page), and the
+    // filter menus sit on a fixed layer anchored to their button, so the scroll box can't
+    // clip them.
+    expect(markup).toContain('<div class="overflow-x-auto"><table');
+    expect(markup).toContain('style="anchor-name:--column-filter-Stage"');
+    expect(markup).toMatch(/style="position-anchor:--column-filter-Stage" class="fixed /);
   });
 
   it("does not offer a dead Assigned-to-me filter to client admins", () => {

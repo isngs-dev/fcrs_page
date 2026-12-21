@@ -49,17 +49,25 @@ export function ColumnFilterMenu({
    * Contacts: `contact`/`before`). Defaults to Leads' original behavior. */
   dropParams?: string[];
 }) {
+  // The menu sits on a fixed layer anchored to its button (CSS anchor positioning), so a
+  // table scrolling inside its card can't clip it. Without anchor support it falls back to
+  // opening just under the button.
+  const anchor = `--column-filter-${label.replace(/[^A-Za-z0-9]/g, "")}`;
   return (
     <details className="group relative">
       <summary
         aria-label={`Filter ${label}`}
+        style={{ anchorName: anchor }}
         className="grid size-5 cursor-pointer list-none place-items-center rounded text-muted-foreground hover:bg-accent hover:text-[var(--ink-2)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
       >
         <svg aria-hidden width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 6h16M7 12h10M10 18h4" />
         </svg>
       </summary>
-      <div className="absolute top-6 right-0 z-20 min-w-40 rounded-[10px] border border-border bg-card p-1.5 text-left shadow-md">
+      <div
+        style={{ positionAnchor: anchor }}
+        className="fixed top-[anchor(bottom)] right-[anchor(right)] z-30 mt-1 min-w-40 rounded-[10px] border border-border bg-card p-1.5 text-left shadow-md"
+      >
         {options.map((option) => (
           <Link
             key={`${option.label}-${JSON.stringify(option.values)}`}

@@ -21,7 +21,6 @@ export function TableCard({
   children,
   className,
   footer,
-  allowOverflow = false,
 }: {
   children: ReactNode;
   className?: string;
@@ -30,21 +29,21 @@ export function TableCard({
    * standalone card of its own. Omitted entirely when not passed, so every
    * other `TableCard` consumer is unaffected. */
   footer?: ReactNode;
-  /** Lets a table-owned popover escape the card without changing other tables. */
-  allowOverflow?: boolean;
 }) {
+  // Owner, 2026-12-21: a table wider than the screen scrolls inside its card, never
+  // the whole page. Column filter menus escape the scroll box on their own
+  // (`ColumnFilterMenu` is anchored on a fixed layer).
   return (
     <div
       className={cn(
-        allowOverflow ? "overflow-visible" : "overflow-hidden",
-        "rounded-[12px] border border-border bg-card shadow-[var(--shadow-card)]",
+        "overflow-hidden rounded-[12px] border border-border bg-card shadow-[var(--shadow-card)]",
         className
       )}
     >
-      <table className="w-full border-collapse text-[13px]">{children}</table>
-      {footer ? (
-        <div className={allowOverflow ? "overflow-hidden rounded-b-[11px]" : undefined}>{footer}</div>
-      ) : null}
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-[13px]">{children}</table>
+      </div>
+      {footer}
     </div>
   );
 }
