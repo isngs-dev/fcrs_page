@@ -230,6 +230,16 @@ async def get_lead_email_by_visitor_id(
     return str(row["email"]) if row is not None else None
 
 
+async def get_named_visitor_ids(db: Database, claims: AuthClaims) -> list[str]:
+    """Every chat visitor this tenant has a name for (owner, 2026-12-21: the rest are
+    numbered "Prospect-N" in Conversations)."""
+    _reject_global(claims)
+    rows = await db.fetch(
+        "SELECT DISTINCT visitor_id FROM leads WHERE tenant_id = $1 AND visitor_id IS NOT NULL "
+        "AND coalesce(btrim(name), '') <> ''", claims.tenant_id)
+    return [str(r["visitor_id"]) for r in rows]
+
+
 async def get_lead_names_by_visitor_ids(
     db: Database,
     claims: AuthClaims,

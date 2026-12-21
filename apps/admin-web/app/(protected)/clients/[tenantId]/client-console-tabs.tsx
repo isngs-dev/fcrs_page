@@ -2,7 +2,7 @@
 
 /**
  * Section tabs for a specific client's platform-admin console
- * (Analytics | Reports | Knowledge | Leads -- Bot settings deliberately not
+ * (Analytics | Reports | Knowledge | Leads | Conversations -- Bot settings deliberately not
  * one of these, see `clients/[tenantId]/layout.tsx`'s own doc comment).
  * `"use client"` only for this small piece (`usePathname` for the active
  * indicator) -- the surrounding `layout.tsx` stays a server component,
@@ -17,6 +17,7 @@ const TABS = [
   { slug: "reports", label: "Reports" },
   { slug: "knowledge", label: "Knowledge" },
   { slug: "leads", label: "Leads" },
+  { slug: "conversations", label: "Conversations" },
 ] as const;
 
 export function ClientConsoleTabs({ tenantId }: { tenantId: string }) {

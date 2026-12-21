@@ -13,7 +13,7 @@ Covers (S12.4):
 """
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -196,6 +196,19 @@ class _StubDatabase:
                 }
                 for r in rows
             ]
+        if "SELECT DISTINCT VISITOR_ID FROM LEADS" in q:
+            # get_named_visitor_ids: every visitor this tenant has a name for
+            return [{"visitor_id": v} for v in {v for t, v, n in self._leads
+                                                  if t == args[0] and n}]
+        if "ROW_NUMBER()" in q and "FROM CONVERSATIONS" in q:
+            # prospect_numbers: unnamed visitors ranked by their first chat, this tenant
+            first: dict[str, datetime] = {}
+            for (t, _), c in self._conversations.items():
+                v = c["visitor_id"]
+                if t == args[0] and v is not None and v not in args[1]:
+                    first[v] = min(first.get(v, c["started_at"]), c["started_at"])
+            ranked = sorted(first, key=lambda v: (first[v], v))
+            return [{"visitor_id": v, "n": i + 1} for i, v in enumerate(ranked) if v in args[2]]
         if "FROM LEADS" in q and "VISITOR_ID = ANY($2" in q:
             # get_lead_names_by_visitor_ids: each visitor's newest named lead, this tenant
             names: dict[str, str] = {}
@@ -913,3 +926,51 @@ async def test_conversation_list_names_each_visitor_who_gave_a_name(
     assert response.status_code == 200
     names = {i["conversation_id"]: i["visitor_name"] for i in response.json()["items"]}
     assert names == {"conv-jane": "Jane Doe", "conv-anon": None}
+
+
+# -- Owner 2026-12-21: a visitor with no name is "Prospect-N", numbered per chatbot ---------
+
+
+def _seed_prospects(db: _StubDatabase) -> None:
+    hour = timedelta(hours=1)
+    db.seed_conversation(tenant_id=_TENANT_ID, conversation_id="c-first", visitor_id="v-a",
+                         started_at=_NOW)
+    db.seed_conversation(tenant_id=_TENANT_ID, conversation_id="c-named", visitor_id="v-jane",
+                         started_at=_NOW + hour)
+    db.seed_conversation(tenant_id=_TENANT_ID, conversation_id="c-second", visitor_id="v-b",
+                         started_at=_NOW + 2 * hour)
+    db.seed_conversation(tenant_id=_TENANT_ID, conversation_id="c-again", visitor_id="v-a",
+                         started_at=_NOW + 3 * hour)
+    db.seed_lead(tenant_id=_TENANT_ID, visitor_id="v-jane", name="Jane Doe")
+    # Another chatbot's unnamed visitors, earlier than all of these, never shift the count.
+    db.seed_conversation(tenant_id=_OTHER_TENANT_ID, conversation_id="c-other",
+                         visitor_id="v-other", started_at=_NOW - hour)
+
+
+async def test_unnamed_visitors_are_numbered_in_the_order_they_first_chatted(
+        app: Any, db: _StubDatabase) -> None:
+    _seed_prospects(db)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/admin/conversations",
+                                    cookies={"access_token": _token(Role.CLIENT_AGENT)})
+
+    assert response.status_code == 200
+    numbers = {i["conversation_id"]: i["prospect_number"] for i in response.json()["items"]}
+    # The same visitor keeps their number in a later chat; a named visitor has none.
+    assert numbers == {"c-first": 1, "c-named": None, "c-second": 2, "c-again": 1}
+
+
+async def test_the_transcript_carries_the_same_prospect_number(
+        app: Any, db: _StubDatabase) -> None:
+    _seed_prospects(db)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        second = await client.get("/admin/conversations/c-second",
+                                  cookies={"access_token": _token(Role.CLIENT_ADMIN)})
+        named = await client.get("/admin/conversations/c-named",
+                                 cookies={"access_token": _token(Role.CLIENT_ADMIN)})
+
+    assert second.status_code == 200 and second.json()["prospect_number"] == 2
+    assert named.json()["prospect_number"] is None
+    assert named.json()["visitor_name"] == "Jane Doe"

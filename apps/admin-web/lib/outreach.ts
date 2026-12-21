@@ -147,6 +147,9 @@ export interface AgentSettings {
   identityGateEnabled: boolean;
   emailWindowStart: string;
   emailWindowEnd: string;
+  /** Owner, 2026-12-18: the size of the follow-up plan for a new enquiry. */
+  followUpCalls: number;
+  followUpEmails: number;
 }
 
 export interface EmailConfig {

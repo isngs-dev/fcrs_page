@@ -534,6 +534,28 @@ async def get_messages(
     ]
 
 
+async def prospect_numbers(
+    db: Database, claims: AuthClaims, visitor_ids: list[str], *, named: list[str],
+) -> dict[str, int]:
+    """Owner, 2026-12-21: a visitor who never gave a name is "Prospect-N" -- N counts this
+    tenant's unnamed visitors in the order they first chatted, so a new one gets the next
+    number. ``named`` (from the leads module) are left out of the count; one who gives a name
+    later drops out, and the numbers after theirs move down by one."""
+    _reject_global(claims)
+    if not visitor_ids:
+        return {}
+    # ponytail: ranks every unnamed visitor of the tenant per request; cache it if chats
+    # reach the hundreds of thousands.
+    rows = await db.fetch(
+        "SELECT visitor_id, n FROM (SELECT visitor_id, "
+        "row_number() OVER (ORDER BY min(started_at), visitor_id) AS n "
+        "FROM conversations WHERE tenant_id = $1 AND visitor_id IS NOT NULL "
+        "AND NOT (visitor_id = ANY($2::text[])) GROUP BY visitor_id) ranked "
+        "WHERE visitor_id = ANY($3::text[])",
+        claims.tenant_id, named, visitor_ids)
+    return {str(r["visitor_id"]): int(r["n"]) for r in rows}
+
+
 async def list_conversations(
     db: Database,
     claims: AuthClaims,

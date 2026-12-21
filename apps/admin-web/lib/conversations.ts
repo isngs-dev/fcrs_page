@@ -49,6 +49,8 @@ export interface ConversationListItem {
   hasVoiceCall: boolean;
   /** The name the visitor gave the chatbot, else null. */
   visitorName: string | null;
+  /** No name: shown as "Prospect-N", N counting the chatbot's unnamed visitors. */
+  prospectNumber: number | null;
 }
 
 interface ConversationListItemResponseBody {
@@ -62,6 +64,7 @@ interface ConversationListItemResponseBody {
   summary: string | null;
   has_voice_call?: boolean;
   visitor_name?: string | null;
+  prospect_number?: number | null;
 }
 
 interface ConversationListResponseBody {
@@ -112,6 +115,7 @@ function toConversationListItem(body: ConversationListItemResponseBody): Convers
     channel: body.channel,
     visitorId: body.visitor_id,
     visitorName: body.visitor_name ?? null,
+    prospectNumber: body.prospect_number ?? null,
     startedAt: body.started_at,
     endedAt: body.ended_at,
     messageCount: body.message_count,
@@ -240,6 +244,8 @@ export interface ConversationDetail {
   messages: ConversationMessage[];
   /** The name the visitor gave the chatbot, else null. */
   visitorName: string | null;
+  /** No name: shown as "Prospect-N", N counting the chatbot's unnamed visitors. */
+  prospectNumber: number | null;
 }
 
 interface ConversationDetailResponseBody {
@@ -251,6 +257,7 @@ interface ConversationDetailResponseBody {
   summary: string | null;
   messages: MessageResponseBody[];
   visitor_name?: string | null;
+  prospect_number?: number | null;
 }
 
 export type ConversationDetailResult =
@@ -280,6 +287,7 @@ function toConversationDetail(body: ConversationDetailResponseBody): Conversatio
     summary: body.summary,
     messages: body.messages.map(toConversationMessage),
     visitorName: body.visitor_name ?? null,
+    prospectNumber: body.prospect_number ?? null,
   };
 }
 

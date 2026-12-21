@@ -124,3 +124,23 @@ describe("conversationTitle", () => {
     expect(conversationTitle({ visitorName: "  ", startedAt })).toBe(formatDateTime(startedAt));
   });
 });
+
+describe("Prospect-N for a visitor with no name (owner, 2026-12-21)", () => {
+  it("titles, labels and initials a nameless visitor by their prospect number", () => {
+    expect(conversationTitle({ visitorName: null, prospectNumber: 3, startedAt: "2026-12-10T02:34:00Z" })).toBe(
+      "Prospect-3"
+    );
+    expect(visitorLabel("42c2fc3b6b5b4776a16ca11", null, 3)).toBe("Prospect-3");
+    expect(initialsFromVisitor("42c2fc3b6b5b4776a16ca11", null, 3)).toBe("P");
+  });
+
+  it("a name always wins, and without either it falls back as before", () => {
+    expect(conversationTitle({ visitorName: "Yash", prospectNumber: 3, startedAt: "2026-12-10T02:34:00Z" })).toBe("Yash");
+    expect(visitorLabel("v-1", "Yash", 3)).toBe("Yash");
+    expect(initialsFromVisitor("v-1", "Yash", 3)).toBe("Y");
+    expect(visitorLabel("v-1", null, null)).toBe("Visitor v-1");
+    expect(conversationTitle({ visitorName: null, prospectNumber: null, startedAt: "2026-12-10T02:34:00Z" })).toMatch(
+      /2026/
+    );
+  });
+});

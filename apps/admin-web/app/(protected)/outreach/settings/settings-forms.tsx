@@ -105,6 +105,8 @@ export function AgentSettingsForm({ settings }: { settings: AgentSettings }) {
         email_window_end: text(data, "email_window_end"),
         max_touches_per_contact: Number(text(data, "max_touches")),
         max_call_attempts: Number(text(data, "max_call_attempts")),
+        follow_up_calls: Number(text(data, "follow_up_calls")),
+        follow_up_emails: Number(text(data, "follow_up_emails")),
         min_hours_between_touches: Number(text(data, "min_hours")),
         first_inbound_email_delay_minutes: Number(text(data, "first_delay")),
         monthly_cost_cap_micros: cap,
@@ -156,6 +158,12 @@ export function AgentSettingsForm({ settings }: { settings: AgentSettings }) {
           <Field label="Max call attempts">
             <Input name="max_call_attempts" type="number" min={1} max={5} defaultValue={settings.maxCallAttempts} required />
           </Field>
+          <Field label="Calls in the follow-up plan (first one right away)">
+            <Input name="follow_up_calls" type="number" min={0} max={5} defaultValue={settings.followUpCalls} required />
+          </Field>
+          <Field label="Emails in the follow-up plan">
+            <Input name="follow_up_emails" type="number" min={1} max={6} defaultValue={settings.followUpEmails} required />
+          </Field>
           <Field label="Hours between touches">
             <Input name="min_hours" type="number" min={1} max={720} defaultValue={settings.minHoursBetweenTouches} required />
           </Field>
@@ -166,6 +174,11 @@ export function AgentSettingsForm({ settings }: { settings: AgentSettings }) {
             <Input name="cap" inputMode="decimal" defaultValue={microsToDollars(settings.monthlyCostCapMicros)} />
           </Field>
         </div>
+        <p className="text-[12.5px] text-muted-foreground">
+          The plan always ends the same way: once a meeting is booked, Rebecca calls and emails a reminder an hour
+          before it. Those two aren&apos;t counted above. Max touches and Max call attempts must be at least the
+          plan&apos;s size.
+        </p>
         <Field label="Business postal address (shown in every email footer)">
           <Input name="physical_address" maxLength={500} defaultValue={settings.physicalAddress ?? ""} />
         </Field>

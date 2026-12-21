@@ -27,8 +27,9 @@ from api.conversation_store.repository import (
     get_message,
     get_messages,
     list_conversations,
+    prospect_numbers,
 )
-from api.leads.repository import get_lead_names_by_visitor_ids
+from api.leads.repository import get_lead_names_by_visitor_ids, get_named_visitor_ids
 from api.rag.repository import resolve_chunks
 from api.voice_agent.repository import list_voice_call_conversation_ids
 
@@ -58,6 +59,8 @@ class ConversationListItem(BaseModel):
     has_voice_call: bool = False
     # The name the visitor gave the chatbot (their lead), else None (owner, 2026-12-18).
     visitor_name: str | None = None
+    # No name: "Prospect-N", N counting this chatbot's unnamed visitors (owner, 2026-12-21).
+    prospect_number: int | None = None
 
 
 class ConversationListResponse(BaseModel):
@@ -101,6 +104,16 @@ class ConversationDetailResponse(BaseModel):
     messages: list[MessageResponse]
     # The name the visitor gave the chatbot (their lead), else None (owner, 2026-12-18).
     visitor_name: str | None = None
+    # No name: "Prospect-N", N counting this chatbot's unnamed visitors (owner, 2026-12-21).
+    prospect_number: int | None = None
+
+
+async def _prospect_numbers(db: Any, claims: AuthClaims, unnamed: list[str]) -> dict[str, int]:
+    """The "Prospect-N" numbers of visitors with no name (only looked up when there are any)."""
+    if not unnamed:
+        return {}
+    named = await get_named_visitor_ids(db, claims)
+    return await prospect_numbers(db, claims, unnamed, named=named)
 
 
 def _to_list_item(row: ConversationSummaryRow) -> ConversationListItem:
@@ -187,10 +200,13 @@ async def _list_conversations(
     )
     names = await get_lead_names_by_visitor_ids(
         db, claims, sorted({r.visitor_id for r in rows if r.visitor_id}))
+    numbers = await _prospect_numbers(
+        db, claims, sorted({r.visitor_id for r in rows if r.visitor_id} - names.keys()))
     items = [_to_list_item(r) for r in rows]
     for item in items:
         item.has_voice_call = item.conversation_id in voice_ids
         item.visitor_name = names.get(item.visitor_id) if item.visitor_id else None
+        item.prospect_number = numbers.get(item.visitor_id) if item.visitor_id else None
     return ConversationListResponse(
         items=items,
         total=total,
@@ -260,6 +276,8 @@ async def _get_conversation_detail(
     names = (await get_lead_names_by_visitor_ids(db, claims, [conv.visitor_id])
              if conv.visitor_id else {})
     visitor_name = names.get(conv.visitor_id) if conv.visitor_id else None
+    numbers = (await _prospect_numbers(db, claims, [conv.visitor_id])
+               if conv.visitor_id and visitor_name is None else {})
 
     _log.info(
         "conversation viewed",
@@ -279,6 +297,7 @@ async def _get_conversation_detail(
         ended_at=conv.ended_at,
         summary=conv.summary,
         visitor_name=visitor_name,
+        prospect_number=numbers.get(conv.visitor_id) if conv.visitor_id else None,
         messages=[
             MessageResponse(
                 message_id=m.message_id,

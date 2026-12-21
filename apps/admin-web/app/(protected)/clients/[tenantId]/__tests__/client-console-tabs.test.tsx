@@ -12,7 +12,7 @@ const { ClientConsoleTabs } = await import(
 );
 
 describe("ClientConsoleTabs", () => {
-  it("renders exactly Analytics/Reports/Knowledge/Leads, tenant-prefixed, and never a Settings tab", () => {
+  it("renders exactly Analytics/Reports/Knowledge/Leads/Conversations, tenant-prefixed, and never a Settings tab", () => {
     usePathnameMock.mockReturnValue("/clients/tenant-1/analytics");
 
     const html = renderToStaticMarkup(<ClientConsoleTabs tenantId="tenant-1" />);
@@ -21,6 +21,7 @@ describe("ClientConsoleTabs", () => {
     expect(html).toContain('href="/clients/tenant-1/reports"');
     expect(html).toContain('href="/clients/tenant-1/knowledge"');
     expect(html).toContain('href="/clients/tenant-1/leads"');
+    expect(html).toContain('href="/clients/tenant-1/conversations"');
     expect(html).not.toMatch(/Settings/i);
   });
 

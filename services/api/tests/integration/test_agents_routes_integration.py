@@ -16,6 +16,7 @@ from common.cache import InMemoryCache
 from common.db import Database
 from httpx import ASGITransport, AsyncClient
 
+from api.agents.repository import get_agent_settings
 from api.auth.tokens import create_access_token
 from api.contacts.repository import add_identity, create_contact, set_contact_timezone
 from api.email_agent import config_repository
@@ -338,3 +339,41 @@ async def test_the_ask_for_details_switch_lives_in_outreach_settings(env: dict[s
                     json={"identity_gate_enabled": False}, cookies=platform)
     assert r.status_code == 200 and r.json()["identity_gate_enabled"] is False
     assert (await get_orchestrator_config(db, claims)).identity_gate_enabled is False
+
+
+async def test_follow_up_plan_size_is_saved_per_chatbot(env: dict[str, Any]) -> None:
+    """Owner, 2026-12-18: the admin sets how many calls and emails the follow-up plan makes;
+    a plan bigger than the chatbot's own limits is refused, saying what to change."""
+    c, db, a, b = env["client"], env["db"], env["a"], env["b"]
+    admin, other_admin = _cookie(Role.CLIENT_ADMIN, a), _cookie(Role.CLIENT_ADMIN, b)
+    agent = _cookie(Role.CLIENT_AGENT, a, subject="agent-a")
+    platform = _cookie(Role.PLATFORM_ADMIN, None, subject="root")
+
+    r = await c.get("/admin/outreach/settings", cookies=admin)
+    assert (r.json()["follow_up_calls"], r.json()["follow_up_emails"]) == (2, 3)
+
+    bigger = {"follow_up_calls": 3, "follow_up_emails": 4, "max_touches_per_contact": 7,
+              "max_call_attempts": 3}
+    r = await c.put("/admin/outreach/settings", json=bigger, cookies=admin)
+    assert r.status_code == 200
+    assert (r.json()["follow_up_calls"], r.json()["follow_up_emails"]) == (3, 4)
+    claims = AuthClaims(subject="admin-a", role=Role.CLIENT_ADMIN, tenant_id=a)
+    saved = await get_agent_settings(db, claims)
+    assert (saved.follow_up_calls, saved.follow_up_emails) == (3, 4)
+
+    r = await c.put("/admin/outreach/settings", cookies=admin,
+                    json={**bigger, "max_touches_per_contact": 6})
+    assert r.status_code == 422 and r.json()["error_code"] == "FOLLOW_UP_PLAN_TOO_BIG"
+    assert "Max touches per contact to at least 7" in r.json()["message"]
+    assert (await c.put("/admin/outreach/settings", json=bigger,
+                        cookies=agent)).status_code == 403
+
+    # Tenant isolation: A's plan size isn't B's.
+    r = await c.get("/admin/outreach/settings", cookies=other_admin)
+    assert (r.json()["follow_up_calls"], r.json()["follow_up_emails"]) == (2, 3)
+
+    # PLATFORM_ADMIN sets it only through the tenant-scoped router.
+    r = await c.put(f"/admin/tenants/{a}/outreach/settings", cookies=platform,
+                    json={**bigger, "follow_up_calls": 1})
+    assert r.status_code == 200 and r.json()["follow_up_calls"] == 1
+    assert (await get_agent_settings(db, claims)).follow_up_calls == 1
