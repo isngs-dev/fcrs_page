@@ -48,8 +48,8 @@ export default async function OutreachOverviewPage() {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <StatCard label="Drafts awaiting review" value={result.overview.draftsAwaiting} href="/outreach/emails?status=draft" />
             <StatCard label="Active follow-up plans" value={result.overview.activePlans} href="/leads" />
-            {/* The Drafts view lists every lead's upcoming emails, with their times. */}
-            <StatCard label="Steps due in 24 hours" value={result.overview.tasksDue24h} href="/outreach/emails?status=draft" />
+            {/* No link: its page (Drafts) is already the first box's. */}
+            <StatCard label="Steps due in 24 hours" value={result.overview.tasksDue24h} />
             <StatCard label="Emails sent (7 days)" value={result.overview.emailsSent7d} href="/outreach/emails?status=sent" />
             <StatCard label="Calls (7 days)" value={result.overview.calls7d} href="/outreach/calls" />
             <StatCard label="Booked on a call (7 days)" value={result.overview.callsBooked7d} href="/leads?journey=meeting_booked" />

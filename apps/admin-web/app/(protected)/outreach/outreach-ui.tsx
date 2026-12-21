@@ -66,8 +66,8 @@ export function FilterPills({
   );
 }
 
-/** A number box on the Outreach overview and Performance pages. Owner, 2026-12-21: every
- * box opens the page behind its number. */
+/** A number box on the Outreach overview and Performance pages. Owner, 2026-12-21: a box
+ * opens the page behind its number -- unless another box on the page already opens it. */
 export function StatCard({
   label,
   value,
@@ -77,18 +77,22 @@ export function StatCard({
   label: string;
   value: string | number;
   hint?: string;
-  href: string;
+  href?: string;
 }) {
+  const body = (
+    <SoftCard className="flex h-full flex-col gap-1 px-5 py-4">
+      <span className="text-[12px] font-medium text-muted-foreground">{label}</span>
+      <span className="text-[24px] font-semibold text-foreground">{value}</span>
+      {hint ? <span className="text-[11.5px] text-muted-foreground">{hint}</span> : null}
+    </SoftCard>
+  );
+  if (!href) return body;
   return (
     <Link
       href={href}
       className="block rounded-[14px] no-underline transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
-      <SoftCard className="flex h-full flex-col gap-1 px-5 py-4 transition-shadow hover:shadow-md">
-        <span className="text-[12px] font-medium text-muted-foreground">{label}</span>
-        <span className="text-[24px] font-semibold text-foreground">{value}</span>
-        {hint ? <span className="text-[11.5px] text-muted-foreground">{hint}</span> : null}
-      </SoftCard>
+      {body}
     </Link>
   );
 }

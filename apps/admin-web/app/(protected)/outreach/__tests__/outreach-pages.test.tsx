@@ -92,8 +92,10 @@ describe("Outreach pages (A8)", () => {
       "/leads?journey=meeting_booked"]) {
       expect(html).toContain(`href="${href}"`);
     }
-    // Six boxes, six links (plus the Notifications link in the status bar).
-    expect(html.match(/<a /g)?.length).toBe(7);
+    // Five linked boxes ("Steps due in 24 hours" would repeat Drafts) plus the status bar's
+    // Notifications link.
+    expect(html.match(/<a /g)?.length).toBe(6);
+    expect(html.match(/href="\/outreach\/emails\?status=draft"/g)?.length).toBe(1);
   });
 
   it("a draft opens with edit, approve and discard", async () => {
@@ -518,6 +520,8 @@ describe("Status, performance, exceptions (A13)", () => {
     expect(html).not.toContain("Show rate");
     expect(html).not.toContain("Meeting → opportunity");
     expect(html).toContain("Call connection");
+    // "Time to first contact" has no link: Call connection already opens Calls.
+    expect(html.match(/href="\/outreach\/calls"/g)?.length).toBe(1);
     expect(html).toContain("Handed to your team");
     expect(html).toContain("By source");
     expect(html).toContain("Contact form");

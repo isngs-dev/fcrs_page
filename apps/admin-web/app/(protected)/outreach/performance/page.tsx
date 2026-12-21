@@ -40,7 +40,6 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
               label="Time to first contact"
               value={result.performance.medianResponseMinutes === null ? "—" : `${result.performance.medianResponseMinutes} min`}
               hint="median"
-              href="/outreach/calls"
             />
             <StatCard label="Reply rate" value={percent(result.performance.replyRate)} hint={`${result.performance.emailsSent} sent`} href="/outreach/emails?status=received" />
             <StatCard label="Lead → meeting" value={percent(result.performance.leadToMeeting)} hint={`${result.performance.meetings} meetings`} href="/leads?journey=meeting_booked" />
