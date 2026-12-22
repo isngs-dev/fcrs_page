@@ -24,7 +24,7 @@ import type { Role } from "@/lib/auth";
 import type { LeadListItem, LeadSortDirection, LeadSortKey } from "@/lib/leads";
 import { initialsFromName, scoreChipStyle, stageBadgeStyle } from "@/lib/leads";
 import { TableCard, TableHeadCell, TableCell, TableRow } from "@/components/admin/table-card";
-import { OUTREACH_STATUSES, leadStageLabel } from "@/lib/outreach-format";
+import { OUTREACH_STATUSES, leadStageLabel, sourceLabel } from "@/lib/outreach-format";
 import { Chip } from "@/components/admin/chip";
 import { ColumnFilterMenu, type ColumnFilterOption } from "@/components/admin/column-filter-menu";
 import { ColumnSortLink } from "@/components/admin/column-sort-link";
@@ -63,6 +63,8 @@ interface LeadAgentOption {
 const HEADERS: HeaderDescriptor[] = [
   { key: "name", label: "Name", sortKey: "name" },
   { key: "email", label: "Email", sortKey: "email" },
+  // Owner, 2026-12-22: how the lead reached us (contact form, chatbot, ...).
+  { key: "source", label: "Captured from" },
   { key: "stage", label: "Stage", sortKey: "stage", filter: "stage" },
   { key: "status", label: "Status", sortKey: "status", filter: "status" },
   // Rebecca's follow-up status (was the separate Lead status page); filtered by the pills above.
@@ -119,7 +121,7 @@ const JOURNEY_LABELS: Record<string, string> = Object.fromEntries(
   OUTREACH_STATUSES.map((s) => [s.value, s.label])
 );
 
-const COLUMN_WIDTHS = ["14%", "20%", "13%", "8%", "12%", "8%", "15%", "10%"];
+const COLUMN_WIDTHS = ["13%", "18%", "11%", "12%", "8%", "11%", "7%", "11%", "9%"];
 
 function titleCase(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
@@ -327,6 +329,7 @@ export function LeadsTable({
                 </Link>
               </TableCell>
               <TableCell className="text-[var(--ink-2)]">{lead.email ?? MUTED}</TableCell>
+              <TableCell className="text-[var(--ink-2)]">{sourceLabel(lead.source)}</TableCell>
               <TableCell>
                 {/* SR-24 item 13: always the neutral cream Chip -- the
                     per-stage color moves onto the decorative dot, the label

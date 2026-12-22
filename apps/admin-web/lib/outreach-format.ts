@@ -139,9 +139,10 @@ export const OUTREACH_STATUSES: { value: string; label: string }[] = [
 /** Plan 2.5: lead sources in plain words (an unknown one is made readable, never hidden). */
 const SOURCE_LABELS: Record<string, string> = {
   web_form: "Contact form",
-  chat_identity: "Chat",
-  widget: "Chat",
-  booking: "Booking",
+  chat_identity: "Chatbot",
+  widget: "Chatbot",
+  booking: "Chatbot booking", // booked in the chat
+  inbound_call: "Phone call",
   meta_api: "Facebook",
   meta_email: "Facebook",
   manual: "Added by hand / CSV",

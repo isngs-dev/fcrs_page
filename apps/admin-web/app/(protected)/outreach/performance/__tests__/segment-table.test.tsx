@@ -18,8 +18,8 @@ const ROW = {
 describe("performance split by source / campaign (plan 2.5)", () => {
   it("names lead sources plainly and keeps unknown ones readable", () => {
     expect(sourceLabel("web_form")).toBe("Contact form");
-    expect(sourceLabel("chat_identity")).toBe("Chat");
-    expect(sourceLabel("booking")).toBe("Booking");
+    expect(sourceLabel("chat_identity")).toBe("Chatbot");
+    expect(sourceLabel("booking")).toBe("Chatbot booking");
     expect(sourceLabel("meta_api")).toBe("Facebook");
     expect(sourceLabel("manual")).toBe("Added by hand / CSV");
     expect(sourceLabel("trade_show")).toBe("Trade show");

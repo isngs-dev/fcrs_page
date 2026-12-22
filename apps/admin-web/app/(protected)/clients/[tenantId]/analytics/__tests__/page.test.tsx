@@ -1,7 +1,6 @@
 /**
- * A platform admin's analytics for one client (owner, 2026-12-21): no 7/30/90-day pills --
- * the From/To dates are the range -- and the Conversations card opens that client's
- * conversations.
+ * A platform admin's analytics for one client (owner, 2026-12-22): no date picking -- always
+ * the last 30 days -- and the Conversations card opens that client's conversations.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -57,32 +56,27 @@ describe("ClientAnalyticsPage", () => {
     getMock.mockReset();
   });
 
-  it("has no Date range pills; the From/To dates are the range", async () => {
+  it("has no date picking at all, only the bucket, and says which days it covers", async () => {
     respond();
     const html = await render();
-    expect(html).not.toContain("Date range");
-    expect(html).not.toContain("30 days");
-    expect(html).toContain(">From<");
-    expect(html).toContain(">To<");
-    expect(html).toMatch(/type="hidden" name="range" value="custom"/);
+    expect(html).not.toContain('type="date"');
+    expect(html).not.toContain(">From<");
+    expect(html).not.toContain(">To<");
+    expect(html).not.toContain("Apply");
+    expect(html).not.toContain('name="range"');
+    expect(html).toContain('name="bucket"');
+    expect(html).toContain("over the last 30 days");
   });
 
-  it("asks the backend for the picked dates, through this client's route", async () => {
+  it("always asks this client's route for the last 30 days, even from an old dated URL", async () => {
     const fetchSpy = respond();
-    const html = await render({ range: "custom", from: "2026-12-01", to: "2026-12-15", bucket: "week" });
-    const url = String(fetchSpy.mock.calls[0][0]);
-    expect(url).toContain("/admin/tenants/tenant-1/analytics/overview");
-    expect(url).toContain(`from=${encodeURIComponent(new Date("2026-12-01").toISOString())}`);
-    expect(url).toContain(`to=${encodeURIComponent(new Date("2026-12-15").toISOString())}`);
-    expect(html).toContain('value="2026-12-01"');
-  });
-
-  it("without dates it shows the default window", async () => {
-    const fetchSpy = respond();
-    await render();
+    await render({ range: "custom", from: "2026-01-01", to: "2026-01-05", bucket: "week" });
     const url = new URL(String(fetchSpy.mock.calls[0][0]), "http://x");
-    const days = (Date.parse(url.searchParams.get("to")!) - Date.parse(url.searchParams.get("from")!)) / 86_400_000;
-    expect(Math.round(days)).toBe(30);
+    expect(url.pathname).toContain("/admin/tenants/tenant-1/analytics/overview");
+    expect(url.searchParams.get("bucket")).toBe("week");
+    const [from, to] = [url.searchParams.get("from")!, url.searchParams.get("to")!].map(Date.parse);
+    expect(Math.round((to - from) / 86_400_000)).toBe(30);
+    expect(Math.abs(Date.now() - to)).toBeLessThan(86_400_000 * 2);
   });
 
   it("the Conversations card opens this client's conversations", async () => {

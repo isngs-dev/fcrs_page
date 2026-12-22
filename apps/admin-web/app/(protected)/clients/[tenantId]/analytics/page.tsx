@@ -16,13 +16,10 @@ import {
 } from "@/components/ui/card";
 import {
   ANALYTICS_BUCKETS,
-  ANALYTICS_RANGES,
-  CUSTOM_RANGE_KEY,
   DEFAULT_BUCKET,
   DEFAULT_RANGE_KEY,
   getAnalyticsOverview,
   type AnalyticsBucket,
-  type AnalyticsRangeKey,
 } from "@/lib/analytics";
 import { AnalyticsRange } from "@/app/(protected)/analytics/analytics-range";
 import { AnalyticsCards } from "@/app/(protected)/analytics/analytics-cards";
@@ -46,23 +43,15 @@ export default async function ClientAnalyticsPage({
   const basePath = `/clients/${tenantId}/analytics`;
 
   const resolvedSearchParams = await searchParams;
-  const rawRange = firstValue(resolvedSearchParams.range);
-  const range: AnalyticsRangeKey =
-    rawRange === CUSTOM_RANGE_KEY ||
-    (ANALYTICS_RANGES as readonly { key: string }[]).some((r) => r.key === rawRange)
-      ? (rawRange as AnalyticsRangeKey)
-      : DEFAULT_RANGE_KEY;
-  // Owner, 2026-12-21: the From/To dates are this page's range (no 7/30/90-day pills);
-  // without a valid pair the default window applies (`resolveAnalyticsQuery`).
-  const from = firstValue(resolvedSearchParams.from);
-  const to = firstValue(resolvedSearchParams.to);
   const rawBucket = firstValue(resolvedSearchParams.bucket);
   const bucket: AnalyticsBucket =
     rawBucket && (ANALYTICS_BUCKETS as readonly string[]).includes(rawBucket)
       ? (rawBucket as AnalyticsBucket)
       : DEFAULT_BUCKET;
 
-  const result = await getAnalyticsOverview({ range, bucket, from, to }, tenantId);
+  // Owner, 2026-12-22: no date picking here -- always the default window (last 30 days),
+  // whatever an old bookmarked URL asks for.
+  const result = await getAnalyticsOverview({ range: DEFAULT_RANGE_KEY, bucket }, tenantId);
 
   return (
     <div className="flex flex-1 flex-col items-center gap-4 p-8">
@@ -70,16 +59,11 @@ export default async function ClientAnalyticsPage({
         <CardHeader>
           <CardTitle>Conversation analytics</CardTitle>
           <CardDescription>
-            This client&apos;s conversation performance over the selected window.
+            This client&apos;s conversation performance over the last 30 days.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
-          <AnalyticsRange
-            currentBucket={bucket}
-            currentFrom={from}
-            currentTo={to}
-            basePath={basePath}
-          />
+          <AnalyticsRange currentBucket={bucket} basePath={basePath} dates={false} />
 
           {result.status === "error" ? (
             <p

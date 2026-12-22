@@ -51,6 +51,32 @@ describe("SR-25 lead table controls", () => {
     expect(ascendingScore).not.toContain("sort=score");
   });
 
+  it.each([
+    ["web_form", "Contact form"],
+    ["chat_identity", "Chatbot"],
+    ["widget", "Chatbot"],
+    ["booking", "Chatbot booking"],
+    ["meta_api", "Facebook"],
+    ["inbound_call", "Phone call"],
+  ])("says how a lead was captured in plain words: %s -> %s", (source, label) => {
+    const markup = renderToStaticMarkup(
+      <LeadsTable
+        items={[
+          {
+            leadId: "lead-1", name: "Jane", email: "jane@example.com", phone: null, status: "new",
+            stage: "captured", qualificationScore: null, assignedAgentId: null, source,
+            createdAt: "2026-01-01T00:00:00Z",
+          },
+        ]}
+        currentRole="CLIENT_AGENT"
+      />
+    );
+    expect(markup).toContain("Captured from");
+    expect(markup).toContain(`>${label}</td>`);
+    // One <col> per header, so the widths stay lined up.
+    expect(markup.match(/<col /g)?.length).toBe(markup.match(/<th /g)?.length);
+  });
+
   it("renders all seven sortable headers and only the four real filter funnels", () => {
     const markup = renderToStaticMarkup(
       <LeadsTable
