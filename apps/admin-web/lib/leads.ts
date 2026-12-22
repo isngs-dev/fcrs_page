@@ -141,6 +141,8 @@ export interface LeadsQueryParams {
   direction?: string;
   /** Rebecca's follow-up status (`OUTREACH_STATUSES`); anything else is dropped. */
   journey?: string;
+  /** `leads.source`, exact match (Reports > Lead sources links here). */
+  source?: string;
 }
 
 /**
@@ -193,6 +195,13 @@ export function buildLeadsQuery(params: LeadsQueryParams): string {
   const journey = params.journey?.trim();
   if (journey && OUTREACH_STATUSES.some((s) => s.value === journey)) {
     query.set("journey", journey);
+  }
+
+  const source = params.source?.trim();
+  if (source && source.length <= 200) {
+    query.set("source", source);
+    // The report counts converted leads too; without them the list would fall short of it.
+    query.set("include_converted", "true");
   }
 
   const sort = params.sort?.trim();

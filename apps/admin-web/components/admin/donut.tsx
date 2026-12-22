@@ -8,6 +8,8 @@
  * `aria-label`, a visually-hidden `<table>` of exact values, color never
  * the sole carrier of meaning (every slice has a text label + count).
  */
+import Link from "next/link";
+
 const DEFAULT_SLICE_COLORS = [
   "var(--chart-1)",
   "var(--chart-2)",
@@ -24,6 +26,8 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 export interface DonutSlice {
   label: string;
   count: number;
+  /** Makes the legend entry a link. */
+  href?: string;
 }
 
 export function Donut({
@@ -52,14 +56,15 @@ export function Donut({
   }
 
   const arcs = slices.reduce<
-    { label: string; count: number; percentage: number; color: string; dashArray: string; dashOffset: number }[]
+    { label: string; count: number; href?: string; percentage: number; color: string; dashArray: string; dashOffset: number }[]
   >((acc, s, i) => {
-    const priorOffset = acc.reduce((sum, a) => sum - a.dashOffset, 0);
+    const priorOffset = (acc.reduce((sum, a) => sum + a.count, 0) / total) * CIRCUMFERENCE;
     const fraction = s.count / total;
     const length = fraction * CIRCUMFERENCE;
     acc.push({
       label: s.label,
       count: s.count,
+      href: s.href,
       percentage: (s.count / total) * 100,
       color: colors[i % colors.length],
       dashArray: `${length} ${CIRCUMFERENCE - length}`,
@@ -103,7 +108,16 @@ export function Donut({
           {arcs.map((arc) => (
             <li key={arc.label} className="flex items-center gap-2">
               <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: arc.color }} />
-              <span className="font-semibold text-[var(--foreground)]">{arc.label}</span>
+              {arc.href ? (
+                <Link
+                  href={arc.href}
+                  className="rounded-sm font-semibold text-[var(--foreground)] underline decoration-[var(--muted-foreground)]/50 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {arc.label}
+                </Link>
+              ) : (
+                <span className="font-semibold text-[var(--foreground)]">{arc.label}</span>
+              )}
               <span className="text-[var(--muted-foreground)]">
                 {arc.count} ({arc.percentage.toFixed(1)}%)
               </span>

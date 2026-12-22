@@ -103,7 +103,7 @@ export default async function ClientRoiDashboardPage({ params, searchParams }: P
           {sourcesResult.status === "error" ? (
             <ErrorNote message={sourcesResult.message} correlationId={sourcesResult.correlationId} />
           ) : (
-            <LeadSourcesDonut data={sourcesResult.data} />
+            <LeadSourcesDonut data={sourcesResult.data} leadsPath={`/clients/${tenantId}/leads`} />
           )}
         </SoftCard>
       </div>

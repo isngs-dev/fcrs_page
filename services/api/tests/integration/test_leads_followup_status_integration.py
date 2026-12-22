@@ -168,3 +168,44 @@ async def test_a_platform_admin_gets_it_only_through_the_tenant_route(env: dict[
     assert r.status_code == 200
     assert [item["lead_id"] for item in r.json()["items"]] == [env["leads"]["qualified"]]
     assert (await env["client"].get("/admin/leads", cookies=platform)).status_code == 403
+
+
+async def test_source_filter_matches_the_reports_lead_sources_count(env: dict[str, Any]) -> None:
+    """Reports > Lead sources links to /leads?source=...: the list must hold exactly the leads
+    the chart counted, a converted one included, and never another tenant's."""
+    db: Database = env["client"]._transport.app.state.db
+    admin_a, admin_b = (AuthClaims(subject="s", role=Role.CLIENT_ADMIN, tenant_id=env[t])
+                        for t in ("a", "b"))
+
+    async def called(claims: AuthClaims) -> str:
+        return await create_lead(db, claims, visitor_id=uuid4().hex, name="Cal", phone=None,
+                                 email=None, consent={}, source="inbound_call")
+
+    mine, converted, _theirs = await called(admin_a), await called(admin_a), await called(admin_b)
+    contact_id = await create_contact(db, admin_a, account_id=None, lead_id=converted, name="Cal",
+                                      email=None, phone=None, consent={})
+    await db.execute("UPDATE leads SET converted_to_contact_id = $3 "
+                     "WHERE tenant_id = $1 AND lead_id = $2", env["a"], converted, contact_id)
+
+    for path, role, tenant in (
+        ("/admin/leads", Role.CLIENT_ADMIN, env["a"]),
+        ("/admin/leads", Role.CLIENT_AGENT, env["a"]),
+        (f"/admin/tenants/{env['a']}/leads", Role.PLATFORM_ADMIN, None),
+    ):
+        r = await env["client"].get(path, cookies=_cookie(role, tenant),
+                                    params={"source": "inbound_call", "include_converted": "true"})
+        assert r.status_code == 200
+        assert {i["lead_id"] for i in r.json()["items"]} == {mine, converted}
+        assert r.json()["total"] == 2
+        report = await env["client"].get(
+            path.replace("/leads", "/analytics/reports/lead-sources"),
+            cookies=_cookie(role, tenant))
+        assert {s["source"]: s["count"] for s in report.json()["sources"]} == {
+            "web_form": 3, "inbound_call": 2}
+
+    none = await env["client"].get("/admin/leads", params={"source": "no-such-source"},
+                                   cookies=_cookie(Role.CLIENT_ADMIN, env["a"]))
+    assert none.json()["total"] == 0
+    denied = await env["client"].get("/admin/leads", params={"source": "inbound_call"},
+                                     cookies=_cookie(Role.VISITOR, env["a"]))
+    assert denied.status_code == 403

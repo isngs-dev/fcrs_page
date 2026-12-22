@@ -8,6 +8,7 @@
  */
 import Link from "next/link";
 import { LEAD_STAGES } from "@/lib/leads";
+import { sourceLabel } from "@/lib/outreach-format";
 
 const STAGE_LABELS: Record<(typeof LEAD_STAGES)[number], string> = {
   captured: "Captured",
@@ -51,6 +52,11 @@ export function LeadsFilter({
   const clearQuery = clearParams.toString();
   const clearHref = clearQuery ? `${basePath}?${clearQuery}` : basePath;
 
+  const source = currentParams?.get("source");
+  // The dates came with the source from Reports, so they go with it.
+  const noSource = new URLSearchParams(currentParams);
+  for (const key of ["source", "from", "to", "page", "lead", "tab"]) noSource.delete(key);
+
   return (
     <form
       action={basePath}
@@ -60,6 +66,17 @@ export function LeadsFilter({
       {preservedParams.map(([key, value]) => (
         <input key={`${key}-${value}`} type="hidden" name={key} value={value} />
       ))}
+      {source ? (
+        <Link
+          href={noSource.size ? `${basePath}?${noSource}` : basePath}
+          title="Show leads from every source"
+          className="inline-flex h-[38px] items-center gap-2 rounded-[10px] border border-border bg-secondary px-3 text-[13px] font-semibold text-[var(--ink-2)] hover:bg-accent"
+        >
+          {`Captured from: ${sourceLabel(source)}`}
+          <span aria-hidden="true">×</span>
+          <span className="sr-only">(remove)</span>
+        </Link>
+      ) : null}
       <label htmlFor="stage" className="sr-only">
         Stage
       </label>

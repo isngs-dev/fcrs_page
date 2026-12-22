@@ -182,7 +182,7 @@ export default async function ReportsIndexPage({ searchParams }: PageProps) {
           {sourcesResult.status === "error" ? (
             <ErrorNote message={sourcesResult.message} correlationId={sourcesResult.correlationId} />
           ) : (
-            <LeadSourcesDonut data={sourcesResult.data} />
+            <LeadSourcesDonut data={sourcesResult.data} leadsPath="/leads" />
           )}
         </SoftCard>
       </div>

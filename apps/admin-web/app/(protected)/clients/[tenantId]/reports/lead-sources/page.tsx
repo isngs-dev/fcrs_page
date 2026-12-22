@@ -68,7 +68,7 @@ export default async function ClientLeadSourcesPage({ params, searchParams }: Pa
         </p>
       ) : (
         <div className="rounded-[14px] border border-[var(--border)] p-5">
-          <LeadSourcesDonut data={result.data} />
+          <LeadSourcesDonut data={result.data} leadsPath={`/clients/${tenantId}/leads`} />
         </div>
       )}
     </div>

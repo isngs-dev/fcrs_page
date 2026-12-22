@@ -230,13 +230,14 @@ async def _list_leads(
     direction: str | None,
     include_converted: bool = False,
     journey: str | None = None,
+    source: str | None = None,
 ) -> LeadListResponse:
     """List/filter the caller's tenant leads, newest first, paginated (S12.4).
 
     ``stage``/``status`` are validated against ``api.leads.pipeline``'s
     canonical sets (422 ``INVALID_LEAD_FILTER`` on an unknown value).
-    ``assigned_agent_id`` is an exact-match pass-through (no matching lead ->
-    an honest empty page). ``from``/``to`` filter ``created_at`` as a
+    ``assigned_agent_id`` and ``source`` are exact-match pass-throughs (no
+    matching lead -> an honest empty page). ``from``/``to`` filter ``created_at`` as a
     half-open ``[from, to)`` window (422 ``INVALID_LIST_WINDOW`` if
     ``from >= to``). ``limit`` is clamped to ``[1, 200]``, ``offset`` to
     ``>= 0`` -- identical clamp to ``list_audit``.
@@ -314,6 +315,7 @@ async def _list_leads(
         sort=effective_sort,
         direction=effective_direction,
         lead_ids=lead_ids,
+        source=source,
     )
 
     _log.info(
@@ -331,6 +333,7 @@ async def _list_leads(
                     "to": created_to,
                     "q": normalized_q,
                     "journey": journey,
+                    "source": source,
                 }.items()
                 if v is not None
             ),
@@ -364,6 +367,7 @@ async def list_leads_route(
     direction: str | None = Query(default=None, alias="dir"),
     include_converted: bool = Query(default=False),
     journey: str | None = Query(default=None),
+    source: str | None = Query(default=None, max_length=200),
     claims: AuthClaims = Depends(require_roles(Role.CLIENT_ADMIN, Role.CLIENT_AGENT)),  # noqa: B008
 ) -> LeadListResponse:
     return await _list_leads(
@@ -374,6 +378,7 @@ async def list_leads_route(
         q=q, sort=sort, direction=direction,
         include_converted=include_converted,
         journey=journey,
+        source=source,
     )
 
 
@@ -392,6 +397,7 @@ async def list_leads_route_for_tenant(
     direction: str | None = Query(default=None, alias="dir"),
     include_converted: bool = Query(default=False),
     journey: str | None = Query(default=None),
+    source: str | None = Query(default=None, max_length=200),
     claims: AuthClaims = Depends(resolve_tenant_scope(Role.CLIENT_ADMIN, Role.CLIENT_AGENT)),  # noqa: B008
 ) -> LeadListResponse:
     """PLATFORM_ADMIN super-user variant of ``GET /admin/leads`` (S12.7)."""
@@ -403,6 +409,7 @@ async def list_leads_route_for_tenant(
         q=q, sort=sort, direction=direction,
         include_converted=include_converted,
         journey=journey,
+        source=source,
     )
 
 

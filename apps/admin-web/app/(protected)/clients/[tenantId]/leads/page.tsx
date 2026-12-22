@@ -59,6 +59,8 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
     rawStatus && (LEAD_STATUSES as readonly string[]).includes(rawStatus) ? rawStatus : undefined;
   const rawJourney = firstValue(resolvedSearchParams.journey);
   const journey = OUTREACH_STATUSES.some((s) => s.value === rawJourney) ? rawJourney : undefined;
+  const rawSource = firstValue(resolvedSearchParams.source)?.trim();
+  const source = rawSource && rawSource.length <= 200 ? rawSource : undefined;
   const rawAssignedAgentId = firstValue(resolvedSearchParams.assigned_agent_id)?.trim();
   const assignedAgentId = rawAssignedAgentId && rawAssignedAgentId.length <= 200
     ? rawAssignedAgentId
@@ -89,6 +91,7 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
   if (stage) currentParams.set("stage", stage);
   if (status) currentParams.set("status", status);
   if (journey) currentParams.set("journey", journey);
+  if (source) currentParams.set("source", source);
   if (assignedAgentId) currentParams.set("assigned_agent_id", assignedAgentId);
   if (createdFrom) currentParams.set("from", createdFrom);
   if (createdTo) currentParams.set("to", createdTo);
@@ -99,7 +102,7 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
   }
 
   const result = await listLeads(
-    { page, stage, status, journey, assignedAgentId, createdFrom, createdTo, q, sort, direction },
+    { page, stage, status, journey, source, assignedAgentId, createdFrom, createdTo, q, sort, direction },
     tenantId
   );
   // The tenant-explicit API derives CLIENT_ADMIN claims for this PLATFORM_ADMIN
@@ -146,7 +149,7 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
       {result.status === "error" ? null : result.items.length === 0 ? (
         <div className="flex flex-col gap-3">
           <p role="status" className="rounded-[14px] border border-[var(--border)] bg-[var(--secondary)] p-4 text-sm text-[var(--ink-2)]">
-          {result.total === 0 && (stage || status || journey || assignedAgentId || createdFrom || createdTo || q) ? (
+          {result.total === 0 && (stage || status || journey || source || assignedAgentId || createdFrom || createdTo || q) ? (
               <>
                 No leads match this filter.{" "}
                 <Link href={basePath} className="underline">

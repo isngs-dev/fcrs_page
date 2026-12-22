@@ -534,6 +534,7 @@ async def list_leads(
     sort: str = _DEFAULT_SORT,
     direction: str = _DEFAULT_DIRECTION,
     lead_ids: list[str] | None = None,
+    source: str | None = None,
 ) -> tuple[list[Lead], int]:
     """Fetch a paginated, filtered page of the caller's tenant leads.
 
@@ -579,6 +580,9 @@ async def list_leads(
     if assigned_agent_id is not None:
         params.append(assigned_agent_id)
         where += f" AND assigned_agent_id = ${len(params)}"
+    if source is not None:
+        params.append(source)
+        where += f" AND source = ${len(params)}"
     if created_from is not None:
         params.append(created_from)
         where += f" AND created_at >= ${len(params)}"

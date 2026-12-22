@@ -59,6 +59,8 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
     rawStatus && (LEAD_STATUSES as readonly string[]).includes(rawStatus) ? rawStatus : undefined;
   const rawJourney = firstValue(params.journey);
   const journey = OUTREACH_STATUSES.some((s) => s.value === rawJourney) ? rawJourney : undefined;
+  const rawSource = firstValue(params.source)?.trim();
+  const source = rawSource && rawSource.length <= 200 ? rawSource : undefined;
   const rawAssignedAgentId = firstValue(params.assigned_agent_id)?.trim();
   const assignedAgentId = rawAssignedAgentId && rawAssignedAgentId.length <= 200
     ? rawAssignedAgentId
@@ -90,6 +92,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   if (stage) currentParams.set("stage", stage);
   if (status) currentParams.set("status", status);
   if (journey) currentParams.set("journey", journey);
+  if (source) currentParams.set("source", source);
   if (assignedAgentId) currentParams.set("assigned_agent_id", assignedAgentId);
   if (createdFrom) currentParams.set("from", createdFrom);
   if (createdTo) currentParams.set("to", createdTo);
@@ -100,7 +103,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   }
 
   const hasActiveTableModifier = Boolean(
-    stage || status || journey || assignedAgentId || createdFrom || createdTo || q || sort
+    stage || status || journey || source || assignedAgentId || createdFrom || createdTo || q || sort
   );
 
   return (
@@ -146,6 +149,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
           stage,
           status,
           journey,
+          source,
           assignedAgentId,
           createdFrom,
           createdTo,
@@ -170,6 +174,7 @@ async function renderLeadsTableSection({
   stage,
   status,
   journey,
+  source,
   assignedAgentId,
   createdFrom,
   createdTo,
@@ -185,6 +190,7 @@ async function renderLeadsTableSection({
   stage: string | undefined;
   status: string | undefined;
   journey: string | undefined;
+  source: string | undefined;
   assignedAgentId: string | undefined;
   createdFrom: string | undefined;
   createdTo: string | undefined;
@@ -197,7 +203,7 @@ async function renderLeadsTableSection({
   currentUserId: string;
 }) {
   const result = await listLeads({
-    page, stage, status, journey, assignedAgentId, createdFrom, createdTo, q, sort, direction,
+    page, stage, status, journey, source, assignedAgentId, createdFrom, createdTo, q, sort, direction,
   });
 
   if (result.status === "error") {
@@ -223,7 +229,7 @@ async function renderLeadsTableSection({
       <div className="flex flex-col gap-3">
         {pills}
         <p role="status" className="rounded-[14px] border border-border bg-secondary p-4 text-sm text-[var(--ink-2)]">
-          {result.total === 0 && (stage || status || journey || assignedAgentId || createdFrom || createdTo || q) ? (
+          {result.total === 0 && (stage || status || journey || source || assignedAgentId || createdFrom || createdTo || q) ? (
             <>
               No leads match this filter.{" "}
               <Link href="/leads" className="underline">

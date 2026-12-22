@@ -91,6 +91,17 @@ describe("LeadsPage -- Rebecca's follow-up status (was the separate Lead status 
     expect(html).toContain("Meeting booked");
   });
 
+  it("lists only the leads from the source picked in Reports, and the pills keep it", async () => {
+    getMock.mockReturnValue({ value: signToken("CLIENT_ADMIN") });
+    const fetchSpy = respond();
+    const html = renderToStaticMarkup(
+      await LeadsPage({ searchParams: Promise.resolve({ source: "web_form" }) })
+    );
+    expect(String(fetchSpy.mock.calls[0][0])).toContain("source=web_form");
+    expect(html).toContain("Captured from: Contact form");
+    expect(html).toContain('href="/leads?source=web_form&amp;journey=qualified"');
+  });
+
   it("offers status pills with counts that keep the other filters", async () => {
     getMock.mockReturnValue({ value: signToken("CLIENT_ADMIN") });
     respond();

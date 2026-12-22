@@ -19,7 +19,14 @@
 import type { LeadSourcesReport } from "@/lib/reports";
 import { Donut } from "@/components/admin/donut";
 
-export function LeadSourcesDonut({ data }: { data: LeadSourcesReport }) {
+export function LeadSourcesDonut({
+  data,
+  leadsPath,
+}: {
+  data: LeadSourcesReport;
+  /** The leads list each source links to: `/leads`, or a client's own for a platform admin. */
+  leadsPath: string;
+}) {
   return (
     <div className="flex flex-col gap-4">
       {data.singleSource ? (
@@ -29,7 +36,11 @@ export function LeadSourcesDonut({ data }: { data: LeadSourcesReport }) {
         </p>
       ) : null}
       <Donut
-        slices={data.sources.map((s) => ({ label: s.source, count: s.count }))}
+        slices={data.sources.map((s) => ({
+          label: s.source,
+          count: s.count,
+          href: `${leadsPath}?${new URLSearchParams({ source: s.source, ...data.window })}`,
+        }))}
         total={data.total}
         centerCaption="leads"
         ariaLabelPrefix="Lead sources"
