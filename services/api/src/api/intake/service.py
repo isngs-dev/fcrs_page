@@ -12,6 +12,7 @@ from typing import Any
 from common.auth import AuthClaims
 from common.db import Database
 from common.errors import ValidationError
+from common.logging import get_logger
 
 from api.agents import hooks as agent_hooks
 from api.agents.imports import check_row
@@ -23,18 +24,27 @@ from api.contacts.repository import (
 )
 from api.intake import meta
 from api.intake import repository as repo
-from api.intake.parsers import Normalised, booking_at, infer_timezone, normalise, phone_country
+from api.intake.parsers import (
+    Normalised,
+    booking_at,
+    infer_timezone,
+    normalise,
+    phone_country,
+    wording_covers_texts,
+)
 from api.leads.repository import add_activity, create_lead, update_lead_phone
 from api.scheduling.reminder_repository import create_reminder_jobs
 from api.scheduling.repository import get_availability, record_form_booking
 
 _MAX_ANSWERS = 30
+_log = get_logger(__name__)
 
 
 def preview(lead: Normalised) -> dict[str, Any]:
     """What the queue shows an admin (the fields we read; never the raw message)."""
     return {"values": lead.values, "answers": dict(list(lead.answers.items())[:_MAX_ANSWERS]),
-            "form": lead.form, "campaign": lead.campaign, "call_consent": lead.call_consent}
+            "form": lead.form, "campaign": lead.campaign, "call_consent": lead.call_consent,
+            "text_consent": lead.text_consent}
 
 
 async def _existing_lead(db: Database, claims: AuthClaims, email: str | None,
@@ -71,7 +81,9 @@ def _consents(lead: Normalised, *, source: str, intake_id: str, email: str | Non
               phone: str | None, config: repo.IntakeConfig, now: datetime
               ) -> list[dict[str, Any]]:
     """I3: the submission is email permission; AI calls only with a yes to the exact
-    call-consent wording the client's form shows."""
+    call-consent wording the client's form shows. Texts (owner, 2026-12-22) need more: the
+    website form's own text answer AND a saved wording that covers texts -- the wording is
+    shared with Meta leads, whose form may never have mentioned them."""
     origin = "meta" if source.startswith("meta") else "form"
     evidence = {"intake_id": intake_id, "source": source, "form": lead.form,
                 "campaign": lead.campaign, "submitted_at": now.isoformat()}
@@ -86,6 +98,12 @@ def _consents(lead: Normalised, *, source: str, intake_id: str, email: str | Non
         given.append({
             "channel": "call", "basis": "express_written_consent", "source": origin,
             "wording": config.call_consent_wording, "evidence": {**evidence, "answer": "yes"}})
+        if lead.text_consent and source == "web_form":
+            if wording_covers_texts(config.call_consent_wording):
+                given.append({**given[-1], "channel": "sms"})
+            else:
+                _log.warning("form asked for texts but the saved wording doesn't cover them",
+                             extra={"event": "intake_text_wording_missing"})
     return given
 
 
@@ -126,7 +144,8 @@ async def ingest(db: Database, claims: AuthClaims, *, source: str, intake_id: st
         row.phone)
     consents = _consents(lead, source=source, intake_id=intake_id, email=row.email,
                          phone=row.phone, config=config, now=now)
-    channels = [c["channel"] for c in consents]
+    # Texts follow the call plan (sms_agent); they are consent, not a plan channel.
+    channels = [c["channel"] for c in consents if c["channel"] != "sms"]
     answers = {"form": lead.form, "campaign": lead.campaign, "source": source,
                "answers": dict(list(lead.answers.items())[:_MAX_ANSWERS])}
 

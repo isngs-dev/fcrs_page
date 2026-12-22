@@ -64,7 +64,7 @@ export function IntakeConfigForm({ config }: { config: IntakeConfig }) {
       </Field>
       <Field
         label="Exact call-consent wording on your forms (optional)"
-        help="Only when this is filled in AND the person ticks the call box does Rebecca call them. A phone number alone is never permission to call."
+        help="Only when this is filled in AND the person ticks the call box does Rebecca call them. A phone number alone is never permission to call. For texts too, the wording must mention texts and STOP, and the website form must send textConsent: yes. Leads from Facebook stay calls-only."
       >
         <Textarea name="call_consent_wording" rows={3} maxLength={2000} defaultValue={config.callConsentWording ?? ""} className="text-[13px]" />
       </Field>

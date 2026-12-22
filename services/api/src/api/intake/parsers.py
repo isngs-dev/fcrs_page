@@ -31,6 +31,9 @@ _CAMPAIGN = {"campaign", "campaign_name", "utm_campaign"}
 # Owner, 2026-11-24: the form's country-code picker, when it is sent apart from the number.
 _COUNTRY_CODE = {"country_code", "phone_country_code", "dial_code", "calling_code",
                  "country_calling_code", "phone_code", "country_dial_code", "isd_code"}
+# Owner, 2026-12-22: a website form whose box covers texts says so with its own field. Exact
+# names only: a form question that merely mentions texting is never read as consent.
+_TEXT_CONSENT = {"text_consent", "textconsent", "sms_consent", "smsconsent"}
 _CONSENT_YES = {*_YES, "on", "agree", "agreed", "i agree", "checked", "accepted"}
 
 
@@ -39,6 +42,7 @@ class Normalised:
     values: dict[str, str] = field(default_factory=dict)   # name, email, phone, timezone
     answers: dict[str, str] = field(default_factory=dict)  # everything else they told us
     call_consent: bool = False
+    text_consent: bool = False
     submission_id: str | None = None
     form: str | None = None
     campaign: str | None = None
@@ -176,6 +180,12 @@ def _is_call_consent(key: str) -> bool:
         "call" in key or "phone" in key)
 
 
+def wording_covers_texts(wording: str | None) -> bool:
+    """The client's saved call wording also asks for texts and names the way out (STOP)."""
+    return bool(wording and re.search(r"\b(?:texts?|sms)\b", wording, re.I)
+                and re.search(r"\bstop\b", wording, re.I))
+
+
 def _with_country_code(phone: str, code: str) -> str:
     """The number with the picked country code in front ("+91", "India (+91)" -> +91...),
     unless it already starts with one -- a bare 10-digit number is otherwise read as US."""
@@ -196,7 +206,9 @@ def normalise(fields: dict[str, str]) -> Normalised:
         value = str(raw).strip()
         key = _key(label)
         canonical = _EXTRA_ALIASES.get(key) or _ALIASES.get(key)
-        if _is_call_consent(key):
+        if key in _TEXT_CONSENT:
+            out.text_consent = out.text_consent or value.lower() in _CONSENT_YES
+        elif _is_call_consent(key):
             out.call_consent = out.call_consent or value.lower() in _CONSENT_YES
         elif key in _SUBMISSION:
             out.submission_id = value or None

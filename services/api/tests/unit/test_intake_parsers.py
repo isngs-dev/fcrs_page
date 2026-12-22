@@ -199,3 +199,34 @@ def test_which_numbers_can_exist(e164: str, real: bool) -> None:
     from api.intake.parsers import real_number
 
     assert real_number(e164) is real
+
+
+@pytest.mark.parametrize(("payload", "texts"), [
+    ({"textConsent": "yes"}, True),
+    ({"text_consent": "on"}, True),
+    ({"SMS consent": "Yes"}, True),
+    ({"textConsent": "no"}, False),
+    ({"textConsent": ""}, False),
+    ({"callConsent": "yes"}, False),  # a call answer alone never speaks for texts
+    ({"Can we text or call you, do you agree?": "yes"}, False),  # only the agreed field name
+])
+def test_text_consent_is_its_own_answer(payload: dict[str, str], texts: bool) -> None:
+    assert parsers.normalise(payload).text_consent is texts
+
+
+def test_the_text_answer_is_not_a_call_answer_or_a_form_answer() -> None:
+    lead = parsers.normalise({"textConsent": "yes", "email": "a@example.com"})
+    assert (lead.call_consent, lead.answers) == (False, {})
+
+
+@pytest.mark.parametrize(("wording", "covers"), [
+    ("You may call or text me about my enquiry. Reply STOP to opt out.", True),
+    ("You may call me and send SMS about my enquiry; reply stop to opt out.", True),
+    ("I agree to receive a call at the number above. I can say stop at any time.", False),
+    ("You may call or text me about my enquiry.", False),  # no way out named
+    ("You may call me in this context. Say stop any time.", False),
+    ("", False),
+    (None, False),
+])
+def test_which_saved_wording_covers_texts(wording: str | None, covers: bool) -> None:
+    assert parsers.wording_covers_texts(wording) is covers
