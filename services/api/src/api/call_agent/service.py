@@ -760,7 +760,11 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         state.zone = await get_contact_timezone(db, claims, session.contact_id)
     state.zone = script.parse_zone(speech) or state.zone
     tz = state.zone or await _business_tz(db, claims)
-    when = script.parse_when(speech, _today(tz))
+    said_when = speech
+    if state.stage == "asking_time" or re.search(r"\b(?:book|schedul)", speech, re.I):
+        her_ask = next((t for r, t in reversed(state.history[:-1]) if r == "assistant"), "")
+        said_when = script.with_day_number(speech, alone=her_ask.endswith(script.ASK_DAY_LINE))
+    when = script.parse_when(said_when, _today(tz))
     if (state.booked and when[1] is None and script.means_same_time(speech)
             and (state.rescheduling or script.wants_reschedule(speech))):
         # "the 20th, same time": the booked call's time of day, in the zone times are heard in
@@ -1287,7 +1291,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
                                                   state.booked["tz"]))
             await repo.update_session(db, claims, call_id, outcome="interested")
             return await say(f"No problem. {script.ANYTHING_ELSE}")
-        if not script.asks_something(speech):  # a question is answered, then the time again
+        # A question is answered, then the time again; "can you book it?" is the booking itself.
+        if script.asks_to_book(speech) or not script.asks_something(speech):
             return await pick_time()
 
     offered = _last_said_offer(state)
@@ -1337,7 +1342,9 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
         await _handoff(db, claims, session, "agent_error")
         return await bye(script.TEAM_LINE, "escalated")
     if reply == BOOK_A_TIME:
-        return await pick_time()
+        if not held:
+            return await pick_time()
+        reply = None  # a booking stands: never a second one
     if asked_need and reply and not isinstance(reply, MissReply) and script.asked_to_repeat(reply):
         state.stage = "discovery"  # "say that again?": their next words are still their need
         return await say(reply)
@@ -1366,6 +1373,8 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             back = script.ANYTHING_ELSE_AFTER_PAUSE
     else:  # the answer alone: they speak when ready; a pause gets one follow-up
         state.answered = back is None and not reply.rstrip().endswith("?")
+    if back == script.WHICH_TIME and script.asks_day_or_time(reply):
+        back = None  # she just asked it in her own words
     return await say(f"{reply} {back}" if back else reply)
 
 

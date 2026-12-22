@@ -1296,3 +1296,33 @@ def test_an_anything_else_question_is_recognised() -> None:
     assert script.asks_anything_else(script.ANYTHING_ELSE)
     assert script.asks_anything_else(script.ANYTHING_ELSE_AFTER_PAUSE)
     assert not script.asks_anything_else("What time would you like on Friday, December 11?")
+
+
+# -- Live 2026-12-22: "Can you schedule it for 28?" / "28 9 AM ESD." weren't heard as a day -----
+
+
+@pytest.mark.parametrize(("text", "day", "at"), [
+    ("Can you schedule it for 28?", 28, None), ("28 9 AM ESD.", 28, (9, 0)),
+    ("28 10 AM", 28, (10, 0)), ("28 10 30 AM", 28, (10, 30)), ("on 28 at 9 am", 28, (9, 0)),
+    ("twenty eight at nine AM", 28, (9, 0)), ("28th at 3", 28, (15, 0)), ("28th.", 28, None),
+    ("make it 28, 2 PM", 28, (14, 0)),
+    ("28", None, None),  # alone it can be a misheard time (live 2026-11-20) ...
+    ("for 30 minutes", None, None), ("we get 28 leads a month", None, None),
+    ("2 30 PM", None, (14, 30)), ("for 3 PM", None, (15, 0)), ("the first one", None, None),
+])
+def test_a_bare_day_number_is_a_day_while_booking(
+        text: str, day: int | None, at: tuple[int, int] | None) -> None:
+    got = script.parse_when(script.with_day_number(text), date(2026, 12, 22))
+    assert got == (date(2026, 12, day) if day else None, at)
+
+
+def test_a_number_alone_is_a_day_right_after_she_asked_which_day() -> None:
+    said = script.with_day_number("28.", alone=True)
+    assert script.parse_when(said, date(2026, 12, 22)) == (date(2026, 12, 28), None)
+    assert script.parse_zone("28 9 AM ESD.") == "America/New_York"
+
+
+def test_she_does_not_ask_for_the_day_twice_in_one_line() -> None:
+    assert script.asks_day_or_time("I can book that. What day and time works best?")
+    assert not script.asks_day_or_time("Sorry, could you say that again?")
+    assert not script.asks_day_or_time("It saves your team time. Does that help?")

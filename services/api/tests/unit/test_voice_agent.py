@@ -693,7 +693,7 @@ async def test_a_garbled_utterance_is_asked_again_not_guessed_at() -> None:
 
 
 async def _streamed(pieces: list[str], *, can_book: bool = False, model: str = "gpt-6-luna",
-                    has_pricing: bool = False, category: str = "general",
+                    has_pricing: bool = False, category: str = "general", handoff: bool = False,
                     ) -> tuple[str | None, list[str], MagicMock]:
     """answer_from_knowledge with a sentence sink set (a realtime call): the model's reply
     arrives in ``pieces``; returns (final reply, sentences spoken early, the stream mock)."""
@@ -731,7 +731,7 @@ async def _streamed(pieces: list[str], *, can_book: bool = False, model: str = "
             patch("api.voice_agent.agent.provider_for", return_value=provider),
         ):
             reply = await answer_from_knowledge(object(), object(), "do you fix roofs?", [],  # type: ignore[arg-type]
-                                                can_book=can_book)
+                                                can_book=can_book, handoff=handoff)
     finally:
         SPEAK_AS_WRITTEN.reset(token)
     provider.generate.assert_not_awaited()  # streamed, not waited for in one piece
@@ -1024,3 +1024,70 @@ async def test_the_teams_coaching_shapes_her_answers_and_openings_never_the_rule
     _, lines = await _lines_with("LINE: Thanks for your message.\nQUESTION: " + _Q,
                                  coaching=coaching)
     assert "free inspection earlier" in lines.await_args.args[0][0].content
+
+
+# -- Live 2026-12-22 (Roof Engine): "I'm sorry, I can't book calls or confirm times on this line.
+# You can use the booking form on the Roof Engine page" -- she books calls herself. And her
+# answers ran 60 words: too long to listen to.
+
+_DENIAL = ("I'm sorry, I can't book calls or confirm times on this line. You can use the booking "
+           "form on the Roof Engine page to pick a time that works for you.")
+
+
+async def test_the_calling_agent_never_says_she_cannot_book() -> None:
+    from api.voice_agent.agent import BOOK_A_TIME
+
+    reply, generate = await _answer_with(_DENIAL, handoff=True)
+    assert reply == BOOK_A_TIME  # the booking flow answers instead
+    assert "never say you can't book" in generate.call_args.args[0][0].content
+    # The website's "Call us" agent has no booking flow: the form is its real answer.
+    reply, generate = await _answer_with(_DENIAL)
+    assert reply == _DENIAL
+    assert "never say you can't book" not in generate.call_args.args[0][0].content
+
+
+async def test_a_streamed_call_never_speaks_that_she_cannot_book() -> None:
+    from api.voice_agent.agent import BOOK_A_TIME
+
+    reply, spoken, _ = await _streamed([_DENIAL[:60], _DENIAL[60:]], handoff=True)
+    assert reply == BOOK_A_TIME and spoken == ["<bridge>"]
+
+
+@pytest.mark.parametrize("line", [
+    "Homeowners can book an inspection from the landing page.",
+    "The landing page has a booking form that goes to your calendar.",
+    "We can't guarantee a number of leads.",
+    "You can send ads to a landing page where homeowners book a time.",
+    "You can add a booking form to your page.",
+    "The AI Sales Assistant books inspections on your calendar."])
+async def test_what_the_service_does_is_not_mistaken_for_it(line: str) -> None:
+    reply, _ = await _answer_with(line, handoff=True)
+    assert reply != "BOOK_A_TIME"
+
+
+def test_answers_are_short_enough_to_listen_to() -> None:
+    from api.voice_agent.agent import _VOICE_SYSTEM_PROMPT
+
+    assert "at most 25 words" in _VOICE_SYSTEM_PROMPT
+    assert "prices only when they ask" in _VOICE_SYSTEM_PROMPT
+
+
+async def test_she_never_reads_her_own_planning_aloud() -> None:
+    """Replayed 2026-12-22 with the live model, before it reached a caller."""
+    plan = ("The caller asks how exactly we help get leads. Walk through one example, in 2 or 3 "
+            "short sentences, at most 45 words. ")
+    answer = "A homeowner sees your ad. Your team gets their details."
+    reply, _ = await _answer_with(plan + answer, handoff=True)
+    assert reply == answer
+    for thought in ("This question asks how the service works, so I'll walk through an example. ",
+                    "This is a how-it-works question, so I'll walk through an example. ",
+                    "This is a request for an overview, so I'll give a short one. ",
+                    "Wait, I need to follow the rules: I must never ask for a day. ",
+                    "So I should just say the booking is coming up. "):
+        assert (await _answer_with(thought + answer, handoff=True))[0] == answer
+    whole = "I'll walk you through an example: a homeowner clicks your ad and books."
+    assert (await _answer_with(whole, handoff=True))[0] == whole  # the answer itself is kept
+    refused = "I can't confirm a specific date from here, but I can help you book a call."
+    assert (await _answer_with(refused, handoff=True))[0] == "BOOK_A_TIME"
+    reply, spoken, _ = await _streamed([plan, answer], handoff=True)
+    assert reply == answer and spoken == ["<bridge>", "A homeowner sees your ad."]

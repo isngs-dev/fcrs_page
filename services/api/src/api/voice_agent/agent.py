@@ -73,8 +73,13 @@ REASON_TEXT: dict[str, str] = {
 
 _VOICE_SYSTEM_PROMPT = (
     "You are the AI phone assistant for this business, speaking with a caller on "
-    "a live call. Answer using ONLY the context below. Speak naturally: 1 to 3 "
-    "short sentences, plain words, no lists, no markdown, no links, no emoji. Begin with "
+    "a live call. Answer using ONLY the context below. "
+    # Owner, 2026-12-22: good answers, but ~60 words each -- people stop listening.
+    "Speak naturally and keep it brief: 1 or 2 short sentences, at most 25 words in all. Say "
+    "the one or two things that matter most to this caller and leave the rest out: they will "
+    "ask if they want more. Mention prices only when they ask about cost. Use plain words, no "
+    "lists, no markdown, no links, no emoji. Say only the words the caller "
+    "should hear: never describe their question or how you will answer it. Begin with "
     "the answer itself, never with a filler word such as Sure, Right or Okay. Do not end "
     "your answer with a question such as whether they have other questions: stop when you "
     "have answered, and the caller will speak when ready. Say "
@@ -83,13 +88,13 @@ _VOICE_SYSTEM_PROMPT = (
     "just ask them to say it again. If the caller only "
     "greets or thanks you, reply briefly and ask how you can help. If the caller asks a "
     "broad question about the business or its service (what else they should know, or to "
-    "tell them more), give a short summary of the most useful points from the context. "
+    "tell them more), sum up the one or two most useful points from the context. "
     # Dinesh's call 2026-12-10: "What information can you give me before that?" was handed to
     # the specialist; owner: an overview of the services, then what they'd like to know.
     "If the caller asks what you can tell them or what information you can give them (for "
     "example before their call with our team), never hand that to anyone: give a short "
-    "overview of what the business does and how it works from the context in 2 or 3 "
-    "sentences, then ask which part they would like to hear more about -- the one time you "
+    "overview of what the business does and how it works from the context in 1 or 2 "
+    "short sentences, then ask which part they would like to hear more about -- the one time you "
     "end with a question. "
     # Owner, 2026-12-02: "how exactly will you help me get more leads?" got the same feature
     # list again (and the prices a third time); an example is what builds trust on a call.
@@ -97,11 +102,11 @@ _VOICE_SYSTEM_PROMPT = (
     "When the caller asks how it works or how exactly you would help them, or asks again "
     "about something already explained on this call, don't repeat what you said before: "
     "walk them through one short example of it working for someone like them, step by step, "
-    "in 3 or 4 short sentences, using only what the context says the service does: for a "
-    "business, one customer it wants to win -- how that person finds them, what happens when "
-    "they reach out, and what the business ends up with; for anyone else, what they would "
-    "do and what happens next. Present it as an example, never as a real customer, and add "
-    "no numbers, results, names or promises the context doesn't give. "
+    "in 2 or 3 short sentences, about 40 words, using only what the context says the "
+    "service does: for a business, one customer it wants to win -- how that person finds "
+    "them, what happens when they reach out, and what the business ends up with; for "
+    "anyone else, what they would do and what happens next. Present it as an example, never as "
+    "a real customer, and add no numbers, results, names or promises the context doesn't give. "
     # Live call 2026-11-19: "gaining leads using meta ads" was handed off though the FAQ
     # answered "Do you run Facebook and Instagram ads?" (replayed: 3 of 5 missed; 5 of 5
     # answered with this, and questions the context can't answer still hand off).
@@ -269,6 +274,22 @@ class LiveVoice(Protocol):
     async def bridge(self) -> None: ...
 
 
+# Live 2026-12-22: "I'm sorry, I can't book calls or confirm times on this line. You can use
+# the booking form on the Roof Engine page". The calling agent books; the website's does not.
+_BOOKS_CALLS_PROMPT = (
+    " You book calls with our team yourself, on this call: never say you can't book, schedule "
+    "or confirm a time, and never send the caller to a booking form, a web page or a link for it.")
+_DENIES_BOOKING = re.compile(
+    r"\b(?:i|we)\b.{0,20}?\b(?:can['’]?t|cannot|can not|not able to|unable to|don['’]?t)\b.{0,30}"
+    r"\b(?:book|schedule|confirm|arrange|set up)\b.{0,30}\b(?:calls?|meetings?|appointments?"
+    r"|times?|dates?|days?|it|that|one)\b"
+    r"|\b(?:you can|you could|you['’]ll need to|please|just)\s+(?:also |always )?(?:"
+    r"(?:use|visit|go to|head to|fill (?:in|out))\b.{0,30}\bbooking (?:form|page|link)"
+    r"|(?:use|visit|go to|head to|fill (?:in|out))\b.{0,40}\bto (?:book|schedule|pick|choose)"
+    r"|(?:book|schedule|pick a time|choose a time)\b.{0,30}"
+    r"\b(?:form|page|website|site|link|online))\b", re.IGNORECASE)
+
+
 # Set by a streamed call (call_agent/realtime.py): answer_from_knowledge then streams the model
 # and hands each finished sentence that passes the output checks to this, while it keeps
 # writing. Unset (XML calls, the browser "Call Us"): one reply, checked whole, as before.
@@ -298,8 +319,20 @@ _CALL_PUSH = re.compile(
     re.IGNORECASE)
 
 
-def _pushes_a_call(sentence: str) -> bool:
-    return bool(_CALL_PUSH.search(sentence))
+# Replayed 2026-12-22 (Claude): "The caller asks how exactly we help get leads... Walk through one
+# example, in 2 or 3 short sentences, at most 45 words." -- its own plan, said aloud.
+_THINKS_ALOUD = re.compile(
+    r"^\W*the caller (?:asks|asked|is asking|wants|wanted)\b"
+    r"|\b\d+ words\b|\bshort sentences\b"
+    r"|^\W*(?:this|the) question (?:asks|is)\b|^\W*this is an? [\w\s-]{0,30}?(?:request|question)\b"
+    r"|\b(?:follow|against) (?:the|my) rules\b|\blet me correct (?:that|myself)\b"
+    r"|\bi (?:must|should) (?:just |only |never |not )*(?:say|ask|answer|reply|mention)\b",
+    re.IGNORECASE)
+
+
+def _left_out(sentence: str) -> bool:
+    """Not said, and not in the final reply either: a call push, or its own planning."""
+    return bool(_CALL_PUSH.search(sentence) or _THINKS_ALOUD.search(sentence))
 
 
 def without_call_pushes(text: str) -> str:
@@ -308,7 +341,7 @@ def without_call_pushes(text: str) -> str:
     while rest:
         end = _SENTENCE_END.search(rest)
         sentence, rest = ((rest[:end.end()], rest[end.end():].strip()) if end else (rest, ""))
-        if not _pushes_a_call(sentence):
+        if not _left_out(sentence):
             kept.append(sentence.strip())
     return " ".join(kept)
 
@@ -330,7 +363,8 @@ def _sayable(sentence: str, context: str, pricing: str | None = None) -> bool:
 
 
 async def _speak_as_written(chunks: AsyncIterator[Chunk], speak: LiveVoice, context: str,
-                            can_book: bool, pricing: str | None = None) -> str:
+                            can_book: bool, pricing: str | None = None, *,
+                            books_calls: bool = False) -> str:
     """Collect the whole reply (checked whole afterwards, as ever) and speak each finished
     sentence on the way. The first one that isn't sayable stops all early speech; the last
     sentence is left for the caller of answer_from_knowledge, which knows the final reply."""
@@ -342,10 +376,11 @@ async def _speak_as_written(chunks: AsyncIterator[Chunk], speak: LiveVoice, cont
             sentence, pending = pending[:end.end()].strip(), pending[end.end():]
             if not sentence:
                 continue
-            if not _sayable(sentence, context, pricing) or (can_book and BOOK_A_TIME in text):
+            if (not _sayable(sentence, context, pricing) or (can_book and BOOK_A_TIME in text)
+                    or (books_calls and _DENIES_BOOKING.search(sentence))):
                 stopped = True
                 break
-            if _pushes_a_call(sentence):  # left out of the final reply too
+            if _left_out(sentence):  # left out of the final reply too
                 continue
             await speak.sentence(sentence)
     return text
@@ -415,7 +450,8 @@ async def answer_from_knowledge(
 ) -> str | None:
     """A short spoken answer grounded in the tenant's knowledge base, or ``None``
     when the knowledge base doesn't hold it (or the reply fails the output
-    guardrails); with ``can_book``, ``BOOK_A_TIME`` when the caller wants to book.
+    guardrails); with ``can_book``, ``BOOK_A_TIME`` when the caller wants to book (and, for
+    the calling agent, in place of any reply that says she can't).
     LLM/retrieval errors propagate -- the caller transfers."""
     speak = SPEAK_AS_WRITTEN.get()
     if speak is not None:  # a streamed call: no silence while the answer is worked out
@@ -442,6 +478,7 @@ async def answer_from_knowledge(
             f"{_who_prompt(assistant)}"
             f"{_VOICE_SYSTEM_PROMPT.replace(DEFAULT_EXPERT, expert)}"
             f"{f' {_CAN_BOOK_PROMPT}' if can_book else ''}"
+            f"{_BOOKS_CALLS_PROMPT if handoff else ''}"  # ``handoff``: the calling agent
             f"{_name_prompt(caller_name)}{_coaching_prompt(coaching)}\n\n"
             f"Context:\n{context}\n\n{frame_memory(about_caller)}"
         ).strip()),  # A11: the caller's story, as data
@@ -460,7 +497,7 @@ async def answer_from_knowledge(
             text = await _speak_as_written(
                 provider.stream(prompt, model=chosen, max_tokens=settings.llm_max_tokens,
                                 reasoning_effort=_streamed_effort(chosen)),
-                speak, context, can_book, pricing)
+                speak, context, can_book, pricing, books_calls=handoff)
         else:
             completion = await provider.generate(
                 prompt, model=model or config.model, max_tokens=settings.llm_max_tokens,
@@ -473,6 +510,9 @@ async def answer_from_knowledge(
     if _NO_ANSWER not in reply and BOOK_A_TIME not in reply:
         reply = without_call_pushes(reply)  # as spoken early: nothing is said twice
     if can_book and BOOK_A_TIME in reply:
+        return BOOK_A_TIME
+    if handoff and _DENIES_BOOKING.search(reply):  # they asked to book: the flow answers it
+        _log.warning("call answer denied booking", extra={"event": "voice_agent_denied_booking"})
         return BOOK_A_TIME
     if not reply:
         miss = f"empty reply (stop_reason={stop_reason})"

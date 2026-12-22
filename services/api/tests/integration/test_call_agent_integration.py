@@ -2889,6 +2889,50 @@ async def test_a_time_she_cannot_catch_gets_an_example_and_a_later_good_answer_s
                              "AND kind = 'agent_call_needs_human'", a) == 0
 
 
+async def test_a_bare_day_number_is_booked(env: dict[str, Any]) -> None:
+    """Live 2026-12-22: "Can you schedule it for 28?" got "I can't book calls on this line"."""
+    a = env["a"]
+    day = (datetime.now(_NY) + timedelta(days=14)).date()
+    while day.day < 13:  # small numbers can be an hour: only 13-31 are taken bare
+        day += timedelta(days=1)
+    call_id = await _answered(env, a)
+    await _say(env, call_id, "Can you schedule a call with your sales team for me?")
+    asked = service.spoken_text(await _say(env, call_id, f"Can you schedule it for {day.day}?"))
+    assert asked == script.ask_hour_line(day)
+    final = service.spoken_text(await _say(env, call_id, "2 PM"))
+    assert final == _final(datetime.combine(day, dtime(14), tzinfo=_NY), "America/New_York",
+                           "jane@example.com")
+
+    await _say(env, call_id, "Yes.")
+    assert await env["db"].fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1 "
+                                    "AND starts_at = $2", a,
+                                    datetime.combine(day, dtime(14), tzinfo=_NY)) == 1
+    assert await env["db"].fetchval("SELECT count(*) FROM schedule_events WHERE tenant_id = $1",
+                                    env["b"]) == 0
+
+
+async def test_she_goes_on_booking_instead_of_saying_she_cannot(
+        env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from api.voice_agent.agent import BOOK_A_TIME
+
+    call_id = await _answered(env, env["a"])
+
+    async def denied(*args: Any, **kwargs: Any) -> str:
+        return BOOK_A_TIME  # what "I can't book calls" comes back as
+
+    monkeypatch.setattr(service, "answer_from_knowledge", denied)
+    await _say(env, call_id, "I'd like to book a time")
+    line = service.spoken_text(await _say(env, call_id, "Can you do it this way?"))
+    assert line == script.TIME_EXAMPLE_LINE
+
+    async def never(*args: Any, **kwargs: Any) -> str:
+        raise AssertionError("a booking request never goes to the model")
+
+    monkeypatch.setattr(service, "answer_from_knowledge", never)
+    line = service.spoken_text(await _say(env, call_id, "Okay, can you schedule it for me?"))
+    assert line == script.TIME_EXAMPLE_LINE
+
+
 async def test_after_three_tries_a_link_is_emailed_and_the_call_goes_on(
         env: dict[str, Any]) -> None:
     db, a = env["db"], env["a"]

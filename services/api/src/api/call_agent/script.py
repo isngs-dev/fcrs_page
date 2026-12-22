@@ -1071,7 +1071,8 @@ _CLOCK = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\b\.?|p\.?\s?m\b\.?|o'
 _TIME_WORDS = {"at", "around", "about", "by", "morning", "afternoon", "evening", "night"}
 
 
-_ZONE_WORDS = {"est": "America/New_York", "edt": "America/New_York",
+_ZONE_WORDS = {"est": "America/New_York", "esd": "America/New_York",  # misheard 12-22
+               "edt": "America/New_York",
                "eastern": "America/New_York", "cst": "America/Chicago",
                "cdt": "America/Chicago", "central": "America/Chicago",
                "mst": "America/Denver", "mdt": "America/Denver", "mountain": "America/Denver",
@@ -1130,7 +1131,7 @@ _ORDINAL_NEAR_DAY = re.compile(
 _HOUR_MINUTES = re.compile(
     rf"\b({'|'.join(_NUMBERS)}|\d{{1,2}})[\s-]+(o'?clock|fifteen|thirty|forty[\s-]+five)\b")
 _DAY_WORD = re.compile(rf"\b({_alternation(_DAY_WORDS)})\b")
-_SPACED_CLOCK = re.compile(r"\b(\d{1,2})\s?(\d{2})(\s*[ap]\.?\s?m\b)")
+_SPACED_CLOCK = re.compile(r"\b(1[0-2]|0?[1-9])\s?(\d{2})(\s*[ap]\.?\s?m\b)")
 # "1 30?" with no AM/PM (live 2026-12-02): only alone or after "at" -- "2 30 leads" isn't a time.
 _BARE_CLOCK = re.compile(
     r"(^\W*|\b(?:at|around|about|by)\s+)(1[0-2]|0?[1-9])\s([0-5]\d)\b(?=\s*[?.!]*\s*$|\s+\D)")
@@ -1172,6 +1173,45 @@ def _spoken_numbers(t: str) -> str:
                       t)
     t = _SPACED_CLOCK.sub(lambda m: f"{m.group(1)}:{m.group(2)}{m.group(3)}", t)
     return _BARE_CLOCK.sub(lambda m: f"{m.group(1)}{m.group(2)}:{m.group(3)}", t)
+
+
+# "Can you schedule it for 28?" / "28 9 AM" (live 2026-12-22): a day with no month, "the" or
+# "th". Bare, only 13-31 -- a smaller number is as likely the hour.
+_DAY_NUMBER = re.compile(
+    r"(?P<pre>^\W*(?:(?:uh|um|so|ok|okay|yes|yeah|maybe|make it|let'?s do|how about|what about)"
+    r"\b\W*)*|\b(?:on|for)\s+(?:the\s+)?)"
+    r"(?:(?P<nth>\d{1,2})(?:st|nd|rd|th)|(?P<n>1[3-9]|2\d|3[01]))\b"
+    r"(?P<next>[\s,.?!]*$|[,.]?\s+(?=(?:at|around|about|please|works|would|if|is)\b"
+    rf"|(?:\d{{1,2}}|{'|'.join(_NUMBERS)})(?:[:\s]\d{{2}})?\s*(?:[ap]\.?\s?m\b|o'?clock)"
+    r"|\d{1,2}:\d{2}))")
+
+
+_ASKS_TO_BOOK = re.compile(
+    r"\b(?:can|could|will|would) (?:you|we|i) (?:please |just |also )*"
+    r"(?:book|schedule|arrange|set (?:it|that|this|one) up)\b", re.I)
+
+
+def asks_to_book(text: str) -> bool:
+    """ "Can you schedule it ...?" while a time is being picked: a booking step, not a
+    question for the knowledge base (live 2026-12-22)."""
+    return bool(_ASKS_TO_BOOK.search(text))
+
+
+def asks_day_or_time(line: str) -> bool:
+    """Her line already ends by asking for the day or time."""
+    return bool(re.search(r"\b(?:day|date|time)\b[^.!?]*\?\s*$", line, re.I))
+
+
+def with_day_number(text: str, *, alone: bool = False) -> str:
+    """What they said while booking, with a bare day number written as "the 28th" for
+    ``parse_when``. A number and nothing else can be a misheard time (live 2026-11-20): it is
+    a day only right after she asked which day (``alone``)."""
+    def day(m: re.Match[str]) -> str:
+        if m["n"] and not alone and not m["pre"].strip() and m.end() == len(m.string):
+            return m[0]
+        return f"{m['pre']}the {m['nth'] or m['n']}th{m['next']}"
+
+    return _DAY_NUMBER.sub(day, _spoken_numbers(text.lower()), count=1)
 
 
 def parse_when(text: str, today: date) -> tuple[date | None, tuple[int, int] | None]:
