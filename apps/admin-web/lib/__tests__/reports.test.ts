@@ -14,7 +14,6 @@ const {
   getFunnelReport,
   getWinLossReport,
   getLeadSourcesReport,
-  getScoreDistributionReport,
   getAgentPerformanceReport,
   getRecentConversionsReport,
   reportCsvPath,
@@ -333,7 +332,7 @@ describe("getWinLossReport", () => {
 });
 
 // ==============================================================================
-// SR-19: lead-sources, score-distribution, agent-performance,
+// SR-19: lead-sources, agent-performance,
 // recent-conversions
 // ==============================================================================
 
@@ -388,36 +387,6 @@ describe("getLeadSourcesReport", () => {
     if (result.status === "ok") {
       expect(result.data.sources).toHaveLength(2);
       expect(result.data.singleSource).toBe(false);
-    }
-  });
-});
-
-describe("getScoreDistributionReport", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    getMock.mockReset();
-  });
-
-  it("maps all five bands + a separate unscored count (D8)", async () => {
-    getMock.mockReturnValue({ value: "jwt-value" });
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          window: { from: "2026-07-01T00:00:00Z", to: "2026-08-01T00:00:00Z" },
-          bands: { "0-19": 1, "20-39": 0, "40-59": 2, "60-79": 0, "80-100": 1 },
-          unscored: 3,
-          total: 7,
-        }),
-        { status: 200 }
-      )
-    );
-
-    const result = await getScoreDistributionReport({});
-    expect(result.status).toBe("ok");
-    if (result.status === "ok") {
-      expect(result.data.bands["0-19"]).toBe(1);
-      expect(result.data.unscored).toBe(3);
-      expect(result.data.total).toBe(7);
     }
   });
 });
@@ -511,10 +480,9 @@ describe("getRecentConversionsReport", () => {
 });
 
 describe("reportCsvPath (SR-19 reports)", () => {
-  it("supports the four new report names", () => {
+  it("supports the SR-19 report names", () => {
     for (const report of [
       "lead-sources",
-      "score-distribution",
       "agent-performance",
       "recent-conversions",
     ] as const) {

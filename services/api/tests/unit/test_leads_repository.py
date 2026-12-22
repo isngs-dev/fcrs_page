@@ -99,19 +99,17 @@ class _StubDatabase:
             return "UPDATE 1"
 
         if q.startswith("UPDATE LEADS"):
-            # args: stage, status, qualification_score, tenant_id, lead_id
+            # args: stage, status, tenant_id, lead_id
             stage = args[0]
             status = args[1]
-            qualification_score = args[2]
-            tenant_id = args[3]
-            lead_id = args[4]
+            tenant_id = args[2]
+            lead_id = args[3]
             key = (tenant_id, lead_id)
             existing = self._leads.get(key)
             if existing is None:
                 return "UPDATE 0"
             existing["stage"] = stage
             existing["status"] = status
-            existing["qualification_score"] = qualification_score
             existing["updated_at"] = _NOW
             return "UPDATE 1"
 
@@ -136,7 +134,7 @@ class _StubDatabase:
 
         if q.startswith("INSERT INTO LEADS"):
             # args: tenant_id, lead_id, visitor_id, name, email, phone, status, stage,
-            #       qualification_score, consent, assigned_agent_id, source
+            #       consent, assigned_agent_id, source
             tenant_id = args[0]
             lead_id = args[1]
             visitor_id = args[2]
@@ -145,10 +143,9 @@ class _StubDatabase:
             phone = args[5]
             status = args[6]
             stage = args[7]
-            qualification_score = args[8]
-            consent = args[9]
-            assigned_agent_id = args[10]
-            source = args[11]
+            consent = args[8]
+            assigned_agent_id = args[9]
+            source = args[10]
 
             self._leads[(tenant_id, lead_id)] = {
                 "tenant_id": tenant_id,
@@ -159,7 +156,6 @@ class _StubDatabase:
                 "phone": phone,
                 "status": status,
                 "stage": stage,
-                "qualification_score": qualification_score,
                 "consent": consent,
                 "assigned_agent_id": assigned_agent_id,
                 "source": source,
@@ -300,8 +296,6 @@ class _StubDatabase:
             sort_key = "name"
         elif "ORDER BY EMAIL " in q:
             sort_key = "email"
-        elif "ORDER BY QUALIFICATION_SCORE " in q:
-            sort_key = "score"
         elif "ORDER BY ASSIGNED_AGENT_ID " in q:
             sort_key = "assigned"
         elif "ORDER BY CREATED_AT " in q:
@@ -314,7 +308,6 @@ class _StubDatabase:
             "status": lambda row: {"new": 1, "open": 2, "won": 3, "lost": 4}.get(row["status"], 99),
             "name": lambda row: row["name"],
             "email": lambda row: row["email"],
-            "score": lambda row: row["qualification_score"],
             "assigned": lambda row: row["assigned_agent_id"],
             "created": lambda row: row["created_at"],
         }[sort_key]
@@ -407,10 +400,9 @@ async def test_create_lead_inserts_with_all_fields() -> None:
         assert insert_args[5] == "+1555123456"  # phone = $6
         assert insert_args[6] == "new"  # status = $7 (default)
         assert insert_args[7] == "captured"  # stage = $8 (default)
-        assert insert_args[8] is None  # qualification_score = $9 (NULL)
-        assert insert_args[9] == consent_dict  # consent = $10 (jsonb)
-        assert insert_args[10] is None  # assigned_agent_id = $11 (NULL)
-        assert insert_args[11] == "widget"  # source = $12
+        assert insert_args[8] == consent_dict  # consent = $9 (jsonb)
+        assert insert_args[9] is None  # assigned_agent_id = $10 (NULL)
+        assert insert_args[10] == "widget"  # source = $11
 
 
 async def test_create_lead_uses_positional_placeholders() -> None:
@@ -437,7 +429,7 @@ async def test_create_lead_uses_positional_placeholders() -> None:
         # Check that the query uses $1, $2, ... not named params
         assert "$1" in insert_query
         assert "$2" in insert_query
-        assert "$12" in insert_query
+        assert "$11" in insert_query
         assert ":" not in insert_query  # no named placeholders
 
 
@@ -462,8 +454,8 @@ async def test_create_lead_default_source() -> None:
         )
 
         _, insert_args = db.execute_calls[0]
-        # source should be at args[11]
-        assert insert_args[11] == "widget"
+        # source should be at args[10]
+        assert insert_args[10] == "widget"
 
 
 async def test_get_lead_returns_mapped_lead() -> None:
@@ -487,7 +479,6 @@ async def test_get_lead_returns_mapped_lead() -> None:
             "phone": "+1555123456",
             "status": "new",
             "stage": "captured",
-            "qualification_score": None,
             "consent": consent_dict,
             "assigned_agent_id": None,
             "source": "widget",
@@ -505,7 +496,6 @@ async def test_get_lead_returns_mapped_lead() -> None:
         assert lead.phone == "+1555123456"
         assert lead.status == "new"
         assert lead.stage == "captured"
-        assert lead.qualification_score is None
         assert lead.consent == consent_dict
         assert lead.assigned_agent_id is None
         assert lead.source == "widget"
@@ -602,14 +592,12 @@ async def test_update_lead_stage_updates_and_returns_lead() -> None:
             lead_id,
             stage="qualified",
             status="open",
-            qualification_score=55,
         )
 
         assert isinstance(updated, Lead)
         assert updated.lead_id == lead_id
         assert updated.stage == "qualified"
         assert updated.status == "open"
-        assert updated.qualification_score == 55
 
 
 async def test_update_lead_stage_uses_tenant_scoped_positional_sql() -> None:
@@ -638,7 +626,6 @@ async def test_update_lead_stage_uses_tenant_scoped_positional_sql() -> None:
             lead_id,
             stage="qualified",
             status="open",
-            qualification_score=55,
         )
 
         update_query, update_args = db.execute_calls[-1]
@@ -680,7 +667,6 @@ async def test_update_lead_stage_cross_tenant_returns_none() -> None:
             lead_id,
             stage="qualified",
             status="open",
-            qualification_score=55,
         )
 
         assert result is None
@@ -701,7 +687,6 @@ async def test_update_lead_stage_missing_lead_returns_none() -> None:
             "nonexistent-id",
             stage="qualified",
             status="open",
-            qualification_score=55,
         )
 
         assert result is None
@@ -725,7 +710,6 @@ async def test_update_lead_stage_rejects_global_caller() -> None:
                 "some-lead-id",
                 stage="qualified",
                 status="open",
-                qualification_score=55,
             )
 
 
@@ -761,7 +745,7 @@ async def test_update_lead_email_verdict_updates_and_returns_lead() -> None:
         assert updated.lead_id == lead_id
         assert updated.email_verdict == "disqualified"
         assert updated.email_verdict_reason == "typo_domain"
-        # stage/status/qualification_score are untouched by this call.
+        # stage/status are untouched by this call.
         assert updated.stage == "captured"
 
 
@@ -1418,7 +1402,6 @@ def _seed_lead(
     stage: str = "captured",
     status: str = "new",
     assigned_agent_id: str | None = None,
-    qualification_score: int | None = None,
     name: str | None = "Jane Doe",
     email: str | None = "jane@example.com",
     created_at: datetime = _NOW,
@@ -1432,7 +1415,6 @@ def _seed_lead(
         "phone": None,
         "status": status,
         "stage": stage,
-        "qualification_score": qualification_score,
         "consent": {"granted": True, "purpose": "contact", "text": "OK"},
         "assigned_agent_id": assigned_agent_id,
         "source": "widget",
@@ -1505,8 +1487,7 @@ async def test_list_leads_no_filters_where_only_tenant_id() -> None:
         assert "stage =" not in where_clause
         assert "assigned_agent_id =" not in where_clause
         assert "created_at" not in where_clause
-        # status filter excluded, but the selected qualification_score column
-        # legitimately contains the substring "status" nowhere -- direct check:
+        # status filter excluded, -- direct check:
         assert " status = " not in where_clause
 
 
@@ -1755,14 +1736,14 @@ async def test_list_lead_ids_converted_to_contact_returns_matching_ids() -> None
         db._leads[("tenant-abc", "lead-1")] = {
             "tenant_id": "tenant-abc", "lead_id": "lead-1", "visitor_id": "v1",
             "name": None, "email": None, "phone": None, "status": "won",
-            "stage": "converted", "qualification_score": None, "consent": {},
+            "stage": "converted", "consent": {},
             "assigned_agent_id": None, "source": "widget", "created_at": _NOW,
             "updated_at": _NOW, "converted_to_contact_id": "contact-1",
         }
         db._leads[("tenant-abc", "lead-2")] = {
             "tenant_id": "tenant-abc", "lead_id": "lead-2", "visitor_id": "v2",
             "name": None, "email": None, "phone": None, "status": "new",
-            "stage": "captured", "qualification_score": None, "consent": {},
+            "stage": "captured", "consent": {},
             "assigned_agent_id": None, "source": "widget", "created_at": _NOW,
             "updated_at": _NOW, "converted_to_contact_id": None,
         }
@@ -1783,14 +1764,14 @@ async def test_list_lead_ids_converted_to_contact_tenant_isolation() -> None:
         db._leads[("tenant-a", "lead-1")] = {
             "tenant_id": "tenant-a", "lead_id": "lead-1", "visitor_id": "v1",
             "name": None, "email": None, "phone": None, "status": "won",
-            "stage": "converted", "qualification_score": None, "consent": {},
+            "stage": "converted", "consent": {},
             "assigned_agent_id": None, "source": "widget", "created_at": _NOW,
             "updated_at": _NOW, "converted_to_contact_id": "contact-shared",
         }
         db._leads[("tenant-b", "lead-2")] = {
             "tenant_id": "tenant-b", "lead_id": "lead-2", "visitor_id": "v2",
             "name": None, "email": None, "phone": None, "status": "won",
-            "stage": "converted", "qualification_score": None, "consent": {},
+            "stage": "converted", "consent": {},
             "assigned_agent_id": None, "source": "widget", "created_at": _NOW,
             "updated_at": _NOW, "converted_to_contact_id": "contact-shared",
         }
@@ -1930,7 +1911,7 @@ async def test_list_leads_sort_sql_never_contains_caller_string(payload: str) ->
             assert payload not in query
 
 
-@pytest.mark.parametrize("sort", ["name", "email", "stage", "status", "score", "assigned", "created"])
+@pytest.mark.parametrize("sort", ["name", "email", "stage", "status", "assigned", "created"])
 async def test_list_leads_every_sort_key_emits_nulls_last_and_lead_id_tiebreak(sort: str) -> None:
     with patch.dict("os.environ", _TEST_ENV, clear=False):
         _reset_settings()

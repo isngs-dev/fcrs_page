@@ -95,7 +95,6 @@ def _make_lead_row(**overrides: Any) -> dict[str, Any]:
         "phone": None,
         "status": "new",
         "stage": "captured",
-        "qualification_score": None,
         "consent": {"granted": True, "purpose": "contact", "text": "OK"},
         "assigned_agent_id": None,
         "source": "widget",

@@ -10,7 +10,7 @@ Every method:
 Data model (migration 0014, ``email_verdict``/``email_verdict_reason``/
 ``email_verdict_at`` added by migration 0048):
 - ``leads(tenant_id PK, lead_id PK, visitor_id, name, email, phone, status,
-  stage, qualification_score, consent jsonb, assigned_agent_id, source,
+  stage, consent jsonb, assigned_agent_id, source,
   created_at, updated_at, email_verdict, email_verdict_reason,
   email_verdict_at)``.
 """
@@ -40,7 +40,6 @@ class Lead:
     phone: str | None
     status: str
     stage: str
-    qualification_score: int | None
     consent: dict[str, Any]
     assigned_agent_id: str | None
     source: str
@@ -95,7 +94,6 @@ _SORT_COLUMNS: dict[str, str] = {
     "email": "email",
     "stage": _STAGE_SORT_SQL,
     "status": _STATUS_SORT_SQL,
-    "score": "qualification_score",
     "assigned": "assigned_agent_id",
     "created": "created_at",
 }
@@ -112,7 +110,6 @@ LEAD_SORT_DEFAULT_DIRECTIONS: dict[str, str] = {
     "email": "asc",
     "stage": "asc",
     "status": "asc",
-    "score": "desc",
     "assigned": "asc",
     "created": "desc",
 }
@@ -170,7 +167,6 @@ async def create_lead(
         phone,
         "new",  # status (default)
         "captured",  # stage (default)
-        None,  # qualification_score (NULL)
         consent,  # jsonb
         None,  # assigned_agent_id (NULL)
         source,
@@ -178,8 +174,8 @@ async def create_lead(
     await db.execute(
         "INSERT INTO leads "
         "(tenant_id, lead_id, visitor_id, name, email, phone, status, stage, "
-        " qualification_score, consent, assigned_agent_id, source) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        " consent, assigned_agent_id, source) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         *params,
     )
     return new_lead_id
@@ -195,7 +191,7 @@ async def get_lead(
 
     row = await db.fetchrow(
         "SELECT lead_id, visitor_id, name, email, phone, status, stage, "
-        "qualification_score, consent, assigned_agent_id, source, "
+        "consent, assigned_agent_id, source, "
         "created_at, updated_at, converted_to_contact_id, "
         "email_verdict, email_verdict_reason "
         "FROM leads "
@@ -295,11 +291,10 @@ async def update_lead_stage(
     *,
     stage: str,
     status: str,
-    qualification_score: int,
 ) -> Lead | None:
-    """Update a lead's ``stage``/``status``/``qualification_score``, tenant-scoped.
+    """Update a lead's ``stage``/``status``, tenant-scoped.
 
-    ``status`` and ``qualification_score`` must already be derived (see
+    ``status`` must already be derived (see
     ``api.leads.pipeline``) -- this method persists them as-is; it does not
     validate the transition itself.
 
@@ -310,12 +305,11 @@ async def update_lead_stage(
     _reject_global(claims)
 
     result = await db.execute(
-        "UPDATE leads SET stage = $1, status = $2, qualification_score = $3, "
+        "UPDATE leads SET stage = $1, status = $2, "
         "updated_at = now() "
-        "WHERE tenant_id = $4 AND lead_id = $5",
+        "WHERE tenant_id = $3 AND lead_id = $4",
         stage,
         status,
-        qualification_score,
         claims.tenant_id,
         lead_id,
     )
@@ -336,8 +330,8 @@ async def update_lead_email_verdict(
     """Persist a lead's email-classification result, tenant-scoped.
 
     Sets ``email_verdict``/``email_verdict_reason``/``email_verdict_at``
-    (stamped server-side via ``now()``). Independent of ``stage``/``status``/
-    ``qualification_score`` -- callers (``api.leads.tasks.classify_lead_email``)
+    (stamped server-side via ``now()``). Independent of ``stage``/
+    ``status`` -- callers (``api.leads.tasks.classify_lead_email``)
     decide separately, via ``update_lead_stage``, whether a definitive
     verdict should also move the lead's pipeline stage.
 
@@ -513,7 +507,7 @@ async def list_leads_for_export(
 
     rows = await db.fetch(
         "SELECT lead_id, visitor_id, name, email, phone, status, stage, "
-        "qualification_score, consent, assigned_agent_id, source, "
+        "consent, assigned_agent_id, source, "
         "created_at, updated_at, converted_to_contact_id, "
         "email_verdict, email_verdict_reason "
         "FROM leads "
@@ -627,7 +621,7 @@ async def list_leads(
     offset_idx = len(page_params)
     rows = await db.fetch(
         "SELECT lead_id, visitor_id, name, email, phone, status, stage, "
-        "qualification_score, consent, assigned_agent_id, source, "
+        "consent, assigned_agent_id, source, "
         "created_at, updated_at, converted_to_contact_id, "
         "email_verdict, email_verdict_reason "
         "FROM leads " + where + " "
@@ -728,7 +722,6 @@ def _row_to_lead(row: Any) -> Lead:
         phone=row["phone"],
         status=str(row["status"]),
         stage=str(row["stage"]),
-        qualification_score=row["qualification_score"],
         consent=row["consent"],
         assigned_agent_id=row["assigned_agent_id"],
         source=str(row["source"]),

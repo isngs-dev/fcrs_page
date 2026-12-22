@@ -13,8 +13,8 @@
  * Both actions are intentionally thin: Zod-validate the shape locally (a
  * courtesy pre-check, matching `contacts/actions.ts`'s posture), then POST/
  * PATCH straight through with a MINIMAL body -- **never** a client-computed
- * `status` or `qualification_score` for leads (M1: the server always derives
- * both), and the real `close_reason` for a deal's `closed_lost` transition
+ * `status` for leads (M1: the server always derives
+ * it), and the real `close_reason` for a deal's `closed_lost` transition
  * (M3/D9). Neither action calls `PUT /admin/opportunities/config` (M10 --
  * that endpoint is CLIENT_ADMIN-only and out of scope for this sprint).
  *
@@ -79,8 +79,8 @@ function mapLeadTransitionError(error: AdminApiError): string {
 }
 
 /**
- * Transition a lead to a new stage. Sends `{stage}` ONLY -- `status` and
- * `qualification_score` are always derived server-side (M1) and are never
+ * Transition a lead to a new stage. Sends `{stage}` ONLY -- `status`
+ * is always derived server-side (M1) and is never
  * accepted as input by this action or the endpoint it calls.
  */
 export async function transitionLeadStage(

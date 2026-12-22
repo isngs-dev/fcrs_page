@@ -979,8 +979,8 @@ async def test_win_loss_tenant_isolation_exact_values_including_currency() -> No
 
 
 # ---------------------------------------------------------------------------
-# SR-19: lead_sources, score_distribution, agent_performance,
-# recent_conversions -- four new read-only aggregates over `leads` (D1/D2).
+# SR-19: lead_sources, agent_performance,
+# recent_conversions -- three read-only aggregates over `leads` (D1/D2).
 # Each takes AuthClaims first, calls _reject_global, filters
 # WHERE tenant_id = $1, single-table over `leads` only.
 # ---------------------------------------------------------------------------
@@ -989,7 +989,6 @@ from api.analytics.reports_repository import (  # noqa: E402
     get_agent_performance,
     get_lead_sources,
     get_recent_conversions,
-    get_score_distribution,
 )
 
 
@@ -1000,7 +999,6 @@ def _sr19_lead(
     created_at: datetime,
     updated_at: datetime | None = None,
     source: str = "widget",
-    qualification_score: int | None = None,
     assigned_agent_id: str | None = None,
     name: str = "Jane Doe",
     lead_id: str = "lead-1",
@@ -1012,7 +1010,6 @@ def _sr19_lead(
         "created_at": created_at,
         "updated_at": updated_at if updated_at is not None else created_at,
         "source": source,
-        "qualification_score": qualification_score,
         "assigned_agent_id": assigned_agent_id,
         "name": name,
     }
@@ -1020,7 +1017,7 @@ def _sr19_lead(
 
 class _Sr19StubDatabase:
     """Stub DB for the four SR-19 aggregates -- models the extra `leads`
-    columns (`qualification_score`, `updated_at`, `name`,
+    columns (`updated_at`, `name`,
     `converted_to_contact_id`) that the shared `_StubDatabase` above does
     not need for the SR-9.5 reports. Dispatch is by substring match on the
     real SQL text, exercising the real query shape (tenant filter, window,
@@ -1033,27 +1030,6 @@ class _Sr19StubDatabase:
 
     async def execute(self, query: str, *args: Any) -> str:
         raise AssertionError("Reports repository must not issue writes")
-
-    async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
-        q = query.upper()
-        if "FROM LEADS" not in q or "FILTER (WHERE QUALIFICATION_SCORE" not in q:
-            raise AssertionError(f"Unexpected fetchrow query: {query}")
-
-        tenant_id, window_from, window_to = args[0], args[1], args[2]
-        rows = [
-            r for r in self.leads
-            if r["tenant_id"] == tenant_id and window_from <= r["created_at"] < window_to
-        ]
-        band_0_19 = sum(1 for r in rows if r["qualification_score"] is not None and 0 <= r["qualification_score"] <= 19)
-        band_20_39 = sum(1 for r in rows if r["qualification_score"] is not None and 20 <= r["qualification_score"] <= 39)
-        band_40_59 = sum(1 for r in rows if r["qualification_score"] is not None and 40 <= r["qualification_score"] <= 59)
-        band_60_79 = sum(1 for r in rows if r["qualification_score"] is not None and 60 <= r["qualification_score"] <= 79)
-        band_80_100 = sum(1 for r in rows if r["qualification_score"] is not None and 80 <= r["qualification_score"] <= 100)
-        unscored = sum(1 for r in rows if r["qualification_score"] is None)
-        return {
-            "band_0_19": band_0_19, "band_20_39": band_20_39, "band_40_59": band_40_59,
-            "band_60_79": band_60_79, "band_80_100": band_80_100, "unscored": unscored,
-        }
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         q = query.upper()
@@ -1187,90 +1163,6 @@ async def test_lead_sources_tenant_isolation_exact_values() -> None:
     assert result_a.single_source is True
     assert result_b.total == 2
     assert result_b.single_source is False
-
-
-# ---------------------------------------------------------------------------
-# get_score_distribution (D8)
-# ---------------------------------------------------------------------------
-
-
-async def test_score_distribution_all_five_bands_present_when_empty() -> None:
-    db = _Sr19StubDatabase(leads=[])
-    claims = _claims("tenant-a")
-
-    result = await get_score_distribution(db, claims, window_from=_WINDOW_FROM, window_to=_WINDOW_TO)
-
-    assert result.bands == {
-        "0-19": 0, "20-39": 0, "40-59": 0, "60-79": 0, "80-100": 0,
-    }
-    assert result.unscored == 0
-    assert result.total == 0
-
-
-async def test_score_distribution_null_score_counted_as_unscored_not_0_19() -> None:
-    """D8 -- a NULL qualification_score is 'unscored', NEVER bucketed into
-    0-19. This is the highest-value no-silent-fallback test for this report."""
-    db = _Sr19StubDatabase(leads=[
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=None),
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 3, tzinfo=UTC), qualification_score=5),
-    ])
-    claims = _claims("tenant-a")
-
-    result = await get_score_distribution(db, claims, window_from=_WINDOW_FROM, window_to=_WINDOW_TO)
-
-    assert result.unscored == 1
-    assert result.bands["0-19"] == 1
-    assert result.total == 2
-
-
-async def test_score_distribution_fixed_20_point_bands() -> None:
-    db = _Sr19StubDatabase(leads=[
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=0),
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=19),
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=20),
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=39),
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=40),
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=59),
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=60),
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=79),
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=80),
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=100),
-    ])
-    claims = _claims("tenant-a")
-
-    result = await get_score_distribution(db, claims, window_from=_WINDOW_FROM, window_to=_WINDOW_TO)
-
-    assert result.bands == {
-        "0-19": 2, "20-39": 2, "40-59": 2, "60-79": 2, "80-100": 2,
-    }
-    assert result.unscored == 0
-    assert result.total == 10
-
-
-async def test_score_distribution_rejects_global_caller() -> None:
-    db = _Sr19StubDatabase()
-    claims = _claims(None, role=Role.PLATFORM_ADMIN)
-
-    with pytest.raises(ValidationError) as exc_info:
-        await get_score_distribution(db, claims, window_from=_WINDOW_FROM, window_to=_WINDOW_TO)
-    assert exc_info.value.code == "GLOBAL_CALLER_NOT_PERMITTED"
-
-
-async def test_score_distribution_tenant_isolation_exact_values() -> None:
-    db = _Sr19StubDatabase(leads=[
-        _sr19_lead("tenant-a", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=10),
-        _sr19_lead("tenant-b", created_at=datetime(2026, 7, 2, tzinfo=UTC), qualification_score=90),
-        _sr19_lead("tenant-b", created_at=datetime(2026, 7, 3, tzinfo=UTC), qualification_score=None),
-    ])
-
-    result_a = await get_score_distribution(db, _claims("tenant-a"), window_from=_WINDOW_FROM, window_to=_WINDOW_TO)
-    result_b = await get_score_distribution(db, _claims("tenant-b"), window_from=_WINDOW_FROM, window_to=_WINDOW_TO)
-
-    assert result_a.bands["0-19"] == 1
-    assert result_a.total == 1
-    assert result_b.bands["80-100"] == 1
-    assert result_b.unscored == 1
-    assert result_b.total == 2
 
 
 # ---------------------------------------------------------------------------

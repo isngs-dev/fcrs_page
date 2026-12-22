@@ -42,7 +42,6 @@ email address itself.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 
 from common.auth import AuthClaims, Role
 from common.cache import build_cache
@@ -53,7 +52,7 @@ from common.logging import get_logger
 from api.audit.repository import record_audit
 from api.leads.email_classification import MxResult, classify_email
 from api.leads.mx_check import check_mx_cached
-from api.leads.pipeline import compute_qualification_score, status_for_stage, validate_transition
+from api.leads.pipeline import status_for_stage, validate_transition
 from api.leads.repository import (
     add_activity,
     get_lead,
@@ -182,18 +181,12 @@ async def _execute(db: Database, tenant_id: str, lead_id: str) -> dict[str, obje
             )
         else:
             new_status = status_for_stage(classification.verdict)
-            scored_lead = dataclasses.replace(
-                lead, stage=classification.verdict, status=new_status,
-            )
-            new_score = compute_qualification_score(scored_lead)
-
             await update_lead_stage(
                 db,
                 claims,
                 lead_id,
                 stage=classification.verdict,
                 status=new_status,
-                qualification_score=new_score,
             )
             await add_activity(
                 db,

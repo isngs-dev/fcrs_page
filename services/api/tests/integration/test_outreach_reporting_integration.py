@@ -249,22 +249,21 @@ async def test_performance_numbers_on_a_seeded_tenant(env: dict[str, Any]) -> No
 
 async def test_the_new_dashboard_numbers_and_the_split_by_source_and_campaign(
         env: dict[str, Any]) -> None:
-    """Plan 2.5: qualification rate (scored 45+) and hot leads (75+), hand-off rate,
+    """Plan 2.5: qualification rate (by the lead's stage; no score since 2026-12-22), hand-off rate,
     meeting-to-opportunity, cost per attended meeting -- and the lead numbers split by lead
     source and by campaign. Agents see the numbers without costs; another client sees none."""
     from api.opportunities.repository import create_opportunity
-    from api.qualification import repository as qrepo
 
     db, client, a = env["db"], env["client"], _claims(env["a"])
     hot, hot_plan = await _person(env, "hot@x.com", lead=True)
     warm, _ = await _person(env, "warm@x.com", lead=True)
-    cold, _ = await _person(env, "cold@x.com")
+    cold, _ = await _person(env, "cold@x.com", lead=True)
     handed, handed_plan = await _person(env, "handed@x.com")
     await db.execute("UPDATE leads SET source = 'web_form' WHERE lead_id IN (SELECT lead_id "
                      "FROM contacts WHERE contact_id = ANY($1))", [hot, warm])
-    await qrepo.save_score(db, a, hot, score=88, band="high")
-    await qrepo.save_score(db, a, warm, score=50, band="medium")
-    await qrepo.save_score(db, a, cold, score=10, band="low")
+    for contact, stage in ((hot, "qualified"), (warm, "contacted"), (cold, "captured")):
+        await db.execute("UPDATE leads SET stage = $1 WHERE lead_id = (SELECT lead_id FROM "
+                         "contacts WHERE contact_id = $2)", stage, contact)
     await db.execute("UPDATE outreach_plans SET status = 'stopped', stop_reason = "
                      "'human_takeover' WHERE plan_id = $1", handed_plan)
     await db.execute("UPDATE outreach_campaigns SET name = 'November forms' WHERE campaign_id = "
@@ -284,7 +283,8 @@ async def test_the_new_dashboard_numbers_and_the_split_by_source_and_campaign(
 
     perf = (await client.get("/admin/outreach/performance?days=30",
                              cookies=_cookie(env["a"]))).json()
-    assert (perf["leads"], perf["qualified"], perf["hot_leads"]) == (4, 2, 1)
+    assert (perf["leads"], perf["qualified"]) == (4, 2)
+    assert "hot_leads" not in perf
     assert perf["qualification_rate"] == 0.5
     assert (perf["handed_off"], perf["handoff_rate"]) == (1, 0.25)
     assert (perf["opportunities"], perf["meeting_to_opportunity"]) == (1, 0.5)
@@ -292,7 +292,7 @@ async def test_the_new_dashboard_numbers_and_the_split_by_source_and_campaign(
     by_source = {s["key"]: s for s in perf["by_source"]}
     assert by_source["web_form"]["leads"] == 2 and by_source["web_form"]["qualified"] == 2
     assert by_source["web_form"]["meetings"] == 2
-    assert by_source["manual"]["leads"] == 2  # no lead record: added by hand / CSV
+    assert by_source["manual"]["leads"] == 1  # no lead record: added by hand / CSV
     by_campaign = {s["key"]: s for s in perf["by_campaign"]}
     assert by_campaign["November forms"]["leads"] == 1
     assert by_campaign["November forms"]["qualification_rate"] == 1.0

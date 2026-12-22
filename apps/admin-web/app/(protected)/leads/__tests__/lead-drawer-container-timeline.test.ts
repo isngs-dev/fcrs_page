@@ -19,7 +19,6 @@ function leadDetailResponse() {
       phone: null,
       status: "open",
       stage: "qualified",
-      qualification_score: 80,
       assigned_agent_id: null,
       source: "widget",
     }),

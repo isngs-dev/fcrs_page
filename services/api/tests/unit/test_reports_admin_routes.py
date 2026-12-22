@@ -71,7 +71,6 @@ class _StubDatabase:
             "updated_at": kwargs.get("updated_at", created_at),
             "source": kwargs.get("source", "widget"),
             "assigned_agent_id": kwargs.get("assigned_agent_id"),
-            "qualification_score": kwargs.get("qualification_score"),
             "name": kwargs.get("name", "Test Lead"),
             "lead_id": kwargs.get("lead_id", f"lead-{len(self.leads) + 1}"),
         })
@@ -102,8 +101,6 @@ class _StubDatabase:
             return self.tenants.get(args[0])
         if "FROM TENANT_OPPORTUNITY_CONFIGS" in q:
             return self.opportunity_configs.get(args[0])
-        if "FROM LEADS" in q and "FILTER (WHERE QUALIFICATION_SCORE" in q:
-            return self._query_score_distribution(args)
         return None
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
@@ -187,22 +184,6 @@ class _StubDatabase:
         for r in rows:
             grouped[r["source"]] = grouped.get(r["source"], 0) + 1
         return [{"source": k, "cnt": v} for k, v in grouped.items()]
-
-    def _query_score_distribution(self, args: tuple[Any, ...]) -> dict[str, Any]:
-        rows = self._windowed_leads(args)
-
-        def _band(lo: int, hi: int) -> int:
-            return sum(
-                1 for r in rows
-                if r["qualification_score"] is not None and lo <= r["qualification_score"] <= hi
-            )
-
-        return {
-            "band_0_19": _band(0, 19), "band_20_39": _band(20, 39),
-            "band_40_59": _band(40, 59), "band_60_79": _band(60, 79),
-            "band_80_100": _band(80, 100),
-            "unscored": sum(1 for r in rows if r["qualification_score"] is None),
-        }
 
     def _query_agent_performance(self, args: tuple[Any, ...]) -> list[dict[str, Any]]:
         rows = self._windowed_leads(args)
@@ -789,13 +770,12 @@ async def test_response_body_never_contains_tenant_id() -> None:
 
 
 # ==============================================================================
-# SR-19: lead-sources, score-distribution, agent-performance,
+# SR-19: lead-sources, agent-performance,
 # recent-conversions -- four new report route families.
 # ==============================================================================
 
 _SR19_REPORT_PATHS = (
     "/admin/analytics/reports/lead-sources",
-    "/admin/analytics/reports/score-distribution",
     "/admin/analytics/reports/agent-performance",
     "/admin/analytics/reports/recent-conversions",
 )
@@ -866,7 +846,7 @@ async def test_sr19_platform_admin_succeeds_via_tenant_explicit_route() -> None:
     app = _build_app(db)
     token = _mint_cookie(role=Role.PLATFORM_ADMIN, tenant_id=None)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
-        for report in ("lead-sources", "score-distribution", "agent-performance", "recent-conversions"):
+        for report in ("lead-sources", "agent-performance", "recent-conversions"):
             resp = await c.get(
                 f"/admin/tenants/{_TENANT_A}/analytics/reports/{report}{_QUERY}",
                 cookies={"access_token": token},
@@ -961,9 +941,6 @@ async def test_sr19_empty_tenant_gets_200_honest_zeros_and_null_rates() -> None:
         sources_resp = await c.get(
             f"/admin/analytics/reports/lead-sources{_QUERY}", cookies={"access_token": token},
         )
-        scores_resp = await c.get(
-            f"/admin/analytics/reports/score-distribution{_QUERY}", cookies={"access_token": token},
-        )
         agents_resp = await c.get(
             f"/admin/analytics/reports/agent-performance{_QUERY}", cookies={"access_token": token},
         )
@@ -975,32 +952,11 @@ async def test_sr19_empty_tenant_gets_200_honest_zeros_and_null_rates() -> None:
     assert sources_resp.json()["total"] == 0
     assert sources_resp.json()["single_source"] is False
 
-    scores_body = scores_resp.json()
-    assert scores_body["bands"] == {"0-19": 0, "20-39": 0, "40-59": 0, "60-79": 0, "80-100": 0}
-    assert scores_body["unscored"] == 0
-
     agents_body = agents_resp.json()
     assert agents_body["agents"] == []
     assert agents_body["unassigned"]["win_rate"] is None
 
     assert conversions_resp.json()["conversions"] == []
-
-
-async def test_sr19_score_distribution_unscored_lead_not_bucketed_into_0_19() -> None:
-    db = _StubDatabase()
-    db.seed_lead(
-        tenant_id=_TENANT_A, stage="captured",
-        created_at=datetime(2026, 7, 5, tzinfo=UTC), qualification_score=None,
-    )
-    app = _build_app(db)
-    token = _mint_cookie(role=Role.CLIENT_ADMIN, tenant_id=_TENANT_A)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
-        resp = await c.get(
-            f"/admin/analytics/reports/score-distribution{_QUERY}", cookies={"access_token": token},
-        )
-    body = resp.json()
-    assert body["unscored"] == 1
-    assert body["bands"]["0-19"] == 0
 
 
 async def test_sr19_agent_performance_zero_leads_agent_win_rate_null_not_zero() -> None:
@@ -1110,15 +1066,15 @@ async def test_sr19_tenant_isolation_exact_values_across_all_four_reports() -> N
     db = _StubDatabase()
     db.seed_lead(
         tenant_id=_TENANT_A, stage="captured", created_at=datetime(2026, 7, 5, tzinfo=UTC),
-        source="widget", qualification_score=10, assigned_agent_id="agent-a-1",
+        source="widget", assigned_agent_id="agent-a-1",
     )
     db.seed_lead(
         tenant_id=_TENANT_B, stage="captured", created_at=datetime(2026, 7, 5, tzinfo=UTC),
-        source="widget", qualification_score=90, assigned_agent_id="agent-b-secret",
+        source="widget", assigned_agent_id="agent-b-secret",
     )
     db.seed_lead(
         tenant_id=_TENANT_B, stage="captured", created_at=datetime(2026, 7, 6, tzinfo=UTC),
-        source="referral", qualification_score=None, assigned_agent_id="agent-b-secret",
+        source="referral", assigned_agent_id="agent-b-secret",
     )
     db.seed_lead(
         tenant_id=_TENANT_B, stage="converted", created_at=datetime(2026, 7, 1, tzinfo=UTC),
@@ -1132,8 +1088,6 @@ async def test_sr19_tenant_isolation_exact_values_across_all_four_reports() -> N
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         sources_a = await c.get(f"/admin/analytics/reports/lead-sources{_QUERY}", cookies={"access_token": token_a})
         sources_b = await c.get(f"/admin/analytics/reports/lead-sources{_QUERY}", cookies={"access_token": token_b})
-        scores_a = await c.get(f"/admin/analytics/reports/score-distribution{_QUERY}", cookies={"access_token": token_a})
-        scores_b = await c.get(f"/admin/analytics/reports/score-distribution{_QUERY}", cookies={"access_token": token_b})
         agents_a = await c.get(f"/admin/analytics/reports/agent-performance{_QUERY}", cookies={"access_token": token_a})
         agents_b = await c.get(f"/admin/analytics/reports/agent-performance{_QUERY}", cookies={"access_token": token_b})
         conversions_a = await c.get(f"/admin/analytics/reports/recent-conversions{_QUERY}", cookies={"access_token": token_a})
@@ -1145,11 +1099,6 @@ async def test_sr19_tenant_isolation_exact_values_across_all_four_reports() -> N
     # converted, all created within the window): 2 widget + 1 referral.
     assert sources_b.json()["total"] == 3
     assert sources_b.json()["single_source"] is False
-
-    assert scores_a.json()["bands"]["0-19"] == 1
-    assert scores_b.json()["bands"]["80-100"] == 1
-    # tenant B's 3rd lead (the converted one) also has no score -> unscored=2
-    assert scores_b.json()["unscored"] == 2
 
     agent_ids_a = {a["assigned_agent_id"] for a in agents_a.json()["agents"]}
     agent_ids_b = {a["assigned_agent_id"] for a in agents_b.json()["agents"]}

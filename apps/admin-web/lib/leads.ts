@@ -26,7 +26,6 @@ import type {
 } from "@/lib/leads-presentation";
 import {
   stageBadgeStyle,
-  scoreChipStyle,
   initialsFromName,
 } from "@/lib/leads-presentation";
 
@@ -46,7 +45,7 @@ export type {
   LeadActivitiesResult,
   BadgeStyle,
 };
-export { stageBadgeStyle, scoreChipStyle, initialsFromName };
+export { stageBadgeStyle, initialsFromName };
 
 /** The five canonical lead stages (pipeline.py STAGE_ORDER + TERMINAL_STAGES). */
 export const LEAD_STAGES = [
@@ -70,7 +69,6 @@ export const LEAD_SORT_KEYS = [
   "email",
   "stage",
   "status",
-  "score",
   "assigned",
   "created",
 ] as const;
@@ -83,7 +81,6 @@ const LEAD_SORT_DEFAULT_DIRECTIONS: Record<LeadSortKey, LeadSortDirection> = {
   email: "asc",
   stage: "asc",
   status: "asc",
-  score: "desc",
   assigned: "asc",
   created: "desc",
 };
@@ -106,7 +103,6 @@ interface LeadListItemResponseBody {
   phone: string | null;
   status: string;
   stage: string;
-  qualification_score: number | null;
   assigned_agent_id: string | null;
   source: string;
   created_at: string;
@@ -223,7 +219,6 @@ function toLeadListItem(body: LeadListItemResponseBody): LeadListItem {
     phone: body.phone,
     status: body.status,
     stage: body.stage,
-    qualificationScore: body.qualification_score,
     assignedAgentId: body.assigned_agent_id,
     source: body.source,
     createdAt: body.created_at,
@@ -329,7 +324,6 @@ interface LeadDetailResponseBody {
   phone: string | null;
   status: string;
   stage: string;
-  qualification_score: number | null;
   assigned_agent_id: string | null;
   source: string;
 }
@@ -342,7 +336,6 @@ function toLeadDetail(body: LeadDetailResponseBody): LeadDetail {
     phone: body.phone,
     status: body.status,
     stage: body.stage,
-    qualificationScore: body.qualification_score,
     assignedAgentId: body.assigned_agent_id,
     source: body.source,
   };
@@ -423,6 +416,6 @@ export async function getLeadActivities(
   }
 }
 
-// 4b design tokens (badge/score/initials helpers) now live in
+// 4b design tokens (badge/initials helpers) now live in
 // `@/lib/leads-presentation` (client-safe) and are re-exported at the top of
 // this file for backwards compatibility with existing server-side imports.

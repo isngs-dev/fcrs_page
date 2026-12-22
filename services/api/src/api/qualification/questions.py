@@ -1,11 +1,8 @@
-"""The lead score: pure, deterministic, configured per client (plan 1.2/1.3, owner 2026-11-17).
+"""Each client's qualification questions (plan 1.2, owner 2026-11-17).
 
-Each question belongs to fit, intent or urgency and has fixed answer choices worth 0-100
-points. A category scores the average of its questions' points -- an unanswered question
-counts as zero, so "high" means well qualified AND well known. Engagement comes from what
-the lead did (``engagement``), not from questions. The weights (default 40/30/20/10) add
-up to 100. The AI only maps a spoken or typed answer onto one of the choices; the points
-always come from here.
+Every question has fixed answer choices; the AI only maps a spoken or typed answer onto one
+of them. There is no lead score (owner, 2026-12-22). ``points`` matter on a timing question
+(category ``urgency``) only: they say how soon to check back (``agents.nurture``).
 """
 from __future__ import annotations
 
@@ -15,13 +12,11 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 Category = Literal["fit", "intent", "urgency"]
-Band = Literal["high", "medium", "low"]
-HIGH, MEDIUM = 75, 45
 
 
 class Choice(BaseModel):
     label: str = Field(min_length=1, max_length=60)
-    points: int = Field(ge=0, le=100)
+    points: int = Field(default=50, ge=0, le=100)
 
 
 class Question(BaseModel):
@@ -38,21 +33,7 @@ class Question(BaseModel):
         return self
 
 
-class Weights(BaseModel):
-    fit: int = Field(default=40, ge=0, le=100)
-    intent: int = Field(default=30, ge=0, le=100)
-    urgency: int = Field(default=20, ge=0, le=100)
-    engagement: int = Field(default=10, ge=0, le=100)
-
-    @model_validator(mode="after")
-    def _hundred(self) -> Weights:
-        if self.fit + self.intent + self.urgency + self.engagement != 100:
-            raise ValueError("the weights must add up to 100")
-        return self
-
-
 class QualConfig(BaseModel):
-    weights: Weights = Field(default_factory=Weights)
     questions: list[Question] = Field(default_factory=list, max_length=10)
 
     @model_validator(mode="after")
@@ -81,32 +62,6 @@ DEFAULT_CONFIG = QualConfig(questions=[
     _q("start", "When would you like to get started?", "urgency",
        ("this month", 100), ("in 1 to 3 months", 60), ("later", 20)),
 ])
-
-
-def _points(question: Question, choice: str | None) -> int:
-    return next((c.points for c in question.choices if c.label == choice), 0)
-
-
-def score(config: QualConfig, answers: Mapping[str, str], engagement: int) -> int:
-    """0-100. ``answers`` maps a question key to the chosen label."""
-    w = config.weights
-    total = float(w.engagement * engagement)
-    for category, weight in (("fit", w.fit), ("intent", w.intent), ("urgency", w.urgency)):
-        points = [_points(q, answers.get(q.key)) for q in config.questions
-                  if q.category == category]
-        if points:
-            total += weight * sum(points) / len(points)
-    return round(total / 100)
-
-
-def band(value: int) -> Band:
-    return "high" if value >= HIGH else "medium" if value >= MEDIUM else "low"
-
-
-def engagement(*, spoke: bool, replied: bool, chatted: bool, asked_for_call: bool) -> int:
-    """Spoke with Rebecca 40, replied to an email 30, chatted on the site 20, asked to be
-    called 10 -- capped at 100."""
-    return min(100, 40 * spoke + 30 * replied + 20 * chatted + 10 * asked_for_call)
 
 
 def next_question(config: QualConfig, answers: Mapping[str, str]) -> Question | None:

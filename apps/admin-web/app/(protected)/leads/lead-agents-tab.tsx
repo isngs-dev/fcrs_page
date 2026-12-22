@@ -28,29 +28,10 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-const BAND_STYLE: Record<string, string> = {
-  high: "bg-[var(--success-bg)] text-[var(--success-fg)]",
-  medium: "bg-[var(--warning-bg)] text-[var(--warning-fg)]",
-  low: "bg-secondary text-muted-foreground",
-};
-
-/** Plan 1.2/1.3: the lead score, its band, what they told us, what's still unknown. */
-export function ScoreSection({ q }: { q: LeadQualification }) {
+/** Plan 1.2: what they told us, and what's still unknown. No score (owner, 2026-12-22). */
+export function AnswersSection({ q }: { q: LeadQualification }) {
   return (
-    <Section title="Lead score">
-      {q.score === null ? (
-        <p className="text-[12.5px] text-muted-foreground">Not scored yet.</p>
-      ) : (
-        <p className="flex items-center gap-2 text-[13px]">
-          <span className="text-[20px] font-semibold">{q.score}</span>
-          <span className="text-muted-foreground">of 100</span>
-          {q.band ? (
-            <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${BAND_STYLE[q.band]}`}>
-              {humanize(q.band)}
-            </span>
-          ) : null}
-        </p>
-      )}
+    <Section title="What they told us">
       {q.answers.length ? (
         <ul className="flex flex-col gap-1 text-[12.5px]">
           {q.answers.map((a) => (
@@ -62,7 +43,9 @@ export function ScoreSection({ q }: { q: LeadQualification }) {
             </li>
           ))}
         </ul>
-      ) : null}
+      ) : (
+        <p className="text-[12.5px] text-muted-foreground">No answers yet.</p>
+      )}
       {q.unanswered.length ? (
         <p className="text-[12px] text-muted-foreground">Still to learn: {q.unanswered.join(" · ")}</p>
       ) : null}
@@ -138,7 +121,7 @@ export function AgentsTab({
         )}
       </Section>
 
-      {activity.qualification ? <ScoreSection q={activity.qualification} /> : null}
+      {activity.qualification ? <AnswersSection q={activity.qualification} /> : null}
 
       {activity.memory && activity.memory.length ? (
         <Section title="What Rebecca knows">

@@ -65,7 +65,6 @@ def _lead_payload(lead: Lead) -> dict[str, object]:
         "phone": lead.phone,
         "status": lead.status,
         "stage": lead.stage,
-        "qualification_score": lead.qualification_score,
         "source": lead.source,
     }
 

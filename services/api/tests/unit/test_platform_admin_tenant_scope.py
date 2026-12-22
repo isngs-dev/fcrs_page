@@ -71,7 +71,6 @@ class _StubDatabase:
             "phone": None,
             "status": "new",
             "stage": stage,
-            "qualification_score": None,
             "consent": {"granted": True},
             "assigned_agent_id": None,
             "source": "widget",
@@ -148,13 +147,12 @@ class _StubDatabase:
             })
             return "INSERT 1"
         if q.startswith("UPDATE LEADS SET STAGE"):
-            stage, status_, score, tenant_id, lead_id = args
+            stage, status_, tenant_id, lead_id = args
             row = self._leads.get((tenant_id, lead_id))
             if row is None:
                 return "UPDATE 0"
             row["stage"] = stage
             row["status"] = status_
-            row["qualification_score"] = score
             return "UPDATE 1"
         return "OK"
 

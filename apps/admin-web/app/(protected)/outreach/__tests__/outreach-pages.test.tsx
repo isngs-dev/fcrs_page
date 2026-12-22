@@ -453,7 +453,7 @@ describe("Status, performance, exceptions (A13)", () => {
     costs: { total_micros: 8000000, per_lead_micros: 2000000, per_meeting_micros: 8000000, per_attended_meeting_micros: 8000000 },
     meetings_to_mark: [{ event_id: "e1", name: "Jane", email: "j@x.com", starts_at: "2026-10-19T10:00:00Z" }],
     // Plan 2.5
-    qualified: 2, qualification_rate: 0.5, hot_leads: 1, handed_off: 1, handoff_rate: 0.25,
+    qualified: 2, qualification_rate: 0.5, handed_off: 1, handoff_rate: 0.25,
     opportunities: 1, meeting_to_opportunity: 1,
     by_source: [{ key: "web_form", leads: 4, contacted: 2, meetings: 1, lead_to_meeting: 0.25, qualified: 2,
                   qualification_rate: 0.5, handed_off: 1, handoff_rate: 0.25 }],
@@ -515,7 +515,7 @@ describe("Status, performance, exceptions (A13)", () => {
     expect(html).toContain(">Attended<");
     // Plan 2.5: the new numbers and the split by source / campaign.
     expect(html).toContain("Qualified");
-    expect(html).toContain("2 scored 45+ · 1 hot");
+    expect(html).toContain("2 leads");
     // Owner, 2026-12-21: only Rebecca's own work -- no show rate, no meeting -> opportunity.
     expect(html).not.toContain("Show rate");
     expect(html).not.toContain("Meeting → opportunity");

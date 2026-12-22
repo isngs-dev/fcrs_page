@@ -163,8 +163,7 @@ SELECT k.contact_id, coalesce(l.source, 'manual') AS source,
             AND e.status <> 'cancelled' AND e.created_at >= k.started
             AND ((p.lead_id IS NOT NULL AND e.lead_id = p.lead_id)
                  OR (p.email IS NOT NULL AND lower(e.email) = lower(p.email)))) AS met,
-    coalesce(q.band IN ('high', 'medium'), false) AS qualified,
-    coalesce(q.band = 'high', false) AS hot,
+    coalesce(l.stage IN ('qualified', 'contacted', 'converted'), false) AS qualified,
     (EXISTS (SELECT 1 FROM outreach_plans x WHERE x.tenant_id = $1
              AND x.contact_id = k.contact_id AND x.stop_reason = 'human_takeover')
      OR EXISTS (SELECT 1 FROM email_messages m JOIN email_threads t
@@ -177,7 +176,6 @@ FROM cohort k
 JOIN contacts p ON p.tenant_id = $1 AND p.contact_id = k.contact_id
 LEFT JOIN leads l ON l.tenant_id = $1 AND l.lead_id = p.lead_id
 LEFT JOIN first_plan fp ON fp.contact_id = k.contact_id
-LEFT JOIN contact_qualifications q ON q.tenant_id = $1 AND q.contact_id = k.contact_id
 """
 
 
@@ -271,7 +269,6 @@ async def performance(db: Database, claims: AuthClaims, *, now: datetime, days: 
                                   "AND created_at >= $2", t, since))
     out.update({
         "qualified": qualified, "qualification_rate": _rate(qualified, leads),
-        "hot_leads": sum(1 for r in rows if r["hot"]),
         "handed_off": handed, "handoff_rate": _rate(handed, leads),
         "opportunities": deals, "meeting_to_opportunity": _rate(deals, attended),
         "by_source": _segments(rows, "source"), "by_campaign": _segments(rows, "campaign"),

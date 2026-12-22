@@ -1675,10 +1675,10 @@ THANK_YOU_INTENT = ("Thank them for the phone call with Rebecca just now; recap 
                     "they said they need and how we can help; give an easy way to book a time.")
 
 
-async def _score_call(db: Database, claims: AuthClaims, contact_id: str,
-                      heard: dict[str, str], llm: Any) -> None:
-    """Plan 1.2/1.3: map what she heard to the configured choices, then rescore (talking to
-    Rebecca is engagement too). A model failure loses only the mapping, loudly."""
+async def _save_call_answers(db: Database, claims: AuthClaims, contact_id: str,
+                             heard: dict[str, str], llm: Any) -> None:
+    """Plan 1.2: map what she heard to the configured choices. A model failure loses only
+    the mapping, loudly."""
     from api.llm.factory import provider_for  # noqa: PLC0415
 
     if heard and llm is not None:
@@ -1691,11 +1691,10 @@ async def _score_call(db: Database, claims: AuthClaims, contact_id: str,
                 await qualification_service.record_answer(db, claims, contact_id, key, speech,
                                                           channel="call", classify=classify)
         except Exception as exc:  # noqa: BLE001 -- the call is settled; say what was lost
-            _log.warning("call answers not scored", extra={
+            _log.warning("call answers not saved", extra={
                 "event": "qualification_call_failed", "reason": type(exc).__name__})
         finally:
             await provider.aclose()
-    await qualification_service.rescore(db, claims, contact_id)
 
 
 # Owner, 2026-12-18: a detailed summary of every call, for the team to review and coach from.
@@ -1828,8 +1827,8 @@ async def after_call(db: Database, claims: AuthClaims, payload: dict[str, Any]) 
         if summary and spoke:  # a voicemail has nothing to remember
             await memory.remember(db, claims, contact.contact_id, channel="call",
                                   kind="summary", text=summary)
-        await _score_call(db, claims, contact.contact_id,
-                          script.CallState.from_json(session.session).qual_heard, llm)
+        await _save_call_answers(db, claims, contact.contact_id,
+                                 script.CallState.from_json(session.session).qual_heard, llm)
     if outcome in _STOP_OUTCOMES and session.contact_id:
         await stop_contact_plan(db, claims, session.contact_id, reason=f"call_{outcome}")
     if outcome in _THANK_OUTCOMES and session.task_id:  # after the summary: the email uses it

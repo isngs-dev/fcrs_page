@@ -1,6 +1,6 @@
 """Fixed CRM reports admin routes (SR-9.5, extended for the Outcome/ROI
 Dashboard v1) -- read-only, tenant-scoped aggregate reports (leads-by-stage,
-bookings, conversion funnel, win/loss, lead sources, score distribution,
+bookings, conversion funnel, win/loss, lead sources,
 agent performance, recent conversions, leads-over-time), each with a JSON
 GET and a CSV-export GET twin, registered on both the implicit router and
 the PLATFORM_ADMIN tenant-explicit router (D1/D7), mirroring
@@ -58,7 +58,6 @@ from api.analytics.reports_repository import (
     LeadSourcesReport,
     LeadsOverTimeSeries,
     RecentConversionsReport,
-    ScoreDistributionReport,
     WinLossOutcome,
     WinLossReport,
     get_agent_performance,
@@ -68,7 +67,6 @@ from api.analytics.reports_repository import (
     get_leads_by_stage,
     get_leads_series,
     get_recent_conversions,
-    get_score_distribution,
     get_win_loss,
 )
 from api.audit.repository import record_audit
@@ -877,8 +875,8 @@ async def export_win_loss_csv_for_tenant(
 
 
 # ---------------------------------------------------------------------------
-# SR-19: four new read-only aggregates over `leads` -- lead sources, score
-# distribution, agent performance, recent conversions. Same shape as the
+# SR-19: three read-only aggregates over `leads` -- lead sources,
+# agent performance, recent conversions. Same shape as the
 # four reports above: paired routers, one shared `_impl`, `_resolve_window`,
 # `escape_csv_cell`, `report_exported` audit, PII-safe logging (D1/D3).
 # ---------------------------------------------------------------------------
@@ -1028,143 +1026,6 @@ async def export_lead_sources_csv_for_tenant(
     claims: AuthClaims = Depends(resolve_tenant_scope(*_READ_ROLES)),  # noqa: B008
 ) -> StreamingResponse:
     return await _lead_sources_csv_impl(request, claims, date_from=date_from, date_to=date_to)
-
-
-# ---------------------------------------------------------------------------
-# Report 6: score distribution (D8)
-# ---------------------------------------------------------------------------
-
-
-class ScoreDistributionResponse(BaseModel):
-    window: dict[str, datetime]
-    bands: dict[str, int]
-    unscored: int
-    total: int
-
-
-async def _score_distribution_impl(
-    request: Request,
-    claims: AuthClaims,
-    *,
-    date_from: datetime | None,
-    date_to: datetime | None,
-) -> tuple[ScoreDistributionResponse, ScoreDistributionReport, datetime, datetime]:
-    db = request.app.state.db
-    window_from, window_to = _resolve_window(date_from, date_to)
-
-    result = await get_score_distribution(db, claims, window_from=window_from, window_to=window_to)
-
-    _log.info(
-        "score distribution report",
-        extra={
-            "event": "report_score_distribution",
-            "tenant_id": claims.tenant_id,
-            "window_from": window_from.isoformat(),
-            "window_to": window_to.isoformat(),
-            "report": "score-distribution",
-            "result_count": result.total,
-        },
-    )
-
-    response = ScoreDistributionResponse(
-        window=_window_payload(window_from, window_to),
-        bands=result.bands,
-        unscored=result.unscored,
-        total=result.total,
-    )
-    return response, result, window_from, window_to
-
-
-@router.get("/score-distribution")
-async def get_score_distribution_route(
-    request: Request,
-    date_from: datetime | None = Query(default=None, alias="from"),  # noqa: B008
-    date_to: datetime | None = Query(default=None, alias="to"),  # noqa: B008
-    claims: AuthClaims = Depends(require_roles(*_READ_ROLES)),  # noqa: B008
-) -> ScoreDistributionResponse:
-    response, _, _, _ = await _score_distribution_impl(
-        request, claims, date_from=date_from, date_to=date_to,
-    )
-    return response
-
-
-@tenant_scoped_router.get("/score-distribution")
-async def get_score_distribution_route_for_tenant(
-    request: Request,
-    date_from: datetime | None = Query(default=None, alias="from"),  # noqa: B008
-    date_to: datetime | None = Query(default=None, alias="to"),  # noqa: B008
-    claims: AuthClaims = Depends(resolve_tenant_scope(*_READ_ROLES)),  # noqa: B008
-) -> ScoreDistributionResponse:
-    response, _, _, _ = await _score_distribution_impl(
-        request, claims, date_from=date_from, date_to=date_to,
-    )
-    return response
-
-
-_SCORE_DISTRIBUTION_CSV_HEADERS = ("band", "count")
-
-
-async def _score_distribution_csv_impl(
-    request: Request,
-    claims: AuthClaims,
-    *,
-    date_from: datetime | None,
-    date_to: datetime | None,
-) -> StreamingResponse:
-    _, result, _, _ = await _score_distribution_impl(
-        request, claims, date_from=date_from, date_to=date_to,
-    )
-
-    rows = [*result.bands.items(), ("unscored", result.unscored)]
-
-    def _generate() -> Iterator[str]:
-        buffer = io.StringIO()
-        writer = csv.writer(buffer)
-        writer.writerow([escape_csv_cell(h) for h in _SCORE_DISTRIBUTION_CSV_HEADERS])
-        yield buffer.getvalue()
-        buffer.seek(0)
-        buffer.truncate(0)
-        for band, count in rows:
-            writer.writerow([escape_csv_cell(band), escape_csv_cell(count)])
-            yield buffer.getvalue()
-            buffer.seek(0)
-            buffer.truncate(0)
-
-    await record_audit(
-        request.app.state.db,
-        claims,
-        action="report_exported",
-        target_type="report",
-        target_id="score-distribution",
-        metadata={"report": "score-distribution", "row_count": len(rows)},
-        actor_context=get_platform_admin_actor(request),
-    )
-
-    return StreamingResponse(
-        _generate(),
-        media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=score-distribution.csv"},
-    )
-
-
-@router.get("/score-distribution.csv")
-async def export_score_distribution_csv(
-    request: Request,
-    date_from: datetime | None = Query(default=None, alias="from"),  # noqa: B008
-    date_to: datetime | None = Query(default=None, alias="to"),  # noqa: B008
-    claims: AuthClaims = Depends(require_roles(*_READ_ROLES)),  # noqa: B008
-) -> StreamingResponse:
-    return await _score_distribution_csv_impl(request, claims, date_from=date_from, date_to=date_to)
-
-
-@tenant_scoped_router.get("/score-distribution.csv")
-async def export_score_distribution_csv_for_tenant(
-    request: Request,
-    date_from: datetime | None = Query(default=None, alias="from"),  # noqa: B008
-    date_to: datetime | None = Query(default=None, alias="to"),  # noqa: B008
-    claims: AuthClaims = Depends(resolve_tenant_scope(*_READ_ROLES)),  # noqa: B008
-) -> StreamingResponse:
-    return await _score_distribution_csv_impl(request, claims, date_from=date_from, date_to=date_to)
 
 
 # ---------------------------------------------------------------------------

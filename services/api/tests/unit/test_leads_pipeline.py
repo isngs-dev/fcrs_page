@@ -1,10 +1,9 @@
-"""Unit tests for api.leads.pipeline -- pure stage state machine + scoring.
+"""Unit tests for api.leads.pipeline -- pure stage state machine.
 
 Covers:
 - validate_transition: valid forward steps, valid disqualify off-ramps,
   invalid skip/backward/no-op/out-of-terminal transitions.
 - status_for_stage: mapping for all 5 stages.
-- compute_qualification_score: determinism, weight contributions, clamping.
 """
 from __future__ import annotations
 
@@ -18,7 +17,6 @@ from api.leads.pipeline import (
     STAGE_SORT_POSITION,
     STATUS_SORT_POSITION,
     TERMINAL_STAGES,
-    compute_qualification_score,
     status_for_stage,
     validate_transition,
 )
@@ -43,7 +41,6 @@ def _lead(
         phone=phone,
         status=status_for_stage(stage),
         stage=stage,
-        qualification_score=None,
         consent={"granted": True, "purpose": "contact", "text": "OK"},
         assigned_agent_id=None,
         source=source,
@@ -161,86 +158,3 @@ def test_status_sort_position_covers_every_derived_status() -> None:
 )
 def test_status_for_stage_mapping(stage: str, expected_status: str) -> None:
     assert status_for_stage(stage) == expected_status
-
-
-# ---------------------------------------------------------------------------
-# compute_qualification_score
-# ---------------------------------------------------------------------------
-
-
-def test_compute_qualification_score_deterministic() -> None:
-    """Same lead -> same score, computed repeatedly."""
-    lead = _lead(stage="qualified")
-    assert compute_qualification_score(lead) == compute_qualification_score(lead)
-
-
-def test_compute_qualification_score_full_contact_widget_captured() -> None:
-    """email(+30) + phone(+25) + name(+15) + widget(+10) + captured(+0) = 80."""
-    lead = _lead(stage="captured", source="widget")
-    assert compute_qualification_score(lead) == 80
-
-
-def test_compute_qualification_score_missing_phone_lowers_score() -> None:
-    with_phone = _lead(stage="captured", phone="+1555123456")
-    without_phone = _lead(stage="captured", phone=None)
-    assert compute_qualification_score(without_phone) < compute_qualification_score(with_phone)
-
-
-def test_compute_qualification_score_missing_email_lowers_score() -> None:
-    with_email = _lead(stage="captured", email="jane@example.com")
-    without_email = _lead(stage="captured", email="")
-    assert compute_qualification_score(without_email) < compute_qualification_score(with_email)
-
-
-def test_compute_qualification_score_missing_name_lowers_score() -> None:
-    with_name = _lead(stage="captured", name="Jane Doe")
-    without_name = _lead(stage="captured", name="")
-    assert compute_qualification_score(without_name) < compute_qualification_score(with_name)
-
-
-def test_compute_qualification_score_referral_beats_widget() -> None:
-    referral = _lead(stage="captured", source="referral")
-    widget = _lead(stage="captured", source="widget")
-    assert compute_qualification_score(referral) > compute_qualification_score(widget)
-
-
-def test_compute_qualification_score_other_source_scores_zero_bonus() -> None:
-    other = _lead(stage="captured", source="organic")
-    widget = _lead(stage="captured", source="widget")
-    assert compute_qualification_score(other) < compute_qualification_score(widget)
-
-
-@pytest.mark.parametrize(
-    ("earlier", "later"),
-    [
-        ("captured", "qualified"),
-        ("qualified", "contacted"),
-        ("contacted", "converted"),
-    ],
-)
-def test_compute_qualification_score_later_stage_raises_score(earlier: str, later: str) -> None:
-    earlier_lead = _lead(stage=earlier)
-    later_lead = _lead(stage=later)
-    assert compute_qualification_score(later_lead) > compute_qualification_score(earlier_lead)
-
-
-def test_compute_qualification_score_disqualified_has_no_stage_bonus() -> None:
-    disqualified = _lead(stage="disqualified")
-    captured = _lead(stage="captured")
-    assert compute_qualification_score(disqualified) == compute_qualification_score(captured)
-
-
-def test_compute_qualification_score_clamped_to_100_max() -> None:
-    lead = _lead(stage="converted", source="referral")
-    assert compute_qualification_score(lead) <= 100
-
-
-def test_compute_qualification_score_clamped_to_0_min() -> None:
-    lead = _lead(stage="disqualified", email="", phone=None, name="", source="organic")
-    assert compute_qualification_score(lead) == 0
-
-
-def test_compute_qualification_score_never_exceeds_100() -> None:
-    lead = _lead(stage="converted", source="referral", email="jane@example.com", phone="+1", name="Jane")
-    score = compute_qualification_score(lead)
-    assert 0 <= score <= 100

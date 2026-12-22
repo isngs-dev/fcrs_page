@@ -122,11 +122,11 @@ class _StubDatabase:
                 self.raise_on_lead_write = None
                 raise exc
             (tenant_id, lead_id, visitor_id, name, email, phone, status, stage,
-             qualification_score, consent, assigned_agent_id, source) = args
+             consent, assigned_agent_id, source) = args
             self._leads[(tenant_id, lead_id)] = {
                 "tenant_id": tenant_id, "lead_id": lead_id, "visitor_id": visitor_id,
                 "name": name, "email": email, "phone": phone, "status": status,
-                "stage": stage, "qualification_score": qualification_score,
+                "stage": stage,
                 "consent": consent, "assigned_agent_id": assigned_agent_id,
                 "source": source, "created_at": datetime(2026, 1, 1, tzinfo=UTC),
                 "updated_at": datetime(2026, 1, 1, tzinfo=UTC),

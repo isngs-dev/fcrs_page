@@ -14,7 +14,6 @@ const baseLead = {
   phone: "(555) 123-4567",
   status: "open",
   stage: "qualified",
-  qualificationScore: 80,
   assignedAgentId: null,
   source: "widget",
 };

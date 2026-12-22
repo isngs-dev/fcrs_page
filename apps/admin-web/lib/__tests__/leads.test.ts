@@ -16,7 +16,6 @@ const {
   LEAD_STAGES,
   LEAD_STATUSES,
   stageBadgeStyle,
-  scoreChipStyle,
   initialsFromName,
   LEAD_SORT_KEYS,
 } = await import("@/lib/leads");
@@ -79,7 +78,7 @@ describe("buildLeadsQuery", () => {
         createdFrom: "2026-01-01T00:00:00.000Z",
         createdTo: "2026-02-01T00:00:00.000Z",
         q: "Alice",
-        sort: "score",
+        sort: "name",
         direction: "desc",
       })
     );
@@ -90,7 +89,7 @@ describe("buildLeadsQuery", () => {
     expect(params.get("from")).toBe("2026-01-01T00:00:00.000Z");
     expect(params.get("to")).toBe("2026-02-01T00:00:00.000Z");
     expect(params.get("q")).toBe("Alice");
-    expect(params.get("sort")).toBe("score");
+    expect(params.get("sort")).toBe("name");
     expect(params.get("dir")).toBe("desc");
   });
 
@@ -104,13 +103,12 @@ describe("buildLeadsQuery", () => {
     expect(params.has("q")).toBe(false);
   });
 
-  it("has the same seven sort keys as the backend contract", () => {
+  it("has the same six sort keys as the backend contract", () => {
     expect(LEAD_SORT_KEYS).toEqual([
       "name",
       "email",
       "stage",
       "status",
-      "score",
       "assigned",
       "created",
     ]);
@@ -139,7 +137,6 @@ describe("listLeads", () => {
           phone: null,
           status: "new",
           stage: "captured",
-          qualification_score: null,
           assigned_agent_id: null,
           source: "widget",
           created_at: "2026-07-15T00:00:00Z",
@@ -277,7 +274,6 @@ describe("listLeads", () => {
               phone: "+15551234567",
               status: "new",
               stage: "captured",
-              qualification_score: 10,
               assigned_agent_id: null,
               source: "widget",
               created_at: "2026-07-15T00:00:00Z",
@@ -339,7 +335,6 @@ describe("getLeadDetail", () => {
           phone: null,
           status: "open",
           stage: "qualified",
-          qualification_score: 82,
           assigned_agent_id: null,
           source: "widget",
         }),
@@ -382,7 +377,6 @@ describe("getLeadDetail", () => {
           phone: null,
           status: "new",
           stage: "captured",
-          qualification_score: null,
           assigned_agent_id: null,
           source: "widget",
         }),
@@ -459,32 +453,6 @@ describe("stageBadgeStyle", () => {
     const style = stageBadgeStyle("bogus");
     expect(style.label).toBe("BOGUS");
     expect(style.bg).toBe("#eeebe3");
-  });
-});
-
-describe("scoreChipStyle", () => {
-  // SR-24 item 15: the legacy citron hex (#eef7a8) is retired -- a score
-  // >=60 on a non-converted stage now uses the design system's success
-  // token pair (globals.css's --success-bg/--success-fg), not a one-off hex.
-  it("uses the success-token chip for a score >= 60 on a non-converted stage", () => {
-    expect(scoreChipStyle(76, "contacted")).toEqual({
-      label: "76",
-      bg: "var(--success-bg)",
-      fg: "var(--success-fg)",
-    });
-  });
-
-  it("uses the converted-green chip regardless of score once stage is converted", () => {
-    expect(scoreChipStyle(90, "converted")).toEqual({ label: "90", bg: "#e5efe7", fg: "#2e6a46" });
-  });
-
-  it("uses a plain muted style below the 60 threshold", () => {
-    expect(scoreChipStyle(25, "disqualified")).toEqual({ label: "25", bg: "transparent", fg: "var(--muted-foreground)" });
-  });
-
-  it("the 60 boundary itself is highlighted (>= not >)", () => {
-    expect(scoreChipStyle(60, "qualified").bg).toBe("var(--success-bg)");
-    expect(scoreChipStyle(59, "qualified").bg).toBe("transparent");
   });
 });
 

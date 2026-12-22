@@ -54,7 +54,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             <StatCard
               label="Qualified"
               value={percent(result.performance.qualificationRate)}
-              hint={`${result.performance.qualified} scored 45+ · ${result.performance.hotLeads} hot`}
+              hint={`${result.performance.qualified} leads`}
               href="/leads?journey=qualified"
             />
             <StatCard

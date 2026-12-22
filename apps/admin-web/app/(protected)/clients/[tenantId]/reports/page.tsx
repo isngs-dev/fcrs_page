@@ -1,7 +1,7 @@
 /**
  * Per-client reports rollup (platform-admin console). Mirrors
  * `app/(protected)/reports/page.tsx`'s KPI-tiles + pipeline/sources +
- * score histogram + agent-performance + recent-conversions layout exactly,
+ * agent-performance + recent-conversions layout exactly,
  * parameterized by the route's `{tenantId}` the same way
  * `clients/[tenantId]/reports/funnel/page.tsx` is (see that file's header
  * comment for the general pattern this whole `reports/**` subtree follows).
@@ -28,7 +28,6 @@ import {
   getWinLossReport,
   getFunnelReport,
   getLeadSourcesReport,
-  getScoreDistributionReport,
   getAgentPerformanceReport,
   getRecentConversionsReport,
   resolveReportQuery,
@@ -39,7 +38,6 @@ import { ReportRange } from "@/app/(protected)/reports/report-range";
 import { DownloadCsvLink } from "@/app/(protected)/reports/download-csv-link";
 import { FunnelSteps } from "@/app/(protected)/reports/funnel/funnel-steps";
 import { LeadSourcesDonut } from "@/app/(protected)/reports/lead-sources/lead-sources-donut";
-import { ScoreHistogram } from "@/app/(protected)/reports/score-distribution/score-histogram";
 import { AgentPerformanceTable } from "@/app/(protected)/reports/agent-performance/agent-performance-table";
 import { RecentConversionsTable } from "@/app/(protected)/reports/recent-conversions/recent-conversions-table";
 import { AnalyticsCards } from "@/app/(protected)/analytics/analytics-cards";
@@ -63,7 +61,6 @@ function deepLinks(tenantId: string) {
     { href: `/clients/${tenantId}/reports/funnel`, title: "Conversion funnel" },
     { href: `/clients/${tenantId}/reports/win-loss`, title: "Win / loss" },
     { href: `/clients/${tenantId}/reports/lead-sources`, title: "Lead sources" },
-    { href: `/clients/${tenantId}/reports/score-distribution`, title: "Lead score distribution" },
     { href: `/clients/${tenantId}/reports/agent-performance`, title: "Agent performance" },
     { href: `/clients/${tenantId}/reports/recent-conversions`, title: "Recent conversions" },
     { href: `/clients/${tenantId}/reports/roi`, title: "ROI dashboard" },
@@ -102,13 +99,12 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
   const rawRange = firstValue(resolvedSearchParams.range);
   const range = ALL_RANGE_KEYS.includes(rawRange ?? "") ? rawRange! : DEFAULT_RANGE_KEY;
 
-  const [stageResult, winLossResult, funnelResult, sourcesResult, scoreResult, agentResult, recentResult, membersResult, chatResult] =
+  const [stageResult, winLossResult, funnelResult, sourcesResult, agentResult, recentResult, membersResult, chatResult] =
     await Promise.all([
       getLeadsByStageReport({ range }, tenantId),
       getWinLossReport({ range }, tenantId),
       getFunnelReport({ range }, tenantId),
       getLeadSourcesReport({ range }, tenantId),
-      getScoreDistributionReport({ range }, tenantId),
       getAgentPerformanceReport({ range }, tenantId),
       getRecentConversionsReport({ range }, tenantId),
       listMembersForTenant(tenantId),
@@ -189,16 +185,6 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
           )}
         </SoftCard>
       </div>
-
-      <SoftCard className="p-5">
-        <h2 className="mb-1 text-[15px] font-bold text-foreground">Lead score distribution</h2>
-        <p className="mb-4 text-xs text-muted-foreground">Count of leads by score band in this window.</p>
-        {scoreResult.status === "error" ? (
-          <ErrorNote message={scoreResult.message} correlationId={scoreResult.correlationId} />
-        ) : (
-          <ScoreHistogram data={scoreResult.data} />
-        )}
-      </SoftCard>
 
       <SoftCard className="overflow-hidden p-0">
         <h2 className="border-b border-[var(--row-line)] px-5 py-3.5 text-[15px] font-bold text-foreground">

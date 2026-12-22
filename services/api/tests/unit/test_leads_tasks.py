@@ -79,11 +79,10 @@ class _RecordingDatabase:
                 self._lead_row["email_verdict_reason"] = reason
             return "UPDATE 1"
         if q.startswith("UPDATE LEADS SET STAGE"):
-            stage, status, score, tenant_id, lead_id = args
+            stage, status, tenant_id, lead_id = args
             if self._lead_row is not None:
                 self._lead_row["stage"] = stage
                 self._lead_row["status"] = status
-                self._lead_row["qualification_score"] = score
             return "UPDATE 1"
         return "INSERT 1"
 
@@ -101,7 +100,6 @@ def _make_lead_row(**overrides: Any) -> dict[str, Any]:
         "phone": None,
         "status": "new",
         "stage": "captured",
-        "qualification_score": None,
         "consent": {"granted": True, "purpose": "contact", "text": "OK"},
         "assigned_agent_id": None,
         "source": "widget",

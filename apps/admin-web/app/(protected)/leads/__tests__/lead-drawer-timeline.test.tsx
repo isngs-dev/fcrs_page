@@ -14,7 +14,6 @@ const baseLead = {
   phone: null,
   status: "open",
   stage: "qualified",
-  qualificationScore: 80,
   assignedAgentId: null,
   source: "widget",
 };

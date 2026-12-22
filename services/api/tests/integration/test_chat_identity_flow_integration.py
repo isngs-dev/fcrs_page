@@ -564,8 +564,6 @@ async def test_the_chat_asks_two_missing_questions_one_at_a_time_after_an_answer
     cid = await get_contact_id_by_identity(db, claims, identity_type="visitor_id",
                                            identity_value=visitor.subject)
     assert cid is not None
-    # Scored as soon as the agents have them: chatted 20 + asked for a call 10, x 10%.
-    assert (await qrepo.get_record(db, claims, cid)).score == 3
 
     first = await say("Do you do gutters too?")
     assert first.reply == ("A grounded answer.\n\nIf you don't mind me asking, roughly how many "

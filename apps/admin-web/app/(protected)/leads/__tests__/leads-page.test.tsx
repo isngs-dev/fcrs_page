@@ -35,7 +35,7 @@ describe("LeadsPage -- Board view removed (2026-12-12)", () => {
     getMock.mockReturnValue({ value: signToken("CLIENT_ADMIN") });
     const lead = {
       lead_id: "lead-1", name: "Ada Lovelace", email: "ada@example.com", phone: null,
-      status: "new", stage: "captured", qualification_score: 30, assigned_agent_id: null,
+      status: "new", stage: "captured", assigned_agent_id: null,
       source: "widget", created_at: "2026-07-15T00:00:00Z",
     };
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -62,7 +62,7 @@ describe("LeadsPage -- Rebecca's follow-up status (was the separate Lead status 
 
   const lead = (id: string, name: string, journey: string | null) => ({
     lead_id: id, name, email: `${id}@example.com`, phone: null,
-    status: "open", stage: "qualified", qualification_score: 80, assigned_agent_id: null,
+    status: "open", stage: "qualified", assigned_agent_id: null,
     source: "web_form", created_at: "2026-12-09T00:00:00Z", journey,
   });
   const counts = { new: 0, contacted: 0, engaged: 0, qualified: 7, nurture: 0, meeting_booked: 2,

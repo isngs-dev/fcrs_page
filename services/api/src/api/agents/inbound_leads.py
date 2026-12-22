@@ -34,7 +34,6 @@ from api.contacts.repository import (
 )
 from api.leads.repository import get_lead
 from api.qualification import repository as qualification
-from api.qualification import service as qualification_service
 
 
 async def _phone_owner(db: Database, claims: AuthClaims, phone: str | None) -> str | None:
@@ -185,7 +184,6 @@ async def handle_inbound_lead(db: Database, claims: AuthClaims, payload: dict[st
     steps = (planner.call_first_steps(settings) if "call" in channels and payload.get("consents")
              else planner.call_first_steps(settings, planner.CHAT_CALL_INTENT) if chat_call
              else None)
-    await qualification_service.rescore_safely(db, claims, contact_id)  # plan 1.3: engagement
     try:
         outcome = await planner.create_plan(db, claims, contact_id=contact_id, kind="inbound_auto",
                                             goal="follow_up", now=datetime.now(UTC), steps=steps)

@@ -7,8 +7,8 @@ describe("SR-25 lead table controls", () => {
   it("cycles an inactive column to its useful explicit default direction", () => {
     const markup = renderToStaticMarkup(
       <ColumnSortLink
-        label="Score"
-        sortKey="score"
+        label="Created"
+        sortKey="created"
         basePath="/leads"
         currentParams={new URLSearchParams("page=3&stage=qualified")}
         defaultDirection="desc"
@@ -16,39 +16,39 @@ describe("SR-25 lead table controls", () => {
       />
     );
 
-    expect(markup).toContain('href="/leads?stage=qualified&amp;sort=score&amp;dir=desc"');
+    expect(markup).toContain('href="/leads?stage=qualified&amp;sort=created&amp;dir=desc"');
     expect(markup).not.toContain("page=3");
   });
 
   it("cycles every sort through default, the opposite direction, then no sort", () => {
-    const descendingScore = renderToStaticMarkup(
+    const descending = renderToStaticMarkup(
       <ColumnSortLink
-        label="Score"
-        sortKey="score"
+        label="Created"
+        sortKey="created"
         basePath="/leads"
-        currentParams={new URLSearchParams("sort=score&dir=desc")}
-        currentSort="score"
+        currentParams={new URLSearchParams("sort=created&dir=desc")}
+        currentSort="created"
         currentDirection="desc"
         defaultDirection="desc"
         dropParams={["lead", "tab"]}
       />
     );
-    const ascendingScore = renderToStaticMarkup(
+    const ascending = renderToStaticMarkup(
       <ColumnSortLink
-        label="Score"
-        sortKey="score"
+        label="Created"
+        sortKey="created"
         basePath="/leads"
-        currentParams={new URLSearchParams("sort=score&dir=asc")}
-        currentSort="score"
+        currentParams={new URLSearchParams("sort=created&dir=asc")}
+        currentSort="created"
         currentDirection="asc"
         defaultDirection="desc"
         dropParams={["lead", "tab"]}
       />
     );
 
-    expect(descendingScore).toContain('href="/leads?sort=score&amp;dir=asc"');
-    expect(ascendingScore).toContain('href="/leads"');
-    expect(ascendingScore).not.toContain("sort=score");
+    expect(descending).toContain('href="/leads?sort=created&amp;dir=asc"');
+    expect(ascending).toContain('href="/leads"');
+    expect(ascending).not.toContain("sort=created");
   });
 
   it.each([
@@ -64,7 +64,7 @@ describe("SR-25 lead table controls", () => {
         items={[
           {
             leadId: "lead-1", name: "Jane", email: "jane@example.com", phone: null, status: "new",
-            stage: "captured", qualificationScore: null, assignedAgentId: null, source,
+            stage: "captured", assignedAgentId: null, source,
             createdAt: "2026-01-01T00:00:00Z",
           },
         ]}
@@ -77,7 +77,7 @@ describe("SR-25 lead table controls", () => {
     expect(markup.match(/<col /g)?.length).toBe(markup.match(/<th /g)?.length);
   });
 
-  it("renders all seven sortable headers and only the four real filter funnels", () => {
+  it("renders all six sortable headers and only the four real filter funnels", () => {
     const markup = renderToStaticMarkup(
       <LeadsTable
         items={[
@@ -88,21 +88,21 @@ describe("SR-25 lead table controls", () => {
             phone: null,
             status: "new",
             stage: "captured",
-            qualificationScore: null,
             assignedAgentId: null,
             source: "widget",
             createdAt: "2026-01-01T00:00:00Z",
           },
         ]}
-        currentParams={new URLSearchParams("sort=score&dir=desc")}
-        sort="score"
+        currentParams={new URLSearchParams("sort=created&dir=desc")}
+        sort="created"
         direction="desc"
         currentRole="CLIENT_AGENT"
         currentUserId="agent-1"
       />
     );
 
-    expect(markup.match(/aria-sort=/g) ?? []).toHaveLength(7);
+    expect(markup.match(/aria-sort=/g) ?? []).toHaveLength(6);
+    expect(markup).not.toContain("Score"); // no lead score (owner, 2026-12-22)
     expect(markup.match(/aria-label="Filter /g) ?? []).toHaveLength(4);
     expect(markup).toContain('aria-sort="descending"');
     expect(markup).toContain("Assigned to me");

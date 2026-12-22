@@ -135,7 +135,6 @@ def _lead(
         phone=None,
         status="new",
         stage="captured",
-        qualification_score=None,
         consent={},
         assigned_agent_id=None,
         source="chat_identity",

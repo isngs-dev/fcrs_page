@@ -97,7 +97,7 @@ class _StubDatabase:
         self._leads[(tenant_id, lead_id)] = {
             "tenant_id": tenant_id, "lead_id": lead_id, "visitor_id": visitor_id,
             "name": None, "email": email, "phone": None, "status": "new",
-            "stage": "captured", "qualification_score": None, "consent": {},
+            "stage": "captured", "consent": {},
             "assigned_agent_id": None, "source": "widget", "created_at": _NOW,
             "updated_at": _NOW, "converted_to_contact_id": converted_to_contact_id,
         }

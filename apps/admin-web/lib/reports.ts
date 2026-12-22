@@ -396,39 +396,6 @@ export async function getLeadSourcesReport(
 }
 
 // ---------------------------------------------------------------------------
-// Score distribution (SR-19 D8)
-// ---------------------------------------------------------------------------
-
-export interface ScoreDistributionReport {
-  window: { from: string; to: string };
-  bands: Record<string, number>;
-  unscored: number;
-  total: number;
-}
-
-interface ScoreDistributionResponseBody {
-  window: { from: string; to: string };
-  bands: Record<string, number>;
-  unscored: number;
-  total: number;
-}
-
-function toScoreDistributionReport(body: ScoreDistributionResponseBody): ScoreDistributionReport {
-  return { window: body.window, bands: body.bands, unscored: body.unscored, total: body.total };
-}
-
-export async function getScoreDistributionReport(
-  params: ReportQueryParams,
-  tenantId?: string
-): Promise<ReportResult<ScoreDistributionReport>> {
-  const query = resolveReportQuery(params);
-  return fetchReport<ScoreDistributionResponseBody, ScoreDistributionReport>(
-    `${reportBasePath("score-distribution", tenantId)}?${query}`,
-    toScoreDistributionReport
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Agent performance (SR-19 D7)
 // ---------------------------------------------------------------------------
 
@@ -607,7 +574,6 @@ export type ReportName =
   | "funnel"
   | "win-loss"
   | "lead-sources"
-  | "score-distribution"
   | "agent-performance"
   | "recent-conversions"
   | "leads-over-time";

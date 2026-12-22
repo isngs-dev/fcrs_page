@@ -36,7 +36,6 @@ from api.leads.pipeline import (
     _STATUS_BY_STAGE,
     STAGE_ORDER,
     TERMINAL_STAGES,
-    compute_qualification_score,
     status_for_stage,
     validate_transition,
 )
@@ -125,7 +124,6 @@ class LeadDetailResponse(BaseModel):
     phone: str | None
     status: str
     stage: str
-    qualification_score: int | None
     assigned_agent_id: str | None
     source: str
     converted_to_contact_id: str | None = None
@@ -139,7 +137,6 @@ def _to_response(lead: Lead) -> LeadDetailResponse:
         phone=lead.phone,
         status=lead.status,
         stage=lead.stage,
-        qualification_score=lead.qualification_score,
         assigned_agent_id=lead.assigned_agent_id,
         source=lead.source,
         converted_to_contact_id=lead.converted_to_contact_id,
@@ -182,7 +179,6 @@ def _to_list_item(lead: Lead, journey: str | None = None) -> LeadListItem:
         phone=lead.phone,
         status=lead.status,
         stage=lead.stage,
-        qualification_score=lead.qualification_score,
         assigned_agent_id=lead.assigned_agent_id,
         source=lead.source,
         converted_to_contact_id=lead.converted_to_contact_id,
@@ -198,7 +194,6 @@ _EXPORT_COLUMNS = (
     "phone",
     "status",
     "stage",
-    "qualification_score",
     "assigned_agent_id",
     "source",
     "created_at",
@@ -213,7 +208,6 @@ def _lead_to_csv_row(lead: Lead) -> list[str]:
         lead.phone or "",
         lead.status,
         lead.stage,
-        str(lead.qualification_score) if lead.qualification_score is not None else "",
         lead.assigned_agent_id or "",
         lead.source,
         lead.created_at.isoformat(),
@@ -419,7 +413,7 @@ async def _export_leads(
     """Stream a tenant-scoped CSV export of leads (S7.4 decision 5).
 
     Columns: ``lead_id, name, email, phone, status, stage,
-    qualification_score, assigned_agent_id, source, created_at``. Consent
+    assigned_agent_id, source, created_at``. Consent
     text is intentionally excluded (contains free-text PII). Cross-tenant
     leads never appear -- ``list_leads_for_export`` filters by
     ``claims.tenant_id``. Logs a PII-free export event (row count only).
@@ -523,9 +517,8 @@ async def _patch_lead_stage(
 
     Flow: ``get_lead`` (404 if missing/cross-tenant) -> ``validate_transition``
     (422 ``INVALID_STAGE_TRANSITION`` if illegal; nothing persisted) ->
-    derive ``status`` + recompute ``qualification_score`` -> persist via
-    ``update_lead_stage``. ``status`` and ``qualification_score`` are always
-    derived server-side -- callers never set them directly.
+    derive ``status`` -> persist via ``update_lead_stage``. ``status`` is always
+    derived server-side -- callers never set it directly.
     """
     db = request.app.state.db
 
@@ -536,30 +529,12 @@ async def _patch_lead_stage(
     validate_transition(lead.stage, body.stage)
 
     new_status = status_for_stage(body.stage)
-    scored_lead = Lead(
-        lead_id=lead.lead_id,
-        visitor_id=lead.visitor_id,
-        name=lead.name,
-        email=lead.email,
-        phone=lead.phone,
-        status=new_status,
-        stage=body.stage,
-        qualification_score=lead.qualification_score,
-        consent=lead.consent,
-        assigned_agent_id=lead.assigned_agent_id,
-        source=lead.source,
-        created_at=lead.created_at,
-        updated_at=lead.updated_at,
-    )
-    new_score = compute_qualification_score(scored_lead)
-
     updated = await update_lead_stage(
         db,
         claims,
         lead_id,
         stage=body.stage,
         status=new_status,
-        qualification_score=new_score,
     )
     if updated is None:
         raise NotFoundError("Lead not found.", code="NOT_FOUND")

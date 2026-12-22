@@ -26,7 +26,6 @@ export interface LeadListItem {
   phone: string | null;
   status: string;
   stage: string;
-  qualificationScore: number | null;
   assignedAgentId: string | null;
   source: string;
   createdAt: string;
@@ -43,7 +42,6 @@ export interface LeadDetail {
   phone: string | null;
   status: string;
   stage: string;
-  qualificationScore: number | null;
   assignedAgentId: string | null;
   source: string;
 }
@@ -100,26 +98,6 @@ const STAGE_BADGES: Record<string, BadgeStyle> = {
  * `_VALID_STAGES` set is the real gate, this is presentation only. */
 export function stageBadgeStyle(stage: string): BadgeStyle {
   return STAGE_BADGES[stage] ?? { label: stage.toUpperCase(), bg: "#eeebe3", fg: "#3d4540" };
-}
-
-/** Score chip color. `null` (no score yet) renders as the muted em-dash,
- * handled by the caller.
- *
- * SR-24 item 15 (real bug fix, not a restyle): the >=60 branch previously
- * used a legacy citron hex (`#eef7a8`) left over from the pre-SR-15 Ink &
- * Citron palette. That hex has no token backing it and doesn't match this
- * console's monochrome-plus-one-success-pair system (globals.css's
- * `--success-bg`/`--success-fg`). Replaced with the design system's success
- * tokens so a high score reads as the same "good" signal the converted-stage
- * chip already uses, instead of a stray one-off color. */
-export function scoreChipStyle(score: number, stage: string): BadgeStyle {
-  if (stage === "converted") {
-    return { label: String(score), bg: "#e5efe7", fg: "#2e6a46" };
-  }
-  if (score >= 60) {
-    return { label: String(score), bg: "var(--success-bg)", fg: "var(--success-fg)" };
-  }
-  return { label: String(score), bg: "transparent", fg: "var(--muted-foreground)" };
 }
 
 /** Two-letter initials for the assigned-agent avatar chip, e.g. "Sara R."

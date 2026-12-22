@@ -157,10 +157,10 @@ async def test_contact_activity_for_contacts_without_a_lead(env: dict[str, Any])
                              cookies=_cookie(a))).status_code == 404
 
 
-async def test_the_contact_view_shows_the_score_and_what_they_told_us(
+async def test_the_contact_view_shows_what_they_told_us(
     env: dict[str, Any],
 ) -> None:
-    """Plan 1.2/1.3: score, band, each answer beside its question (a list -- the console
+    """Plan 1.2: each answer beside its question (a list -- the console
     camelizes keys, so question keys can't be map keys), and what is still unknown."""
     from api.qualification import service as qualification
 
@@ -173,7 +173,7 @@ async def test_the_contact_view_shows_the_score_and_what_they_told_us(
                                       channel="call", classify=picks)
     got = (await client.get(f"/admin/outreach/contacts/{cid}/activity",
                             cookies=_cookie(a))).json()["qualification"]
-    assert got["score"] == 21 and got["band"] == "low"  # urgency 100 x 20% + call consent 1
+    assert set(got) == {"answers", "unanswered"}  # no score (owner, 2026-12-22)
     assert got["answers"] == [{"key": "start", "question": "When would you like to get started?",
                                "choice": "this month", "heard": "right away",
                                "channel": "call", "at": got["answers"][0]["at"]}]

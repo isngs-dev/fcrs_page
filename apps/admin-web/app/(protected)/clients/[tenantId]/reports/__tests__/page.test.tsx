@@ -46,7 +46,6 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
       "win-loss",
       "funnel",
       "lead-sources",
-      "score-distribution",
       "agent-performance",
       "recent-conversions",
     ]) {
@@ -68,13 +67,14 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
       "funnel",
       "win-loss",
       "lead-sources",
-      "score-distribution",
       "agent-performance",
       "recent-conversions",
       "roi",
     ]) {
       expect(html).toContain(`href="/clients/tenant-42/reports/${report}"`);
     }
+
+    expect(html).not.toMatch(/score/i); // no lead score (owner, 2026-12-22)
 
     // The CSV download link is tenant-scoped too.
     expect(html).toMatch(/href="\/reports\/csv\/leads-by-stage\?[^"]*tenant_id=tenant-42/);

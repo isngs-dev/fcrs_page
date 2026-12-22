@@ -538,14 +538,11 @@ async def get_win_loss(
 
 
 # ---------------------------------------------------------------------------
-# SR-19: lead sources, score distribution, agent performance, recent
-# conversions -- four new read-only aggregates over `leads` ONLY (D1/D2).
+# SR-19: lead sources, agent performance, recent
+# conversions -- three read-only aggregates over `leads` ONLY (D1/D2).
 # Each takes AuthClaims first, calls _reject_global before any SQL, filters
 # WHERE tenant_id = $1, and is single-table -- no cross-entity JOIN.
 # ---------------------------------------------------------------------------
-
-_SCORE_BAND_LABELS: tuple[str, ...] = ("0-19", "20-39", "40-59", "60-79", "80-100")
-
 
 @dataclass(frozen=True)
 class LeadSource:
@@ -615,62 +612,6 @@ async def get_lead_sources(
     sources.sort(key=lambda s: (-s.count, s.source))
 
     return LeadSourcesReport(sources=sources, total=total, single_source=len(sources) == 1)
-
-
-@dataclass(frozen=True)
-class ScoreDistributionReport:
-    """Fixed 20-point score bands (D8), always all five present with an
-    explicit 0 when empty, plus a separate `unscored` count.
-    `qualification_score IS NULL` is NEVER bucketed into `0-19` -- a lead
-    nobody scored is not a lead that scored badly."""
-
-    bands: dict[str, int]
-    unscored: int
-    total: int
-
-
-async def get_score_distribution(
-    db: Database,
-    claims: AuthClaims,
-    *,
-    window_from: datetime,
-    window_to: datetime,
-) -> ScoreDistributionReport:
-    """Fixed 20-point ``qualification_score`` bands (D8) over ``leads`` in
-    ``[window_from, window_to)``. ``NULL`` scores are counted separately as
-    ``unscored``, never folded into ``0-19``.
-    """
-    _reject_global(claims)
-
-    # Parameterized SQL; single-table over `leads`. ruff: noqa: S608
-    row = await db.fetchrow(
-        "SELECT "
-        "count(*) FILTER (WHERE qualification_score BETWEEN 0 AND 19)   AS band_0_19, "
-        "count(*) FILTER (WHERE qualification_score BETWEEN 20 AND 39)  AS band_20_39, "
-        "count(*) FILTER (WHERE qualification_score BETWEEN 40 AND 59)  AS band_40_59, "
-        "count(*) FILTER (WHERE qualification_score BETWEEN 60 AND 79)  AS band_60_79, "
-        "count(*) FILTER (WHERE qualification_score BETWEEN 80 AND 100) AS band_80_100, "
-        "count(*) FILTER (WHERE qualification_score IS NULL)            AS unscored "
-        "FROM leads "
-        "WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3",
-        claims.tenant_id, window_from, window_to,
-    )
-
-    if row is None:
-        bands = dict.fromkeys(_SCORE_BAND_LABELS, 0)
-        return ScoreDistributionReport(bands=bands, unscored=0, total=0)
-
-    bands = {
-        "0-19": int(row["band_0_19"]),
-        "20-39": int(row["band_20_39"]),
-        "40-59": int(row["band_40_59"]),
-        "60-79": int(row["band_60_79"]),
-        "80-100": int(row["band_80_100"]),
-    }
-    unscored = int(row["unscored"])
-    total = sum(bands.values()) + unscored
-
-    return ScoreDistributionReport(bands=bands, unscored=unscored, total=total)
 
 
 @dataclass(frozen=True)

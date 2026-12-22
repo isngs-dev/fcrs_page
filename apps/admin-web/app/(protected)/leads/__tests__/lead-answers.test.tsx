@@ -3,15 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("@/lib/outreach", () => ({ takeOver: vi.fn() }));
 
-const { ScoreSection } = await import("@/app/(protected)/leads/lead-agents-tab");
+const { AnswersSection } = await import("@/app/(protected)/leads/lead-agents-tab");
 
-describe("Lead score section (plan 1.2/1.3)", () => {
-  it("shows the score, band, answers and what's still unknown", () => {
+describe("What a lead told us (plan 1.2)", () => {
+  it("shows the answers and what's still unknown", () => {
     const html = renderToStaticMarkup(
-      <ScoreSection
+      <AnswersSection
         q={{
-          score: 82,
-          band: "high",
           answers: [
             {
               key: "start",
@@ -26,16 +24,15 @@ describe("Lead score section (plan 1.2/1.3)", () => {
         }}
       />
     );
-    expect(html).toContain(">82<");
-    expect(html).toContain("High");
+    expect(html).not.toMatch(/score/i);
     expect(html).toContain("When would you like to get started?");
     expect(html).toContain("this month");
     expect(html).toContain("right away");
     expect(html).toContain("Still to learn: Do you make the marketing decisions?");
   });
 
-  it("says when a lead isn't scored yet", () => {
-    const html = renderToStaticMarkup(<ScoreSection q={{ score: null, band: null, answers: [], unanswered: [] }} />);
-    expect(html).toContain("Not scored yet.");
+  it("says when there are no answers yet", () => {
+    const html = renderToStaticMarkup(<AnswersSection q={{ answers: [], unanswered: [] }} />);
+    expect(html).toContain("No answers yet.");
   });
 });

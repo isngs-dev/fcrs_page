@@ -70,7 +70,6 @@ describe("ClientLeadsPage SR-25 assignment menu", () => {
             phone: null,
             status: "new",
             stage: "captured",
-            qualification_score: null,
             assigned_agent_id: null,
             source: "widget",
             created_at: "2026-08-01T00:00:00Z",

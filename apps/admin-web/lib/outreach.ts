@@ -221,18 +221,16 @@ export interface LeadActivity {
   qualification?: LeadQualification;
 }
 
-/** Plan 1.2/1.3: the lead score, each answer beside its question, what's still unknown. */
+/** Plan 1.2: each answer beside its question, and what's still unknown. */
 export interface LeadQualification {
-  score: number | null;
-  band: "high" | "medium" | "low" | null;
   answers: { key: string; question: string; choice: string; heard: string; channel: string; at: string }[];
   unanswered: string[];
 }
 
 export type QualCategory = "fit" | "intent" | "urgency";
 
+/** `points` only matter on a timing ("urgency") question: how soon Rebecca checks back. */
 export interface QualificationConfig {
-  weights: { fit: number; intent: number; urgency: number; engagement: number };
   questions: { key: string; ask: string; category: QualCategory; choices: { label: string; points: number }[] }[];
 }
 
@@ -567,7 +565,6 @@ export interface Performance {
   // Plan 2.5
   qualified: number;
   qualificationRate: number | null;
-  hotLeads: number;
   handedOff: number;
   handoffRate: number | null;
   opportunities: number;

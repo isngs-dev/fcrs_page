@@ -36,7 +36,6 @@ def _lead(**overrides: Any) -> Lead:
         "phone": "+15551234567",
         "status": "new",
         "stage": "captured",
-        "qualification_score": None,
         "consent": {"granted": True, "purpose": "contact", "text": "OK"},
         "assigned_agent_id": None,
         "source": "widget",

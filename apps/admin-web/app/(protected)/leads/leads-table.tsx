@@ -2,10 +2,10 @@
  * 4b leads table (HANDOFF-SPEC.md §2 Tables + §2 Badges). Restyled from the
  * original shadcn `<Table>` to the exact design recipe: header row var(--secondary)
  * 11.5px/600 uppercase muted, rows 13px with `border-faint` dividers, stage
- * badges + score chip per the color table, initials avatar for the assigned
+ * badges per the color table, initials avatar for the assigned
  * agent. Still a pure presentation component fed rows the server component
  * already fetched -- columns are the same leak-free `LeadListItem` fields,
- * just restyled (Name, Email, Stage, Status, Score, Assigned, Created).
+ * just restyled (Name, Email, Stage, Status, Assigned, Created).
  *
  * Each row is a link to `{basePath}?...&lead={id}` (opens the 4b drawer,
  * HANDOFF-SPEC.md §4 "Drawer opens from table row or 'View lead'") --
@@ -15,14 +15,13 @@
  *
  * SR-25 replaces the former decorative header state with real, server-only
  * sort Links and <details> filter funnels. Name/Email share the toolbar's
- * combined q search (no redundant per-column funnel); score is sortable but
- * intentionally unfilterable. Every affordance preserves URL state.
+ * combined q search (no redundant per-column funnel). Every affordance preserves URL state.
  */
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Role } from "@/lib/auth";
 import type { LeadListItem, LeadSortDirection, LeadSortKey } from "@/lib/leads";
-import { initialsFromName, scoreChipStyle, stageBadgeStyle } from "@/lib/leads";
+import { initialsFromName, stageBadgeStyle } from "@/lib/leads";
 import { TableCard, TableHeadCell, TableCell, TableRow } from "@/components/admin/table-card";
 import { OUTREACH_STATUSES, leadStageLabel, sourceLabel } from "@/lib/outreach-format";
 import { Chip } from "@/components/admin/chip";
@@ -69,13 +68,12 @@ const HEADERS: HeaderDescriptor[] = [
   { key: "status", label: "Status", sortKey: "status", filter: "status" },
   // Rebecca's follow-up status (was the separate Lead status page); filtered by the pills above.
   { key: "journey", label: "Follow-up" },
-  { key: "score", label: "Score", sortKey: "score" },
   { key: "assigned", label: "Assigned", sortKey: "assigned", filter: "assigned" },
   { key: "created", label: "Created", sortKey: "created", filter: "created" },
 ];
 
 // Decorative, `aria-hidden` leading icons for the header labels only
-// (person/envelope/flag/star) -- purely presentational, no sort/filter
+// (person/envelope/flag) -- purely presentational, no sort/filter
 // affordance implied.
 const ICON_PROPS = {
   width: 12,
@@ -107,11 +105,6 @@ const HEADER_ICONS: Record<string, ReactNode> = {
       <path d="M5 4h11l-2.5 3.5L16 11H5" />
     </svg>
   ),
-  Score: (
-    <svg {...ICON_PROPS}>
-      <path d="M12 3l2.6 5.7 6.2.6-4.7 4.1 1.4 6.1L12 16.9l-5.5 2.6 1.4-6.1-4.7-4.1 6.2-.6z" />
-    </svg>
-  ),
 };
 
 // Roughly matches the reference's `150px 1.5fr 140px 90px 80px 1.5fr 90px`
@@ -121,7 +114,7 @@ const JOURNEY_LABELS: Record<string, string> = Object.fromEntries(
   OUTREACH_STATUSES.map((s) => [s.value, s.label])
 );
 
-const COLUMN_WIDTHS = ["13%", "18%", "11%", "12%", "8%", "11%", "7%", "11%", "9%"];
+const COLUMN_WIDTHS = ["14%", "20%", "12%", "13%", "8%", "12%", "12%", "9%"];
 
 function titleCase(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
@@ -311,8 +304,6 @@ export function LeadsTable({
       <tbody>
         {items.map((lead) => {
           const stageBadge = stageBadgeStyle(lead.stage);
-          const scoreBadge =
-            lead.qualificationScore !== null ? scoreChipStyle(lead.qualificationScore, lead.stage) : null;
           const highlighted = lead.leadId === selectedLeadId;
           return (
             <TableRow
@@ -347,24 +338,6 @@ export function LeadsTable({
               <TableCell className="text-[var(--ink-2)] capitalize">{lead.status}</TableCell>
               <TableCell className="text-[var(--ink-2)]">
                 {lead.journey ? (JOURNEY_LABELS[lead.journey] ?? lead.journey) : MUTED}
-              </TableCell>
-              <TableCell>
-                {scoreBadge ? (
-                  lead.stage === "converted" ? (
-                    <Chip tone="success" dot>
-                      {scoreBadge.label}
-                    </Chip>
-                  ) : (
-                    <span
-                      className="rounded-md px-1.5 py-0.5 font-bold"
-                      style={{ background: scoreBadge.bg, color: scoreBadge.fg }}
-                    >
-                      {scoreBadge.label}
-                    </span>
-                  )
-                ) : (
-                  MUTED
-                )}
               </TableCell>
               <TableCell>
                 {lead.assignedAgentId ? (

@@ -38,7 +38,6 @@ const _VALID_REPORTS = new Set([
   "win-loss",
   // SR-19
   "lead-sources",
-  "score-distribution",
   "agent-performance",
   "recent-conversions",
   // Outcome/ROI Dashboard v1

@@ -1,25 +1,22 @@
 /**
  * Reports dashboard (SR-22 rebuild of the SR-9.5 index). Matches the
  * reference's Reports/CRM artboard (Console.dc.html): 5 KPI tiles -> pipeline
- * bars + lead-sources donut -> score histogram -> agent-performance table ->
+ * bars + lead-sources donut -> agent-performance table ->
  * recent-conversions table, all on one page instead of a link grid.
  *
  * Every number here reuses SR-19's existing report fetchers (`lib/reports.ts`)
  * -- no new backend calls invented for this rebuild. The reference's
- * "New vs. qualified leads" line chart and "Lead score distribution" bars are
- * both represented (score histogram is the real one; the line-chart slot is
- * covered by the funnel steps, since this backend has no weekly new/qualified
+ * "New vs. qualified leads" line chart is covered by the funnel steps (this backend has no weekly new/qualified
  * time series endpoint -- inventing one is out of scope for a frontend
  * restyle sprint, see SR-22 spec Constraints).
  *
  * CLIENT_ADMIN + CLIENT_AGENT only (D7 -- full symmetric read access). The
- * eight individual report routes (`/reports/leads-by-stage` etc.) remain as
+ * individual report routes (`/reports/leads-by-stage` etc.) remain as
  * deep-link targets with their own CSV export + full detail; this page is
  * the at-a-glance summary the reference specifies as the primary /reports
  * surface.
  *
- * SR-27 slice 6: `ScoreHistogram` flipped from horizontal bars to vertical
- * columns (geometry only, data logic unchanged). The `delta` prop on
+ * SR-27 slice 6: the `delta` prop on
  * `KpiTile` (the "▲12%" percent-change badges) is DELETED, not just
  * unused -- `analytics/reports_routes.py` has no endpoint returning a
  * prior-window figure (G11) and a prop that exists only to someday render an
@@ -49,7 +46,6 @@ import {
   getWinLossReport,
   getFunnelReport,
   getLeadSourcesReport,
-  getScoreDistributionReport,
   getAgentPerformanceReport,
   getRecentConversionsReport,
   resolveReportQuery,
@@ -60,7 +56,6 @@ import { ReportRange } from "@/app/(protected)/reports/report-range";
 import { DownloadCsvLink } from "@/app/(protected)/reports/download-csv-link";
 import { FunnelSteps } from "@/app/(protected)/reports/funnel/funnel-steps";
 import { LeadSourcesDonut } from "@/app/(protected)/reports/lead-sources/lead-sources-donut";
-import { ScoreHistogram } from "@/app/(protected)/reports/score-distribution/score-histogram";
 import { AgentPerformanceTable } from "@/app/(protected)/reports/agent-performance/agent-performance-table";
 import { RecentConversionsTable } from "@/app/(protected)/reports/recent-conversions/recent-conversions-table";
 import { formatRate } from "@/lib/analytics";
@@ -82,7 +77,6 @@ const DEEP_LINKS = [
   { href: "/reports/funnel", title: "Conversion funnel" },
   { href: "/reports/win-loss", title: "Win / loss" },
   { href: "/reports/lead-sources", title: "Lead sources" },
-  { href: "/reports/score-distribution", title: "Lead score distribution" },
   { href: "/reports/agent-performance", title: "Agent performance" },
   { href: "/reports/recent-conversions", title: "Recent conversions" },
   { href: "/reports/roi", title: "ROI dashboard" },
@@ -119,13 +113,12 @@ export default async function ReportsIndexPage({ searchParams }: PageProps) {
   const rawRange = firstValue(params.range);
   const range = ALL_RANGE_KEYS.includes(rawRange ?? "") ? rawRange! : DEFAULT_RANGE_KEY;
 
-  const [stageResult, winLossResult, funnelResult, sourcesResult, scoreResult, agentResult, recentResult, membersResult] =
+  const [stageResult, winLossResult, funnelResult, sourcesResult, agentResult, recentResult, membersResult] =
     await Promise.all([
       getLeadsByStageReport({ range }),
       getWinLossReport({ range }),
       getFunnelReport({ range }),
       getLeadSourcesReport({ range }),
-      getScoreDistributionReport({ range }),
       getAgentPerformanceReport({ range }),
       getRecentConversionsReport({ range }),
       listMembers(),
@@ -193,16 +186,6 @@ export default async function ReportsIndexPage({ searchParams }: PageProps) {
           )}
         </SoftCard>
       </div>
-
-      <SoftCard className="p-5">
-        <h2 className="mb-1 text-[15px] font-bold text-foreground">Lead score distribution</h2>
-        <p className="mb-4 text-xs text-muted-foreground">Count of leads by score band in this window.</p>
-        {scoreResult.status === "error" ? (
-          <ErrorNote message={scoreResult.message} correlationId={scoreResult.correlationId} />
-        ) : (
-          <ScoreHistogram data={scoreResult.data} />
-        )}
-      </SoftCard>
 
       <SoftCard className="overflow-hidden p-0">
         <h2 className="border-b border-[var(--row-line)] px-5 py-3.5 text-[15px] font-bold text-foreground">

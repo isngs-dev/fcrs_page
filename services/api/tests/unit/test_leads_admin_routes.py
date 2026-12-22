@@ -1,9 +1,9 @@
 """Unit tests for /admin/leads/{lead_id} (GET, PATCH).
 
 Covers:
-- GET returns 200 with stage/status/qualification_score for an existing lead.
+- GET returns 200 with stage/status for an existing lead.
 - PATCH with a valid transition -> 200, new stage, derived status, recomputed
-  qualification_score; nothing persisted for an illegal transition.
+  nothing persisted for an illegal transition.
 - PATCH with an illegal transition -> 422 INVALID_STAGE_TRANSITION.
 - GET/PATCH of an unknown lead -> 404.
 - RBAC: CLIENT_AGENT allowed, CLIENT_ADMIN allowed, VISITOR -> 403, no auth -> 401.
@@ -93,7 +93,6 @@ class _StubDatabase:
         lead_id: str,
         stage: str = "captured",
         status: str = "new",
-        qualification_score: int | None = None,
     ) -> None:
         self._leads[(tenant_id, lead_id)] = {
             "tenant_id": tenant_id,
@@ -104,7 +103,6 @@ class _StubDatabase:
             "phone": _PII_PHONE,
             "status": status,
             "stage": stage,
-            "qualification_score": qualification_score,
             "consent": {"granted": True, "purpose": "contact", "text": _PII_CONSENT_TEXT},
             "assigned_agent_id": None,
             "source": "widget",
@@ -177,8 +175,6 @@ class _StubDatabase:
             value_for = lambda row: row["name"]  # noqa: E731
         elif "ORDER BY EMAIL " in q:
             value_for = lambda row: row["email"]  # noqa: E731
-        elif "ORDER BY QUALIFICATION_SCORE " in q:
-            value_for = lambda row: row["qualification_score"]  # noqa: E731
         elif "ORDER BY ASSIGNED_AGENT_ID " in q:
             value_for = lambda row: row["assigned_agent_id"]  # noqa: E731
         elif "ORDER BY CREATED_AT " in q:
@@ -247,14 +243,13 @@ class _StubDatabase:
             existing["updated_at"] = _NOW
             return "UPDATE 1"
         if q.startswith("UPDATE LEADS"):
-            stage, status, qualification_score, tenant_id, lead_id = args
+            stage, status, tenant_id, lead_id = args
             key = (tenant_id, lead_id)
             existing = self._leads.get(key)
             if existing is None:
                 return "UPDATE 0"
             existing["stage"] = stage
             existing["status"] = status
-            existing["qualification_score"] = qualification_score
             existing["updated_at"] = _NOW
             return "UPDATE 1"
         if q.startswith("INSERT INTO LEAD_ACTIVITIES"):
@@ -346,9 +341,9 @@ def app(db: _StubDatabase) -> Any:
 # ---------------------------------------------------------------------------
 
 
-async def test_get_lead_returns_200_with_stage_status_score(app: Any, db: _StubDatabase) -> None:
+async def test_get_lead_returns_200_with_stage_and_status_and_no_score(app: Any, db: _StubDatabase) -> None:
     lead_id = "lead-1"
-    db.seed(tenant_id=_TENANT_ID, lead_id=lead_id, stage="captured", status="new", qualification_score=70)
+    db.seed(tenant_id=_TENANT_ID, lead_id=lead_id, stage="captured", status="new")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         token = _token(Role.CLIENT_ADMIN)
@@ -360,7 +355,7 @@ async def test_get_lead_returns_200_with_stage_status_score(app: Any, db: _StubD
     data = response.json()
     assert data["stage"] == "captured"
     assert data["status"] == "new"
-    assert data["qualification_score"] == 70
+    assert "qualification_score" not in data  # no lead score (owner, 2026-12-22)
     assert "tenant_id" not in data
 
 
@@ -379,11 +374,11 @@ async def test_get_unknown_lead_returns_404(app: Any) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_patch_valid_transition_returns_200_with_recomputed_fields(
+async def test_patch_valid_transition_returns_200_with_the_derived_status(
     app: Any, db: _StubDatabase
 ) -> None:
     lead_id = "lead-2"
-    db.seed(tenant_id=_TENANT_ID, lead_id=lead_id, stage="captured", status="new", qualification_score=None)
+    db.seed(tenant_id=_TENANT_ID, lead_id=lead_id, stage="captured", status="new")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         token = _token(Role.CLIENT_ADMIN)
@@ -397,35 +392,14 @@ async def test_patch_valid_transition_returns_200_with_recomputed_fields(
     data = response.json()
     assert data["stage"] == "qualified"
     assert data["status"] == "open"
-    assert isinstance(data["qualification_score"], int)
     assert "tenant_id" not in data
-
-
-async def test_patch_score_increases_moving_forward(app: Any, db: _StubDatabase) -> None:
-    lead_id = "lead-3"
-    db.seed(tenant_id=_TENANT_ID, lead_id=lead_id, stage="captured", status="new", qualification_score=None)
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        token = _token(Role.CLIENT_ADMIN)
-        first = await client.patch(
-            f"/admin/leads/{lead_id}",
-            json={"stage": "qualified"},
-            cookies={"access_token": token},
-        )
-        second = await client.patch(
-            f"/admin/leads/{lead_id}",
-            json={"stage": "contacted"},
-            cookies={"access_token": token},
-        )
-
-    assert second.json()["qualification_score"] > first.json()["qualification_score"]
 
 
 async def test_patch_illegal_transition_returns_422_and_nothing_persisted(
     app: Any, db: _StubDatabase
 ) -> None:
     lead_id = "lead-4"
-    db.seed(tenant_id=_TENANT_ID, lead_id=lead_id, stage="captured", status="new", qualification_score=42)
+    db.seed(tenant_id=_TENANT_ID, lead_id=lead_id, stage="captured", status="new")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         token = _token(Role.CLIENT_ADMIN)
@@ -441,12 +415,11 @@ async def test_patch_illegal_transition_returns_422_and_nothing_persisted(
     # Nothing persisted
     stored = db._leads[(_TENANT_ID, lead_id)]
     assert stored["stage"] == "captured"
-    assert stored["qualification_score"] == 42
 
 
 async def test_patch_terminal_stage_transition_returns_422(app: Any, db: _StubDatabase) -> None:
     lead_id = "lead-5"
-    db.seed(tenant_id=_TENANT_ID, lead_id=lead_id, stage="converted", status="won", qualification_score=90)
+    db.seed(tenant_id=_TENANT_ID, lead_id=lead_id, stage="converted", status="won")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         token = _token(Role.CLIENT_ADMIN)
@@ -920,7 +893,7 @@ async def test_activities_visitor_forbidden(app: Any, db: _StubDatabase) -> None
 
 
 async def test_export_returns_200_text_csv(app: Any, db: _StubDatabase) -> None:
-    db.seed(tenant_id=_TENANT_ID, lead_id="lead-e1", stage="captured", status="new", qualification_score=10)
+    db.seed(tenant_id=_TENANT_ID, lead_id="lead-e1", stage="captured", status="new")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         token = _token(Role.CLIENT_ADMIN)
@@ -955,7 +928,7 @@ async def test_export_excludes_consent_text(app: Any, db: _StubDatabase) -> None
 
 
 async def test_export_columns_present(app: Any, db: _StubDatabase) -> None:
-    db.seed(tenant_id=_TENANT_ID, lead_id="lead-e5", stage="captured", status="new", qualification_score=55)
+    db.seed(tenant_id=_TENANT_ID, lead_id="lead-e5", stage="captured", status="new")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         token = _token(Role.CLIENT_ADMIN)
@@ -964,9 +937,10 @@ async def test_export_columns_present(app: Any, db: _StubDatabase) -> None:
     header_line = response.text.splitlines()[0]
     for col in (
         "lead_id", "name", "email", "phone", "status", "stage",
-        "qualification_score", "assigned_agent_id", "source", "created_at",
+        "assigned_agent_id", "source", "created_at",
     ):
         assert col in header_line
+    assert "score" not in header_line
 
 
 async def test_export_client_agent_allowed(app: Any, db: _StubDatabase) -> None:
@@ -1010,7 +984,7 @@ async def test_export_not_matched_as_lead_id_path(app: Any, db: _StubDatabase) -
 
 
 async def test_list_leads_happy_path_client_admin(app: Any, db: _StubDatabase) -> None:
-    db.seed(tenant_id=_TENANT_ID, lead_id="lead-l1", stage="captured", status="new", qualification_score=10)
+    db.seed(tenant_id=_TENANT_ID, lead_id="lead-l1", stage="captured", status="new")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         token = _token(Role.CLIENT_ADMIN)
@@ -1218,7 +1192,7 @@ async def test_list_leads_sort_rejects_unknown_direction(app: Any, db: _StubData
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
             "/admin/leads",
-            params={"sort": "score", "dir": "sideways"},
+            params={"sort": "name", "dir": "sideways"},
             cookies={"access_token": _token(Role.CLIENT_ADMIN)},
         )
 
@@ -1226,7 +1200,7 @@ async def test_list_leads_sort_rejects_unknown_direction(app: Any, db: _StubData
     assert response.json()["error_code"] == "INVALID_LEAD_SORT_DIRECTION"
 
 
-@pytest.mark.parametrize("sort", ["name", "email", "stage", "status", "score", "assigned", "created"])
+@pytest.mark.parametrize("sort", ["name", "email", "stage", "status", "assigned", "created"])
 async def test_list_leads_all_sort_keys_are_accepted(app: Any, db: _StubDatabase, sort: str) -> None:
     db.seed(tenant_id=_TENANT_ID, lead_id=f"lead-sort-{sort}")
 
@@ -1286,7 +1260,7 @@ async def test_tenant_scoped_list_route_accepts_sort_and_search(app: Any, db: _S
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
             f"/admin/tenants/{_TENANT_ID}/leads",
-            params={"sort": "score", "dir": "desc", "q": "jane"},
+            params={"sort": "name", "dir": "desc", "q": "jane"},
             cookies={"access_token": _token(Role.PLATFORM_ADMIN, tenant_id=None)},
         )
 

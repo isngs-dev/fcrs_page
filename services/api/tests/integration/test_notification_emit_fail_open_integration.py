@@ -70,7 +70,7 @@ async def db() -> Any:
             status text NOT NULL DEFAULT 'new', stage text NOT NULL DEFAULT 'captured',
             qualification_score int, consent jsonb NOT NULL DEFAULT '{}'::jsonb,
             assigned_agent_id text, source text NOT NULL DEFAULT 'widget',
-            converted_to_contact_id text,
+            converted_to_contact_id text, email_verdict text, email_verdict_reason text,
             created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
             PRIMARY KEY (tenant_id, lead_id)
         )

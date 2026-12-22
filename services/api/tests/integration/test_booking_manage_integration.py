@@ -149,7 +149,7 @@ async def test_the_confirmation_has_their_agenda_a_prep_question_and_a_manage_li
 async def test_without_notes_or_open_questions_nothing_empty_is_shown(
         env: dict[str, Any]) -> None:
     from api.qualification import repository as qrepo
-    from api.qualification.scoring import QualConfig
+    from api.qualification.questions import QualConfig
 
     db, a = env["db"], env["a"]
     await qrepo.save_config(db, a, QualConfig(questions=[]))

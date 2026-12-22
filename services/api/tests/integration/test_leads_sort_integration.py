@@ -57,7 +57,7 @@ async def db() -> Any:
             source text NOT NULL DEFAULT 'widget',
             created_at timestamptz NOT NULL DEFAULT now(),
             updated_at timestamptz NOT NULL DEFAULT now(),
-            converted_to_contact_id text,
+            converted_to_contact_id text, email_verdict text, email_verdict_reason text,
             PRIMARY KEY (tenant_id, lead_id)
         )
         """
@@ -106,14 +106,14 @@ async def _insert_lead(
     return resolved_lead_id
 
 
-async def test_score_sort_nulls_last_in_both_directions(db: Database) -> None:
-    tenant = "tenant-score"
-    await _insert_lead(db, tenant_id=tenant, lead_id="low", score=10)
-    await _insert_lead(db, tenant_id=tenant, lead_id="high", score=90)
-    await _insert_lead(db, tenant_id=tenant, lead_id="blank", score=None)
+async def test_assigned_sort_nulls_last_in_both_directions(db: Database) -> None:
+    tenant = "tenant-assigned"
+    await _insert_lead(db, tenant_id=tenant, lead_id="low", assigned_agent_id="agent-a")
+    await _insert_lead(db, tenant_id=tenant, lead_id="high", assigned_agent_id="agent-z")
+    await _insert_lead(db, tenant_id=tenant, lead_id="blank", assigned_agent_id=None)
 
-    descending, _ = await list_leads(db, _claims(tenant), sort="score", direction="desc")
-    ascending, _ = await list_leads(db, _claims(tenant), sort="score", direction="asc")
+    descending, _ = await list_leads(db, _claims(tenant), sort="assigned", direction="desc")
+    ascending, _ = await list_leads(db, _claims(tenant), sort="assigned", direction="asc")
 
     assert [lead.lead_id for lead in descending] == ["high", "low", "blank"]
     assert [lead.lead_id for lead in ascending] == ["low", "high", "blank"]
@@ -223,7 +223,7 @@ async def test_pagination_has_no_duplicate_or_missing_rows_for_tied_sort_values(
     assert set(ids) == {f"lead-{index:02d}" for index in range(30)}
 
 
-@pytest.mark.parametrize("sort", ["name", "email", "stage", "status", "score", "assigned", "created"])
+@pytest.mark.parametrize("sort", ["name", "email", "stage", "status", "assigned", "created"])
 async def test_every_sort_stays_tenant_scoped_real_postgres(db: Database, sort: str) -> None:
     await _insert_lead(
         db, tenant_id="tenant-a", lead_id="mine", name="Zoe", email="z@example.test",

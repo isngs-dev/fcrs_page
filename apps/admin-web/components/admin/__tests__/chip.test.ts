@@ -7,7 +7,7 @@
  * real text `label`, never colour alone.
  */
 import { describe, expect, it } from "vitest";
-import { stageBadgeStyle, scoreChipStyle } from "@/lib/leads-presentation";
+import { stageBadgeStyle } from "@/lib/leads-presentation";
 import { statusBadgeStyle } from "@/app/(protected)/conversations/presentation";
 
 describe("SR-15 D4: every badge/chip style carries a real text label", () => {
@@ -23,11 +23,6 @@ describe("SR-15 D4: every badge/chip style carries a real text label", () => {
       bg: "#e5efe7",
       fg: "#2e6a46",
     });
-  });
-
-  it("scoreChipStyle never returns an empty label", () => {
-    expect(scoreChipStyle(75, "qualified").label).toBe("75");
-    expect(scoreChipStyle(90, "converted").label).toBe("90");
   });
 
   it("conversations statusBadgeStyle's active state uses the system's success color pair with a real label", () => {

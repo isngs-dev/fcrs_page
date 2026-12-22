@@ -222,7 +222,7 @@ async def _no_questions(env: dict[str, Any], tenant: str) -> None:
     """A client with no qualification questions (plan 1.2): the moments they'd use keep their
     own lines -- the tests of those lines run this way."""
     from api.qualification import repository as qrepo
-    from api.qualification.scoring import QualConfig
+    from api.qualification.questions import QualConfig
 
     await qrepo.save_config(env["db"], AuthClaims(subject="admin", role=Role.CLIENT_ADMIN,
                                                   tenant_id=tenant), QualConfig(questions=[]))
@@ -944,13 +944,12 @@ def _model_after_the_call(monkeypatch: pytest.MonkeyPatch) -> _Picker:
     return picker
 
 
-async def test_rebecca_asks_three_missing_questions_after_their_need_and_scores_them_after(
+async def test_rebecca_asks_three_missing_questions_after_their_need_and_saves_them_after(
         env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     """One question at a time, at most three a call (owner, 2026-11-23: was two), after they've
-    said what they need; the answers are mapped and scored after the call, so the live call
+    said what they need; the answers are mapped and saved after the call, so the live call
     never waits on a model."""
     from api.qualification import repository as qrepo
-    from api.qualification.scoring import DEFAULT_CONFIG, engagement, score
 
     db, a = env["db"], env["a"]
     claims = AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a)
@@ -977,8 +976,6 @@ async def test_rebecca_asks_three_missing_questions_after_their_need_and_scores_
     assert record.chosen == {"jobs_per_month": "5 to 20", "marketing_spend": "$1k to $5k"}
     assert record.answers["jobs_per_month"]["heard"] == "about fifteen a month"
     assert record.answers["jobs_per_month"]["channel"] == "call"
-    signals = await qrepo.engagement_signals(db, claims, cid)
-    assert record.score == score(DEFAULT_CONFIG, record.chosen, engagement(**signals))
     assert f"Question: {_JOBS}\nAnswer: about fifteen a month" in picker.seen
 
 
@@ -1080,7 +1077,7 @@ async def test_a_client_with_no_questions_keeps_the_plain_discovery_thanks(
         env: dict[str, Any]) -> None:
     """Tenant A's empty question list is A's alone: B's calls still ask the roofing set."""
     from api.qualification import repository as qrepo
-    from api.qualification.scoring import QualConfig
+    from api.qualification.questions import QualConfig
 
     db, a, b = env["db"], env["a"], env["b"]
     await qrepo.save_config(db, AuthClaims(subject="admin", role=Role.CLIENT_ADMIN, tenant_id=a),

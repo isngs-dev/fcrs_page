@@ -16,7 +16,7 @@
  * bookings/notifications/messages, so Activity was a strict subset of
  * Timeline and removing it loses nothing. Details and Notes remain: Notes is
  * a live server-action form (real, irreplaceable functionality); Details
- * holds the structured field list (stage/score/source/assigned) that used to
+ * holds the structured field list (stage/source/assigned) that used to
  * sit in a header badge row with no reference equivalent -- moved here.
  *
  * Timeline is now the DEFAULT tab (was Transcript) -- opening a lead now
@@ -367,7 +367,6 @@ function DetailsTab({ lead }: { lead: LeadDetail }) {
     ["Phone", lead.phone ?? "—"],
     ["Status", humanize(lead.status)],
     ["Stage", leadStageLabel(lead.stage)],
-    ["Score", lead.qualificationScore !== null ? String(lead.qualificationScore) : "—"],
     ["Source", sourceLabel(lead.source)],
     ["Assigned agent", lead.assignedAgentId ?? "— Unassigned"],
   ];
