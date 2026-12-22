@@ -11,11 +11,18 @@
  *   must come from THIS client's team, not the platform admin's own).
  * - No "← Back to console" link -- `clients/[tenantId]/layout.tsx`'s
  *   breadcrumb ("Clients / {name}") already covers that, and this page's
- *   sibling tab bar (Analytics | Reports | Knowledge | Leads) covers lateral
+ *   sibling tab bar (Reports | Knowledge | Leads) covers lateral
  *   navigation; a second, different "back" link here would be redundant.
  */
 import Link from "next/link";
-import { ANALYTICS_RANGES, DEFAULT_RANGE_KEY } from "@/lib/analytics";
+import {
+  ANALYTICS_RANGES,
+  DEFAULT_BUCKET,
+  DEFAULT_RANGE_KEY,
+  formatRate,
+  getAnalyticsOverview,
+  type AnalyticsRangeKey,
+} from "@/lib/analytics";
 import {
   getLeadsByStageReport,
   getWinLossReport,
@@ -35,7 +42,7 @@ import { LeadSourcesDonut } from "@/app/(protected)/reports/lead-sources/lead-so
 import { ScoreHistogram } from "@/app/(protected)/reports/score-distribution/score-histogram";
 import { AgentPerformanceTable } from "@/app/(protected)/reports/agent-performance/agent-performance-table";
 import { RecentConversionsTable } from "@/app/(protected)/reports/recent-conversions/recent-conversions-table";
-import { formatRate } from "@/lib/analytics";
+import { AnalyticsCards } from "@/app/(protected)/analytics/analytics-cards";
 import { formatDealSize } from "@/app/(protected)/reports/reports-kpi-presentation";
 
 interface PageProps {
@@ -95,7 +102,7 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
   const rawRange = firstValue(resolvedSearchParams.range);
   const range = ALL_RANGE_KEYS.includes(rawRange ?? "") ? rawRange! : DEFAULT_RANGE_KEY;
 
-  const [stageResult, winLossResult, funnelResult, sourcesResult, scoreResult, agentResult, recentResult, membersResult] =
+  const [stageResult, winLossResult, funnelResult, sourcesResult, scoreResult, agentResult, recentResult, membersResult, chatResult] =
     await Promise.all([
       getLeadsByStageReport({ range }, tenantId),
       getWinLossReport({ range }, tenantId),
@@ -105,6 +112,7 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
       getAgentPerformanceReport({ range }, tenantId),
       getRecentConversionsReport({ range }, tenantId),
       listMembersForTenant(tenantId),
+      getAnalyticsOverview({ range: range as AnalyticsRangeKey, bucket: DEFAULT_BUCKET }, tenantId),
     ]);
   const csvQuery = resolveReportQuery({ range });
 
@@ -131,7 +139,7 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
         <div>
           <h1 className="text-[28px] font-semibold text-foreground">Reports</h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Pipeline, sources, and team performance across this client&apos;s CRM in this window.
+            Chatbot conversations, pipeline, sources, and team performance across this client&apos;s CRM in this window.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -147,6 +155,21 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
         <KpiTile label="Win rate" value={winRate === null ? "No data" : formatRate(winRate)} />
         <KpiTile label="Avg deal" value={formatDealSize(avgDealSize, currency, currencyConfigured)} />
       </div>
+
+      <section className="flex flex-col gap-3" aria-labelledby="chatbot-heading">
+        <h2 id="chatbot-heading" className="text-[15px] font-bold text-foreground">
+          Chatbot conversations
+        </h2>
+        {chatResult.status === "error" ? (
+          <ErrorNote message={chatResult.message} correlationId={chatResult.correlationId} />
+        ) : (
+          <AnalyticsCards
+            data={chatResult.data}
+            conversationsHref={`/clients/${tenantId}/conversations`}
+            totals={false}
+          />
+        )}
+      </section>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch">
         <SoftCard className="flex-1 p-5">

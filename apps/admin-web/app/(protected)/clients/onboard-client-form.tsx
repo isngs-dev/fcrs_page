@@ -151,7 +151,7 @@ function ResultView({ state }: { state: Extract<OnboardState, { status: "created
       <Button
         type="button"
         disabled={!acknowledged}
-        onClick={() => window.location.assign(`/clients/${state.tenant.tenantId}/analytics`)}
+        onClick={() => window.location.assign(`/clients/${state.tenant.tenantId}/reports`)}
       >
         Done — go to {state.tenant.name}
       </Button>

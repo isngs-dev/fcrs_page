@@ -83,4 +83,48 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     // + tab bar already cover that (decision documented in the page itself).
     expect(html).not.toMatch(/Back to console/);
   });
+
+  it("shows the chatbot's four headline numbers for this client and the picked range, and nothing else from the old analytics page", async () => {
+    adminApiFetchMock.mockImplementation((path: string) =>
+      path.includes("/analytics/overview")
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                window: { from: "a", to: "b", bucket: "day" },
+                totals: { conversations: 4, user_turns: 28, bot_turns: 28, decided_bot_turns: 28 },
+                intent_distribution: { ask_name: 4 },
+                decision_distribution: { identity_gate: 4 },
+                fallback_rate: 0.25,
+                deflection_rate: 0.75,
+                grounded_rate: 0.61,
+                schedule: { cta_conversations: 1, conversions: 1, conversion_rate: 1 },
+                series: [],
+              }),
+              { status: 200 }
+            )
+          )
+        : Promise.reject(new Error("boom"))
+    );
+    const html = renderToStaticMarkup(
+      await ClientReportsIndexPage({
+        params: Promise.resolve({ tenantId: "tenant-42" }),
+        searchParams: Promise.resolve({ range: "7d" }),
+      })
+    );
+
+    expect(html).toContain("Chatbot conversations");
+    expect(html).toContain('href="/clients/tenant-42/conversations"');
+    expect(html).toContain("3 of 4 deflected");
+    expect(html).toContain("61%");
+    expect(html).toContain("CALLS BOOKED");
+    for (const gone of ["ask_name", "identity_gate", "Bot turns", "Bucket"]) {
+      expect(html).not.toContain(gone);
+    }
+
+    const paths = adminApiFetchMock.mock.calls.map((call) => call[0] as string);
+    const overview = new URL(paths.find((p) => p.includes("/analytics/overview"))!, "http://x");
+    expect(overview.pathname).toBe("/admin/tenants/tenant-42/analytics/overview");
+    const [from, to] = ["from", "to"].map((k) => Date.parse(overview.searchParams.get(k)!));
+    expect(Math.round((to - from) / 86_400_000)).toBe(7);
+  });
 });

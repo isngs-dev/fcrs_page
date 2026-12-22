@@ -2,7 +2,7 @@
 
 /**
  * Section tabs for a specific client's platform-admin console
- * (Analytics | Reports | Knowledge | Leads | Conversations -- Bot settings deliberately not
+ * (Reports | Knowledge | Leads | Conversations -- Bot settings deliberately not
  * one of these, see `clients/[tenantId]/layout.tsx`'s own doc comment).
  * `"use client"` only for this small piece (`usePathname` for the active
  * indicator) -- the surrounding `layout.tsx` stays a server component,
@@ -13,7 +13,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const TABS = [
-  { slug: "analytics", label: "Analytics" },
   { slug: "reports", label: "Reports" },
   { slug: "knowledge", label: "Knowledge" },
   { slug: "leads", label: "Leads" },

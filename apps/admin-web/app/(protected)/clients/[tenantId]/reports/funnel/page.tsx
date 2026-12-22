@@ -2,7 +2,7 @@
  * Per-client conversion funnel report (platform-admin console). Reuses
  * `app/(protected)/reports/funnel/page.tsx`'s `FunnelSteps` + fetcher as-is,
  * parameterized by the route's `{tenantId}` (mirrors
- * `clients/[tenantId]/analytics/page.tsx`'s exact pattern) so
+ * `clients/[tenantId]/reports/page.tsx`'s exact pattern) so
  * `getFunnelReport` targets the PLATFORM_ADMIN tenant-scoped surface
  * `/admin/tenants/{tenantId}/analytics/reports/funnel` instead of the
  * implicit `/admin/analytics/reports/funnel`. No page-level `requireRole` --

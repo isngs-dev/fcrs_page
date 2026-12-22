@@ -18,7 +18,7 @@
  * Product decision: platform admins no longer see or edit a client's bot
  * settings at all (that's exclusively a CLIENT_ADMIN capability now) --
  * `clients/[tenantId]/settings/**` was deleted rather than kept reachable.
- * The `<ClientConsoleTabs>` bar below (Analytics | Reports | Knowledge |
+ * The `<ClientConsoleTabs>` bar below (Reports | Knowledge |
  * Leads) is this layout's first real navigation between sibling per-client
  * pages -- there was none before, tolerable at 4 direct-URL-only routes,
  * not once Reports grew to 9.

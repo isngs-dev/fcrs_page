@@ -113,10 +113,13 @@ function MiniTotal({ label, value }: { label: string; value: number }) {
 export function AnalyticsCards({
   data,
   conversationsHref,
+  totals = true,
 }: {
   data: AnalyticsOverview;
   /** Where the Conversations card opens: the conversations of the same chatbot. */
   conversationsHref?: string;
+  /** The raw turn counts under the cards; the Reports page shows only the headline four. */
+  totals?: boolean;
 }) {
   const deflectedCount =
     data.deflectionRate === null
@@ -170,12 +173,14 @@ export function AnalyticsCards({
           ink
         />
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-        <MiniTotal label="User turns" value={data.totals.userTurns} />
-        <MiniTotal label="Bot turns" value={data.totals.botTurns} />
-        <MiniTotal label="Decided bot turns" value={data.totals.decidedBotTurns} />
-        <MiniTotal label="Schedule CTAs shown" value={data.schedule.ctaConversations} />
-      </div>
+      {totals ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          <MiniTotal label="User turns" value={data.totals.userTurns} />
+          <MiniTotal label="Bot turns" value={data.totals.botTurns} />
+          <MiniTotal label="Decided bot turns" value={data.totals.decidedBotTurns} />
+          <MiniTotal label="Schedule CTAs shown" value={data.schedule.ctaConversations} />
+        </div>
+      ) : null}
     </div>
   );
 }
