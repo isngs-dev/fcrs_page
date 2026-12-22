@@ -283,6 +283,53 @@ async def test_saying_goodbye_asks_once_for_what_is_missing_then_says_goodbye(
     assert again.reply == ic.goodbye_reply("Sam")
 
 
+async def test_a_missing_name_is_asked_with_the_email_and_never_at_the_end(
+    chat: dict[str, Any],
+) -> None:
+    """Live 2026-12-22: name skipped, email given, "just email me", "Nothing" -- and only then
+    "Could I get your name?". It goes with the email ask; after that it's let go."""
+    db, visitor, provider = chat["db"], chat["visitor"], chat["provider"]
+    say = _sayer(db, visitor)
+    await say("I want leads with Google Ads")
+    await say("I want to generate leads with Meta Ads")  # skipped the name
+    assert ic.NAME_WITH_EMAIL_GUIDANCE in provider.prompts[-1][0].content
+    await say("v@example.com")
+    await say("No just email me")
+    assert (await say("Nothing")).reply == ic.goodbye_reply(None)
+
+
+async def test_a_name_given_with_the_email_is_saved(chat: dict[str, Any]) -> None:
+    db, visitor = chat["db"], chat["visitor"]
+    say = _sayer(db, visitor)
+    await say("I want leads with Google Ads")
+    await say("I want to generate leads with Meta Ads")
+    ack = await say("Vinith, v@example.com")
+    assert ack.reply == ic.email_ack_reply("Vinith", "v@example.com", ask_phone=True)
+    lead = await db.fetchrow("SELECT name, email FROM leads WHERE visitor_id = $1",
+                             visitor.subject)
+    assert tuple(lead) == ("Vinith", "v@example.com")
+
+
+async def test_just_a_name_after_the_name_and_email_question_is_saved(
+    chat: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db, visitor, provider = chat["db"], chat["visitor"], chat["provider"]
+    say = _sayer(db, visitor)
+    await say("I want leads with Google Ads")
+
+    async def asks(messages: list[Any], **_: Any) -> Completion:
+        provider.prompts.append(messages)
+        return Completion(text="Sure. What's your name and the best email to send it to?",
+                          model="m", input_tokens=1, output_tokens=1)
+
+    monkeypatch.setattr(provider, "generate", asks)
+    await say("I want to generate leads with Meta Ads")
+    await say("Vinith")
+    assert await db.fetchval("SELECT name FROM leads WHERE visitor_id = $1",
+                             visitor.subject) == "Vinith"
+    assert ic.NAME_WITH_EMAIL_GUIDANCE not in provider.prompts[-1][0].content
+
+
 async def test_a_goodbye_with_details_missing_but_already_asked_just_says_goodbye(
     chat: dict[str, Any],
 ) -> None:

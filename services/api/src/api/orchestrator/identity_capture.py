@@ -6,6 +6,8 @@ turn after that (2026-10-30): the model asks for an email when it genuinely
 helps (``EMAIL_GUIDANCE``); the number is asked with the exact call-consent
 disclosure (``PHONE_ASK``) right after an email, or when they ask for a call;
 and a goodbye with details still missing gets one "before you go" ask.
+A name skipped at the start is asked again only together with the email, never on its own
+(owner, 2026-12-22).
 Anything that looks like an email or number is captured whenever it appears.
 
 Visitor text only reaches a system prompt as a validated first name
@@ -80,6 +82,10 @@ EMAIL_GUIDANCE = (
     "reply with one short, friendly question offering to send that over or have the team "
     "follow up, and ask for the best email. Give a real reason it helps them. Don't ask if "
     "you already asked in this conversation, and never ask for a phone number yourself.")
+NAME_WITH_EMAIL_GUIDANCE = (
+    "You don't know their name yet. When you ask for the email, ask for their name in that same "
+    "question, for example \"What's your name and the best email to send it to?\". Never ask "
+    "for their name at any other time.")
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _LEADIN_RE = re.compile(
@@ -148,7 +154,7 @@ def name_from_reply(message: str) -> str | None:
     sentence or a question is treated as "didn't give a name" and just answered.
     """
     text = message.strip().strip(".!")
-    if "?" in text or len(text) > 60:
+    if "?" in text or len(text) > 60 or is_closing(text) or wants_email_only(text):
         return None
     text = _LEADIN_RE.sub("", text).strip(" ,.!")
     if not text or not _NAME_RE.match(text):
@@ -252,12 +258,14 @@ def wants_email_only(message: str) -> bool:
     return "?" not in text and len(text.split()) <= 12 and bool(_EMAIL_ONLY_RE.search(text))
 
 
-def email_only_reply(first_name: str | None, email: str | None) -> str:
+def email_only_reply(first_name: str | None, email: str | None, *,
+                     need_name: bool = False) -> str:
     who = f", {first_name}" if first_name else ""
     if email:
         return (f"No problem{who}, we won't call. We'll follow up by email at {email}. "
                 "What else can I help you with?")
-    return f"No problem{who}, we won't call. What's the best email for us to follow up on?"
+    ask = "your name and the best email" if need_name else "the best email"
+    return f"No problem{who}, we won't call. What's {ask} for us to follow up on?"
 
 
 _BARE_NOTHING = re.compile(r"^\s*nothing(?:\s*,?\s*(?:else|more|thanks?|thank you))?\W*$", re.I)
@@ -311,10 +319,25 @@ def goodbye_reply(first_name: str | None) -> str:
     return f"Thanks for chatting{who}, it was great to help! Have a lovely day."
 
 
+_ASKS_NAME = re.compile(r"\byour (?:(?:first|full) )?name\b[^?]*\?", re.I)
+_EMAIL_LABEL = re.compile(r"\b(?:and\s+)?(?:(?:my|the)\s+)?(?:best\s+)?e-?mail"
+                          r"(?:\s+(?:id|address))?(?:\s+is)?\b", re.I)
+# Words around an email that aren't a name ("send it to ...", "use this one: ...").
+_FILLER = {"send", "use", "try", "it", "its", "it's", "is", "to", "at", "on", "me", "my", "mine",
+           "the", "this", "that", "one", "here", "please", "and", "contact", "reach", "write"}
+
+
+def asked_name(reply: str | None) -> bool:
+    """Our reply asked for their name (on its own or together with the email)."""
+    return bool(reply and _ASKS_NAME.search(reply))
+
+
 def name_in_details(message: str) -> str | None:
-    """The name in a "Sam Lee, sam@x.com, 786 823 3553" reply to the wrap-up ask."""
-    rest = _PHONE_RE.sub(" ", _EMAIL_RE.sub(" ", message))
-    return name_from_reply(" ".join(re.sub(r"[,;:]+", " ", rest).split()))
+    """The name in a "Sam Lee, sam@x.com, 786 823 3553" reply (given with other details)."""
+    rest = _EMAIL_LABEL.sub(" ", _PHONE_RE.sub(" ", _EMAIL_RE.sub(" ", message)))
+    rest = re.sub(r"\s+and\W*$", "", re.sub(r"[,;:]+", " ", rest).rstrip(), flags=re.I)
+    name = name_from_reply(" ".join(rest.split()))
+    return None if name and set(name.lower().split()) & _FILLER else name
 
 
 def phone_ack_reply(first_name: str | None, *, consented: bool) -> str:
@@ -425,7 +448,7 @@ def deferred_question(messages: list[Any]) -> str | None:
 
 def personalize(prompt: list[ChatMessage], *, first_name: str | None,
                 deferred: str | None, ask_email: bool,
-                discover: bool = False) -> list[ChatMessage]:
+                discover: bool = False, ask_name: bool = False) -> list[ChatMessage]:
     """Add name/email-ask guidance to the system message; re-ask the deferred question.
     ``discover``: no code-owned question follows the answer, so it may ask about them."""
     notes = []
@@ -436,6 +459,8 @@ def personalize(prompt: list[ChatMessage], *, first_name: str | None,
         notes.append(DISCOVERY_GUIDANCE)
     if ask_email:
         notes.append(EMAIL_GUIDANCE)
+        if ask_name:
+            notes.append(NAME_WITH_EMAIL_GUIDANCE)
     if not notes and not deferred:
         return prompt
     out = list(prompt)

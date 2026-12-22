@@ -22,6 +22,7 @@ from api.orchestrator import identity_capture as ic
     ("I'd rather not say", None),
     ("no thanks", None),
     ("pricing", None),
+    ("Nothing", None), ("just email me", None),   # a goodbye / a preference, not a name
     ("just tell me the price of a new roof for my house", None),
     ("jane@example.com", None),
     ("12345", None),
@@ -29,6 +30,30 @@ from api.orchestrator import identity_capture as ic
 ])
 def test_name_from_reply(reply: str, name: str | None) -> None:
     assert ic.name_from_reply(reply) == name
+
+
+@pytest.mark.parametrize(("reply", "name"), [
+    ("Vinith, v@x.com", "Vinith"), ("I'm Vinith v@x.com", "Vinith"),
+    ("vinith and v@x.com", "Vinith"), ("My name is Vinith and my email is v@x.com", "Vinith"),
+    ("Sam Lee, sam@x.com, 786 823 3553", "Sam Lee"),
+    ("v@x.com", None), ("sure, it's v@x.com", None), ("my email is v@x.com", None),
+    ("send it to v@x.com", None), ("here you go v@x.com", None), ("use this one: v@x.com", None),
+    ("v@x.com please", None), ("email me at v@x.com", None),
+])
+def test_name_given_together_with_the_email(reply: str, name: str | None) -> None:
+    assert ic.name_in_details(reply) == name
+
+
+def test_the_name_is_asked_together_with_the_email_only_while_it_is_missing() -> None:
+    prompt = [ChatMessage(role="system", content="Rules."), ChatMessage(role="user", content="Hi")]
+    missing = ic.personalize(prompt, first_name=None, deferred=None, ask_email=True, ask_name=True)
+    assert ic.NAME_WITH_EMAIL_GUIDANCE in missing[0].content
+    known = ic.personalize(prompt, first_name="Jane", deferred=None, ask_email=True)
+    assert ic.NAME_WITH_EMAIL_GUIDANCE not in known[0].content
+    done = ic.personalize(prompt, first_name=None, deferred=None, ask_email=False, ask_name=True)
+    assert done is prompt  # the email is in: the name isn't chased on its own
+    assert "your name and the best email" in ic.email_only_reply(None, None, need_name=True)
+    assert "name" not in ic.email_only_reply("Sam", None)
 
 
 @pytest.mark.parametrize(("name", "first"), [

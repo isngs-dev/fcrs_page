@@ -864,6 +864,7 @@ async def _resolve_turn(
     first_name: str | None = None
     deferred: str | None = None
     lead_has_email = True
+    lead_has_name = True
     lead_has_phone = True
     captured_email = False
     captured_phone = False
@@ -902,8 +903,14 @@ async def _resolve_turn(
                 deferred = identity_capture.deferred_question(memory["messages"])
                 if deferred:
                     message = deferred  # classify/retrieve the question they actually asked
-            elif wrapped_up and (name := identity_capture.name_in_details(message)):
-                lead = await identity_capture.save_name(db, claims, lead, name)
+            else:
+                if wrapped_up or identity_capture.email_in(message):
+                    name = identity_capture.name_in_details(message)
+                elif name and not identity_capture.asked_name(
+                        await _last_bot_reply(db, claims, conversation_id)):
+                    name = None
+                if name:
+                    lead = await identity_capture.save_name(db, claims, lead, name)
         phone = identity_capture.phone_in(message)
         # A number that can't exist (a mobile without its country code, live 2026-11-30):
         # asked again with the disclosure, so the real number is consent as before.
@@ -943,7 +950,9 @@ async def _resolve_turn(
             return _FixedOutcome(
                 conversation_id=conversation_id,
                 assistant_id=assistant_id,
-                reply=identity_capture.email_only_reply(first_name, lead.email if lead else None),
+                reply=identity_capture.email_only_reply(
+                    first_name, lead.email if lead else None,
+                    need_name=not (lead and lead.name)),
                 decision="answer",
                 confidence=None,
                 sources=[],
@@ -1004,6 +1013,7 @@ async def _resolve_turn(
                 tokens=None,
             )
         lead_has_email = bool(lead and lead.email)
+        lead_has_name = bool(lead and lead.name)
         lead_has_phone = bool(lead and lead.phone)
         if not lead_has_phone and identity_capture.wants_a_call(message):
             await provider.aclose()
@@ -1023,7 +1033,9 @@ async def _resolve_turn(
                 identity_capture.is_short_no(message)
                 and identity_capture.asked_what_else(
                     await _last_bot_reply(db, claims, conversation_id))):
-            need = {"need_name": not (lead and lead.name), "need_email": not lead_has_email,
+            # The name only together with the email, never on its own at the end (2026-12-22).
+            need = {"need_name": not (lead and lead.name) and not lead_has_email,
+                    "need_email": not lead_has_email,
                     "need_phone": not lead_has_phone and not declined_call}
             already = any(i in recent_bot for i in (identity_capture.WRAP_UP_INTENT,
                                                     identity_capture.WRAP_UP_PHONE_INTENT))
@@ -1300,7 +1312,7 @@ async def _resolve_turn(
         # A code-owned question (the number, a booking offer, a qualification question)
         # already ends the answer: the model asks none of its own (one question a reply).
         return identity_capture.personalize(prompt, first_name=first_name, deferred=deferred,
-                                            ask_email=ask_email,
+                                            ask_email=ask_email, ask_name=not lead_has_name,
                                             discover=cfg.identity_gate_enabled and suffix is None)
 
     if turns > cfg.turn_cap:
