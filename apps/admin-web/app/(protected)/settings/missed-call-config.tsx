@@ -1,6 +1,9 @@
 "use client";
 
 /**
+ * NOT SHOWN ANYWHERE FOR NOW (owner, 2026-12-23: not needed currently). To bring it
+ * back, render it in `settings-form.tsx` with `getCallConfig()`. The API stays.
+ *
  * Missed-call text-back config -- a self-contained card (own state, own save
  * call), NOT wired into `settings-form.tsx`'s big `useActionState` form,
  * mirroring `test-bot-chat.tsx`/`coverage-gaps.tsx`'s pattern of a

@@ -16,7 +16,6 @@ import { CircleAlert } from "lucide-react";
 import { getClaims } from "@/lib/auth";
 import { getBotSettings } from "@/lib/settings";
 import { getChatbotHub } from "@/lib/hub";
-import { getCallConfig } from "@/lib/calls";
 import { listKnowledgeDocs } from "@/app/(protected)/knowledge/actions";
 import { DashboardHeader, DashboardHero } from "@/app/(protected)/dashboard-hero";
 import { ResponsesOverTimeCard } from "@/app/(protected)/dashboard-responses-card";
@@ -48,11 +47,10 @@ export default async function ProtectedHomePage({ searchParams }: ProtectedHomeP
   const bucket = firstValue(params.bucket);
   const from = firstValue(params.from);
   const to = firstValue(params.to);
-  const [settingsResult, hubResult, docsResult, callConfigResult] = await Promise.all([
+  const [settingsResult, hubResult, docsResult] = await Promise.all([
     getBotSettings(),
     getChatbotHub({ period, bucket, from, to }),
     listKnowledgeDocs(),
-    getCallConfig(),
   ]);
   const dashboardTitle =
     settingsResult.status === "ok" && settingsResult.settings.dashboardTitle?.trim()
@@ -65,7 +63,6 @@ export default async function ProtectedHomePage({ searchParams }: ProtectedHomeP
       <OnboardingChecklist
         settingsResult={settingsResult}
         docsResult={docsResult}
-        callConfigResult={callConfigResult}
         settingsHref="/settings"
         knowledgeHref="/knowledge"
       />

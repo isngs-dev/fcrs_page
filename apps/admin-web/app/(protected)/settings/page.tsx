@@ -21,7 +21,6 @@
  */
 import { requireAnyRole } from "@/lib/auth";
 import { getBotSettings, type BotSettings } from "@/lib/settings";
-import { getCallConfig } from "@/lib/calls";
 import { getVoiceCallConfig } from "@/lib/voice-calls";
 import { getVoiceAgentConfig } from "@/lib/voice-agent";
 import { SoftCard } from "@/components/admin/soft-card";
@@ -151,8 +150,7 @@ export default async function SettingsPage() {
     );
   }
 
-  const [callConfigResult, voiceCallConfigResult, voiceAgentConfigResult] = await Promise.all([
-    getCallConfig(),
+  const [voiceCallConfigResult, voiceAgentConfigResult] = await Promise.all([
     getVoiceCallConfig(),
     getVoiceAgentConfig(),
   ]);
@@ -160,10 +158,8 @@ export default async function SettingsPage() {
   return (
     <SettingsForm
       currentSettings={result.settings}
-      callConfigResult={callConfigResult}
       voiceCallConfigResult={voiceCallConfigResult}
       voiceAgentConfigResult={voiceAgentConfigResult}
-      ownTenantId={claims.tenantId ?? ""}
     />
   );
 }

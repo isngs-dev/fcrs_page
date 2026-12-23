@@ -1,7 +1,6 @@
 /**
- * Onboarding checklist -- computed live from data three EXISTING admin-web
- * functions already fetch (`getBotSettings`, `listKnowledgeDocs`,
- * `getCallConfig`), never a stored/persisted status. The tenant model has
+ * Onboarding checklist -- computed live from data two EXISTING admin-web
+ * functions already fetch (`getBotSettings`, `listKnowledgeDocs`), never a stored/persisted status. The tenant model has
  * no lifecycle/status column at all (just `enabled`), and the tenant list
  * page's own mockup explicitly wants an "onboarding checklist card" that
  * was deliberately never built for lack of real backend data to back it --
@@ -24,7 +23,6 @@ import { CircleCheck, Circle, ArrowRight } from "lucide-react";
 import { SoftCard } from "@/components/admin/soft-card";
 import type { SettingsResult } from "@/lib/settings";
 import type { ListKnowledgeResult } from "@/app/(protected)/knowledge/actions";
-import type { CallConfigResult } from "@/lib/calls";
 
 function isSettingsCustomized(result: SettingsResult): boolean {
   if (result.status !== "ok") return false;
@@ -41,12 +39,7 @@ function hasKnowledgeUploaded(result: ListKnowledgeResult): boolean {
   return result.status === "ok" && result.docs.length > 0;
 }
 
-function isMissedCallConfigured(result: CallConfigResult): boolean {
-  return result.status === "ok" && Boolean(result.config.monitoredPhoneNumber) && result.config.enabled;
-}
-
-/** "Fully set up" only requires the two non-optional items -- missed-call
- * text-back is explicitly optional and never gates this. */
+/** "Fully set up" requires the two essentials; testing the bot never gates this. */
 export function isOnboardingComplete(
   settingsResult: SettingsResult,
   docsResult: ListKnowledgeResult
@@ -105,24 +98,21 @@ function ChecklistItem({
 
 /**
  * Pine & Clay (owner, 2026-11-27): a compact step strip -- the two essentials with a
- * progress bar, then testing and the optional missed-call step -- in place of a tall list.
+ * progress bar, then testing -- in place of a tall list.
  */
 export function OnboardingChecklist({
   settingsResult,
   docsResult,
-  callConfigResult,
   settingsHref,
   knowledgeHref,
 }: {
   settingsResult: SettingsResult;
   docsResult: ListKnowledgeResult;
-  callConfigResult: CallConfigResult;
   settingsHref: string;
   knowledgeHref: string;
 }) {
   const settingsDone = isSettingsCustomized(settingsResult);
   const knowledgeDone = hasKnowledgeUploaded(docsResult);
-  const missedCallDone = isMissedCallConfigured(callConfigResult);
   const requiredDone = settingsDone && knowledgeDone;
   const essentialsDone = Number(settingsDone) + Number(knowledgeDone);
 
@@ -135,7 +125,7 @@ export function OnboardingChecklist({
           </p>
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
             {requiredDone
-              ? "The essentials are done. Missed-call text-back is optional, and you can always come back to test the bot."
+              ? "The essentials are done. You can always come back to test the bot."
               : "A few quick steps before this bot is ready for real visitors."}
           </p>
         </div>
@@ -151,7 +141,7 @@ export function OnboardingChecklist({
           </span>
         </div>
       </div>
-      <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+      <ul className="grid gap-2.5 sm:grid-cols-3">
         <ChecklistItem
           step={1}
           done={settingsDone}
@@ -179,13 +169,6 @@ export function OnboardingChecklist({
             <ArrowRight aria-hidden className="size-3.5" />
           </Link>
         </li>
-        <ChecklistItem
-          step={4}
-          done={missedCallDone}
-          label="Set up missed-call text-back (optional)"
-          href={settingsHref}
-          linkLabel="Set up"
-        />
       </ul>
     </SoftCard>
   );

@@ -9,7 +9,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { OnboardingChecklist, isOnboardingComplete } from "@/app/(protected)/onboarding-checklist";
 import type { SettingsResult, BotSettings } from "@/lib/settings";
 import type { ListKnowledgeResult } from "@/app/(protected)/knowledge/actions";
-import type { CallConfigResult } from "@/lib/calls";
 
 const BLANK_SETTINGS: BotSettings = {
   greeting: null,
@@ -64,18 +63,6 @@ function docsError(): ListKnowledgeResult {
   return { status: "error", message: "Something went wrong.", correlationId: "corr-2" };
 }
 
-function callConfigOk(overrides: Partial<{ monitoredPhoneNumber: string | null; enabled: boolean }> = {}): CallConfigResult {
-  return {
-    status: "ok",
-    config: {
-      monitoredPhoneNumber: null,
-      enabled: false,
-      textBackMessage: null,
-      ...overrides,
-    },
-  };
-}
-
 describe("isOnboardingComplete", () => {
   it("is false when settings are still blank and no docs exist", () => {
     expect(isOnboardingComplete(settingsOk(), docsOk(0))).toBe(false);
@@ -114,7 +101,6 @@ describe("OnboardingChecklist", () => {
       <OnboardingChecklist
         settingsResult={settingsOk()}
         docsResult={docsOk(0)}
-        callConfigResult={callConfigOk()}
         settingsHref="/settings"
         knowledgeHref="/knowledge"
       />
@@ -132,7 +118,6 @@ describe("OnboardingChecklist", () => {
       <OnboardingChecklist
         settingsResult={settingsOk()}
         docsResult={docsOk(0)}
-        callConfigResult={callConfigOk()}
         settingsHref="/settings"
         knowledgeHref="/knowledge"
       />
@@ -147,7 +132,6 @@ describe("OnboardingChecklist", () => {
       <OnboardingChecklist
         settingsResult={settingsOk({ greeting: "Hi there!" })}
         docsResult={docsOk(2)}
-        callConfigResult={callConfigOk()}
         settingsHref="/settings"
         knowledgeHref="/knowledge"
       />
@@ -164,7 +148,6 @@ describe("OnboardingChecklist", () => {
       <OnboardingChecklist
         settingsResult={settingsOk()}
         docsResult={docsOk(0)}
-        callConfigResult={callConfigOk()}
         settingsHref="/settings"
         knowledgeHref="/knowledge"
       />
@@ -174,12 +157,11 @@ describe("OnboardingChecklist", () => {
     expect(html).not.toContain("Your bot is set up");
   });
 
-  it("switches to the 'Your bot is set up' heading once both required items are done, even with missed-call still unset", () => {
+  it("switches to the 'Your bot is set up' heading once both required items are done", () => {
     const html = renderToStaticMarkup(
       <OnboardingChecklist
         settingsResult={settingsOk({ greeting: "Hi there!" })}
         docsResult={docsOk(1)}
-        callConfigResult={callConfigOk()}
         settingsHref="/settings"
         knowledgeHref="/knowledge"
       />
@@ -189,34 +171,17 @@ describe("OnboardingChecklist", () => {
     expect(html).not.toContain("Get your bot ready");
   });
 
-  it("labels missed-call text-back as optional and never treats it as done from a fetch error", () => {
-    const html = renderToStaticMarkup(
-      <OnboardingChecklist
-        settingsResult={settingsOk({ greeting: "Hi!" })}
-        docsResult={docsOk(1)}
-        callConfigResult={{ status: "error", message: "x", correlationId: "c" }}
-        settingsHref="/settings"
-        knowledgeHref="/knowledge"
-      />
-    );
-
-    expect(html).toContain("Set up missed-call text-back (optional)");
-    expect(html).toContain("Set up");
-  });
-
-  it("marks missed-call text-back done only when a monitored number is set AND enabled", () => {
-    const html = renderToStaticMarkup(
-      <OnboardingChecklist
-        settingsResult={settingsOk({ greeting: "Hi!" })}
-        docsResult={docsOk(1)}
-        callConfigResult={callConfigOk({ monitoredPhoneNumber: "+15005550006", enabled: true })}
-        settingsHref="/settings"
-        knowledgeHref="/knowledge"
-      />
-    );
-
-    // Only the (still-incomplete) "Test your bot" CTA remains -- missed-call's own "Set up" link is gone.
-    const setupLinks = (html.match(/Set up</g) ?? []).length;
-    expect(setupLinks).toBe(0);
+  it("doesn't mention missed-call text-back, which is off for now (owner, 2026-12-23)", () => {
+    for (const settings of [settingsOk(), settingsOk({ greeting: "Hi!" })]) {
+      const html = renderToStaticMarkup(
+        <OnboardingChecklist
+          settingsResult={settings}
+          docsResult={docsOk(1)}
+          settingsHref="/settings"
+          knowledgeHref="/knowledge"
+        />
+      );
+      expect(html).not.toMatch(/missed-call/i);
+    }
   });
 });

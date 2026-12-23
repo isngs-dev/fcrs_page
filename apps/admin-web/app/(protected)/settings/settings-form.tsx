@@ -76,12 +76,10 @@ import {
 } from "@/lib/settings-schema";
 import type { BotSettings } from "@/lib/settings";
 import { InstallSnippet } from "@/app/(protected)/settings/install-snippet";
-import { MissedCallConfig } from "@/app/(protected)/settings/missed-call-config";
 import { VoiceCallConfigCard } from "@/app/(protected)/settings/voice-call-config";
 import type { VoiceCallConfigResult } from "@/lib/voice-calls";
 import { VoiceAgentConfigCard } from "@/app/(protected)/settings/voice-agent-config";
 import type { VoiceAgentConfigResult } from "@/lib/voice-agent";
-import type { CallConfigResult } from "@/lib/calls";
 import { WidgetPreview } from "@/app/(protected)/settings/widget-preview";
 import { SetRow, SET_ROW_FIELD_CLASS } from "@/components/admin/set-row";
 import { SettingsRail, type SettingsRailRow } from "@/components/admin/settings-rail";
@@ -172,18 +170,14 @@ function PublishButton({ dirty }: { dirty: boolean }) {
 
 export function SettingsForm({
   currentSettings,
-  callConfigResult,
   voiceCallConfigResult,
   voiceAgentConfigResult,
-  ownTenantId,
   tenantId,
 }: {
   currentSettings: BotSettings;
-  callConfigResult: CallConfigResult;
   /** Optional so other callers keep working; the card renders only when given. */
   voiceCallConfigResult?: VoiceCallConfigResult;
   voiceAgentConfigResult?: VoiceAgentConfigResult;
-  ownTenantId: string;
   tenantId?: string;
 }) {
   const [state, formAction] = useActionState(saveSettings.bind(null, tenantId), initialState);
@@ -597,11 +591,6 @@ export function SettingsForm({
 
           <div id="settings-install" className="flex scroll-mt-16 flex-col gap-5">
             <InstallSnippet />
-            <MissedCallConfig
-              result={callConfigResult}
-              ownTenantId={ownTenantId}
-              tenantId={tenantId}
-            />
             {voiceCallConfigResult ? (
               <VoiceCallConfigCard result={voiceCallConfigResult} tenantId={tenantId} />
             ) : null}
