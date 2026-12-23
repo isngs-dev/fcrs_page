@@ -1,20 +1,15 @@
 /**
- * Per-client reports rollup (platform-admin console). Mirrors
- * `app/(protected)/reports/page.tsx`'s KPI-tiles + pipeline/sources +
- * agent-performance + recent-conversions layout exactly,
- * parameterized by the route's `{tenantId}` the same way
- * `clients/[tenantId]/reports/funnel/page.tsx` is (see that file's header
- * comment for the general pattern this whole `reports/**` subtree follows).
+ * A client's reports, all on one page (platform-admin console). Owner,
+ * 2026-12-23: no links out to separate report pages, no win/loss numbers, no
+ * agent performance and no recent conversions; clients keep those in their
+ * own `app/(protected)/reports/**`, whose charts and fetchers this reuses.
  *
- * Two differences from the client-facing page, both deliberate:
- * - `listMembersForTenant(tenantId)` replaces `listMembers()` (agent names
- *   must come from THIS client's team, not the platform admin's own).
- * - No "← Back to console" link -- `clients/[tenantId]/layout.tsx`'s
- *   breadcrumb ("Clients / {name}") already covers that, and this page's
- *   sibling tab bar (Reports | Knowledge | Leads) covers lateral
- *   navigation; a second, different "back" link here would be redundant.
+ * Every fetch passes the route's `{tenantId}`, so it targets the
+ * PLATFORM_ADMIN surface `/admin/tenants/{tenantId}/analytics/reports/*`. No
+ * page-level `requireRole` -- `clients/[tenantId]/layout.tsx` gates
+ * PLATFORM_ADMIN for the whole subtree.
  */
-import Link from "next/link";
+import type { ReactNode } from "react";
 import {
   ANALYTICS_RANGES,
   DEFAULT_BUCKET,
@@ -26,18 +21,23 @@ import {
   getLeadsByStageReport,
   getFunnelReport,
   getLeadSourcesReport,
-  getAgentPerformanceReport,
-  getRecentConversionsReport,
+  getBookingsReport,
+  getLeadsOverTimeReport,
+  resolveBookingsQuery,
   resolveReportQuery,
+  DEFAULT_REPORT_BUCKET,
+  REPORT_BUCKETS,
+  type ReportBucket,
+  type ReportName,
 } from "@/lib/reports";
-import { listMembersForTenant } from "@/lib/members";
 import { SoftCard } from "@/components/admin/soft-card";
 import { ReportRange } from "@/app/(protected)/reports/report-range";
 import { DownloadCsvLink } from "@/app/(protected)/reports/download-csv-link";
 import { FunnelSteps } from "@/app/(protected)/reports/funnel/funnel-steps";
 import { LeadSourcesDonut } from "@/app/(protected)/reports/lead-sources/lead-sources-donut";
-import { AgentPerformanceTable } from "@/app/(protected)/reports/agent-performance/agent-performance-table";
-import { RecentConversionsTable } from "@/app/(protected)/reports/recent-conversions/recent-conversions-table";
+import { StageBars } from "@/app/(protected)/reports/leads-by-stage/stage-bars";
+import { BookingsBars } from "@/app/(protected)/reports/bookings/bookings-bars";
+import { RoiTrendChart } from "@/app/(protected)/reports/roi/roi-trend-chart";
 import { AnalyticsCards } from "@/app/(protected)/analytics/analytics-cards";
 
 interface PageProps {
@@ -50,18 +50,6 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 }
 
 const ALL_RANGE_KEYS: readonly string[] = ANALYTICS_RANGES.map((r) => r.key);
-
-function deepLinks(tenantId: string) {
-  return [
-    { href: `/clients/${tenantId}/reports/leads-by-stage`, title: "Leads by stage" },
-    { href: `/clients/${tenantId}/reports/bookings`, title: "Bookings" },
-    { href: `/clients/${tenantId}/reports/funnel`, title: "Conversion funnel" },
-    { href: `/clients/${tenantId}/reports/lead-sources`, title: "Lead sources" },
-    { href: `/clients/${tenantId}/reports/agent-performance`, title: "Agent performance" },
-    { href: `/clients/${tenantId}/reports/recent-conversions`, title: "Recent conversions" },
-    { href: `/clients/${tenantId}/reports/roi`, title: "ROI dashboard" },
-  ] as const;
-}
 
 function KpiTile({ label, value }: { label: string; value: string }) {
   return (
@@ -87,6 +75,33 @@ function ErrorNote({ message, correlationId }: { message: string; correlationId:
   );
 }
 
+/** One report: its title, its CSV download, and its chart (or the error). */
+function ReportCard({
+  title,
+  report,
+  query,
+  tenantId,
+  className = "",
+  children,
+}: {
+  title: string;
+  report: ReportName;
+  query: string;
+  tenantId: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <SoftCard className={`min-w-0 p-5 ${className}`}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[15px] font-bold text-foreground">{title}</h2>
+        <DownloadCsvLink report={report} query={query} tenantId={tenantId} />
+      </div>
+      {children}
+    </SoftCard>
+  );
+}
+
 export default async function ClientReportsIndexPage({ params, searchParams }: PageProps) {
   const { tenantId } = await params;
   const basePath = `/clients/${tenantId}/reports`;
@@ -95,26 +110,22 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
   const rawRange = firstValue(resolvedSearchParams.range);
   const range = ALL_RANGE_KEYS.includes(rawRange ?? "") ? rawRange! : DEFAULT_RANGE_KEY;
 
-  const [stageResult, funnelResult, sourcesResult, agentResult, recentResult, membersResult, chatResult] =
+  const rawBucket = firstValue(resolvedSearchParams.bucket);
+  const bucket: ReportBucket = (REPORT_BUCKETS as readonly string[]).includes(rawBucket ?? "")
+    ? (rawBucket as ReportBucket)
+    : DEFAULT_REPORT_BUCKET;
+
+  const [stageResult, funnelResult, sourcesResult, bookingsResult, leadsResult, chatResult] =
     await Promise.all([
       getLeadsByStageReport({ range }, tenantId),
       getFunnelReport({ range }, tenantId),
       getLeadSourcesReport({ range }, tenantId),
-      getAgentPerformanceReport({ range }, tenantId),
-      getRecentConversionsReport({ range }, tenantId),
-      listMembersForTenant(tenantId),
+      getBookingsReport({ range, bucket }, tenantId),
+      getLeadsOverTimeReport({ range, bucket }, tenantId),
       getAnalyticsOverview({ range: range as AnalyticsRangeKey, bucket: DEFAULT_BUCKET }, tenantId),
     ]);
-  const csvQuery = resolveReportQuery({ range });
-
-  const agentNames: Record<string, string> =
-    membersResult.status === "ok"
-      ? Object.fromEntries(
-          membersResult.items
-            .filter((m): m is typeof m & { name: string } => m.name !== null)
-            .map((m) => [m.id, m.name])
-        )
-      : {};
+  const csv = { tenantId, query: resolveReportQuery({ range }) };
+  const bucketCsv = { tenantId, query: resolveBookingsQuery({ range, bucket }) };
 
   const totalLeads = stageResult.status === "ok" ? stageResult.data.total : null;
   const qualified = stageResult.status === "ok" ? (stageResult.data.stages["qualified"] ?? 0) : null;
@@ -125,13 +136,10 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
         <div>
           <h1 className="text-[28px] font-semibold text-foreground">Reports</h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Chatbot conversations, pipeline, sources, and team performance across this client&apos;s CRM in this window.
+            Chatbot conversations, leads, and bookings across this client&apos;s CRM in this window.
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <DownloadCsvLink report="leads-by-stage" query={csvQuery} tenantId={tenantId} />
-          <ReportRange basePath={basePath} currentRange={range} />
-        </div>
+        <ReportRange basePath={basePath} currentRange={range} currentBucket={bucket} showBucket />
       </div>
 
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -155,65 +163,47 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
       </section>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch">
-        <SoftCard className="flex-1 p-5">
-          <h2 className="mb-4 text-[15px] font-bold text-foreground">Lead pipeline</h2>
-          {funnelResult.status === "error" ? (
-            <ErrorNote message={funnelResult.message} correlationId={funnelResult.correlationId} />
-          ) : (
-            <FunnelSteps data={funnelResult.data} />
-          )}
-        </SoftCard>
-        <SoftCard className="p-5 lg:w-[340px] lg:flex-none">
-          <h2 className="mb-4 text-[15px] font-bold text-foreground">Lead sources</h2>
+        <ReportCard title="Lead pipeline" report="funnel" {...csv} className="flex-1">
+          {funnelResult.status === "error" ? <ErrorNote {...funnelResult} /> : <FunnelSteps data={funnelResult.data} />}
+        </ReportCard>
+        <ReportCard title="Lead sources" report="lead-sources" {...csv} className="lg:w-[340px] lg:flex-none">
           {sourcesResult.status === "error" ? (
-            <ErrorNote message={sourcesResult.message} correlationId={sourcesResult.correlationId} />
+            <ErrorNote {...sourcesResult} />
           ) : (
             <LeadSourcesDonut data={sourcesResult.data} leadsPath={`/clients/${tenantId}/leads`} />
           )}
-        </SoftCard>
+        </ReportCard>
       </div>
 
-      <SoftCard className="overflow-hidden p-0">
-        <h2 className="border-b border-[var(--row-line)] px-5 py-3.5 text-[15px] font-bold text-foreground">
-          Agent performance
-        </h2>
-        <div className="p-5">
-          {agentResult.status === "error" ? (
-            <ErrorNote message={agentResult.message} correlationId={agentResult.correlationId} />
-          ) : (
-            <AgentPerformanceTable data={agentResult.data} agentNames={agentNames} />
-          )}
-        </div>
-      </SoftCard>
+      <ReportCard title="Leads by stage" report="leads-by-stage" {...csv}>
+        {stageResult.status === "error" ? <ErrorNote {...stageResult} /> : <StageBars data={stageResult.data} />}
+      </ReportCard>
 
-      <SoftCard className="overflow-hidden p-0">
-        <h2 className="border-b border-[var(--row-line)] px-5 py-3.5 text-[15px] font-bold text-foreground">
-          Recent conversions
-        </h2>
-        <div className="p-5">
-          {recentResult.status === "error" ? (
-            <ErrorNote message={recentResult.message} correlationId={recentResult.correlationId} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <ReportCard title="Leads & bookings over time" report="leads-over-time" {...bucketCsv}>
+          {leadsResult.status === "error" ? (
+            <ErrorNote {...leadsResult} />
+          ) : bookingsResult.status === "error" ? (
+            <ErrorNote {...bookingsResult} />
           ) : (
-            <RecentConversionsTable data={recentResult.data} />
+            <RoiTrendChart leads={leadsResult.data} bookings={bookingsResult.data} />
           )}
-        </div>
-      </SoftCard>
-
-      <div className="flex flex-col gap-2">
-        <h2 className="text-xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-          Full reports
-        </h2>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {deepLinks(tenantId).map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="rounded-[10px] border border-border px-3.5 py-2.5 text-[13px] font-semibold text-[var(--ink-2)] transition-colors hover:border-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
-            >
-              {link.title} →
-            </Link>
-          ))}
-        </div>
+        </ReportCard>
+        <ReportCard title="Bookings" report="bookings" {...bucketCsv}>
+          {bookingsResult.status === "error" ? (
+            <ErrorNote {...bookingsResult} />
+          ) : (
+            <div className="flex flex-col gap-4">
+              <p className="text-sm text-[var(--muted-foreground)]">
+                <span className="font-bold text-[var(--foreground)]">
+                  {`${bookingsResult.data.totals.totalExcludingCancelled.toLocaleString()} active bookings`}
+                </span>
+                {` · ${bookingsResult.data.totals.cancelled.toLocaleString()} cancelled`}
+              </p>
+              <BookingsBars data={bookingsResult.data} />
+            </div>
+          )}
+        </ReportCard>
       </div>
     </div>
   );

@@ -3,10 +3,8 @@
  * console). Every underlying report fetch is made to fail deliberately --
  * the point here isn't re-testing `lib/reports.ts`'s own data mapping
  * (already covered where that lives), it's proving the PLUMBING is correct:
- * every fetcher is called against the tenant-scoped backend path, agent
- * names come from `listMembersForTenant` (not `listMembers`), and every
- * deep-link/CSV href is prefixed with `/clients/{tenantId}/...` -- exactly
- * the two things this page adds over its client-facing sibling.
+ * every fetcher is called against the tenant-scoped backend path, and every
+ * CSV download carries the tenant.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -30,7 +28,7 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     adminApiFetchMock.mockReset();
   });
 
-  it("calls every report fetcher against the tenant-scoped path, resolves agents via listMembersForTenant, and prefixes every deep link/CSV href with /clients/{tenantId}/reports", async () => {
+  it("calls every report fetcher against the tenant-scoped path, and shows every report on this one page", async () => {
     adminApiFetchMock.mockImplementation(() => Promise.reject(new Error("boom")));
 
     const element = await ClientReportsIndexPage({
@@ -45,8 +43,8 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
       "leads-by-stage",
       "funnel",
       "lead-sources",
-      "agent-performance",
-      "recent-conversions",
+      "bookings",
+      "leads-over-time",
     ]) {
       expect(calledPaths.some((p) => p.includes(`/admin/tenants/tenant-42/analytics/reports/${report}`))).toBe(
         true
@@ -55,21 +53,18 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
       expect(calledPaths.some((p) => p === `/admin/analytics/reports/${report}`)).toBe(false);
     }
 
-    // Agent names resolved via the tenant-scoped members endpoint.
-    expect(calledPaths.some((p) => p.includes("/admin/tenants/tenant-42/users"))).toBe(true);
-    expect(calledPaths.some((p) => p === "/admin/users")).toBe(false);
+    // Owner, 2026-12-23: a platform admin has no Recent conversions, card or page.
+    expect(html).not.toMatch(/recent[- ]conversions/i);
+    expect(calledPaths.some((p) => p.includes("recent-conversions"))).toBe(false);
+    // Owner, 2026-12-23: a platform admin has no Agent performance, card or page.
+    expect(html).not.toMatch(/agent[- ]performance/i);
+    expect(calledPaths.some((p) => p.includes("agent-performance") || p.includes("/users"))).toBe(false);
 
-    // Every "Full reports" deep link is tenant-prefixed.
-    for (const report of [
-      "leads-by-stage",
-      "bookings",
-      "funnel",
-      "lead-sources",
-      "agent-performance",
-      "recent-conversions",
-      "roi",
-    ]) {
-      expect(html).toContain(`href="/clients/tenant-42/reports/${report}"`);
+    // Owner, 2026-12-23: no "Full reports" links -- every report is a card here.
+    expect(html).not.toContain("Full reports");
+    expect(html).not.toContain('href="/clients/tenant-42/reports/');
+    for (const title of ["Lead pipeline", "Lead sources", "Leads by stage", "Bookings", "Leads &amp; bookings over time"]) {
+      expect(html).toContain(`>${title}</h2>`);
     }
 
     // Owner, 2026-12-23: a platform admin has no Win / loss page, and none of its numbers.
@@ -80,8 +75,10 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
 
     expect(html).not.toMatch(/score/i); // no lead score (owner, 2026-12-22)
 
-    // The CSV download link is tenant-scoped too.
-    expect(html).toMatch(/href="\/reports\/csv\/leads-by-stage\?[^"]*tenant_id=tenant-42/);
+    // Each card's CSV download is tenant-scoped too.
+    for (const report of ["funnel", "lead-sources", "leads-by-stage", "bookings", "leads-over-time"]) {
+      expect(html).toMatch(new RegExp(`href="/reports/csv/${report}\\?[^"]*tenant_id=tenant-42`));
+    }
 
     // No "Back to console" link on this page -- the layout's own breadcrumb
     // + tab bar already cover that (decision documented in the page itself).
@@ -121,7 +118,7 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     expect(html).toContain("3 of 4 deflected");
     expect(html).toContain("61%");
     expect(html).toContain("CALLS BOOKED");
-    for (const gone of ["ask_name", "identity_gate", "Bot turns", "Bucket"]) {
+    for (const gone of ["ask_name", "identity_gate", "Bot turns"]) {
       expect(html).not.toContain(gone);
     }
 
@@ -130,5 +127,36 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     expect(overview.pathname).toBe("/admin/tenants/tenant-42/analytics/overview");
     const [from, to] = ["from", "to"].map((k) => Date.parse(overview.searchParams.get(k)!));
     expect(Math.round((to - from) / 86_400_000)).toBe(7);
+  });
+
+  it("draws bookings and the leads-vs-bookings trend by the picked day, week or month", async () => {
+    const window = { from: "2026-07-01", to: "2026-08-01", bucket: "month" };
+    const booked = { booked: 2, completed: 0, no_show: 0, cancelled: 1, total_excluding_cancelled: 2 };
+    adminApiFetchMock.mockImplementation((path: string) => {
+      const body = path.includes("/reports/leads-over-time")
+        ? { window, series: [{ bucket_start: "2026-07-01", count: 3 }], totals: 3 }
+        : path.includes("/reports/bookings")
+          ? { window, series: [{ bucket_start: "2026-07-01", ...booked }], totals: booked }
+          : null;
+      return body
+        ? Promise.resolve(new Response(JSON.stringify(body), { status: 200 }))
+        : Promise.reject(new Error("boom"));
+    });
+    const html = renderToStaticMarkup(
+      await ClientReportsIndexPage({
+        params: Promise.resolve({ tenantId: "tenant-42" }),
+        searchParams: Promise.resolve({ bucket: "month" }),
+      })
+    );
+
+    expect(html).toContain("2 active bookings");
+    expect(html).toContain("1 cancelled");
+    expect(html).toContain("3 leads, 2 bookings");
+    // The cards whose data failed say so; nothing is made up for them.
+    expect(html).toMatch(/role="alert"/);
+    const paths = adminApiFetchMock.mock.calls.map((call) => call[0] as string);
+    for (const report of ["bookings", "leads-over-time"]) {
+      expect(paths.find((p) => p.includes(`/reports/${report}`))).toContain("bucket=month");
+    }
   });
 });
