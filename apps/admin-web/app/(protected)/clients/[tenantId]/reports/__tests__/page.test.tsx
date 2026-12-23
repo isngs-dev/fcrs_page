@@ -43,7 +43,6 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
 
     for (const report of [
       "leads-by-stage",
-      "win-loss",
       "funnel",
       "lead-sources",
       "agent-performance",
@@ -65,7 +64,6 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
       "leads-by-stage",
       "bookings",
       "funnel",
-      "win-loss",
       "lead-sources",
       "agent-performance",
       "recent-conversions",
@@ -73,6 +71,12 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     ]) {
       expect(html).toContain(`href="/clients/tenant-42/reports/${report}"`);
     }
+
+    // Owner, 2026-12-23: a platform admin has no Win / loss page, and none of its numbers.
+    expect(html).not.toContain("win-loss");
+    expect(calledPaths.some((p) => p.includes("win-loss"))).toBe(false);
+    expect(html).toContain(">Total leads<");
+    for (const label of ["Won", "Win rate", "Avg deal"]) expect(html).not.toContain(`>${label}<`);
 
     expect(html).not.toMatch(/score/i); // no lead score (owner, 2026-12-22)
 

@@ -19,13 +19,11 @@ import {
   ANALYTICS_RANGES,
   DEFAULT_BUCKET,
   DEFAULT_RANGE_KEY,
-  formatRate,
   getAnalyticsOverview,
   type AnalyticsRangeKey,
 } from "@/lib/analytics";
 import {
   getLeadsByStageReport,
-  getWinLossReport,
   getFunnelReport,
   getLeadSourcesReport,
   getAgentPerformanceReport,
@@ -41,7 +39,6 @@ import { LeadSourcesDonut } from "@/app/(protected)/reports/lead-sources/lead-so
 import { AgentPerformanceTable } from "@/app/(protected)/reports/agent-performance/agent-performance-table";
 import { RecentConversionsTable } from "@/app/(protected)/reports/recent-conversions/recent-conversions-table";
 import { AnalyticsCards } from "@/app/(protected)/analytics/analytics-cards";
-import { formatDealSize } from "@/app/(protected)/reports/reports-kpi-presentation";
 
 interface PageProps {
   params: Promise<{ tenantId: string }>;
@@ -59,7 +56,6 @@ function deepLinks(tenantId: string) {
     { href: `/clients/${tenantId}/reports/leads-by-stage`, title: "Leads by stage" },
     { href: `/clients/${tenantId}/reports/bookings`, title: "Bookings" },
     { href: `/clients/${tenantId}/reports/funnel`, title: "Conversion funnel" },
-    { href: `/clients/${tenantId}/reports/win-loss`, title: "Win / loss" },
     { href: `/clients/${tenantId}/reports/lead-sources`, title: "Lead sources" },
     { href: `/clients/${tenantId}/reports/agent-performance`, title: "Agent performance" },
     { href: `/clients/${tenantId}/reports/recent-conversions`, title: "Recent conversions" },
@@ -99,10 +95,9 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
   const rawRange = firstValue(resolvedSearchParams.range);
   const range = ALL_RANGE_KEYS.includes(rawRange ?? "") ? rawRange! : DEFAULT_RANGE_KEY;
 
-  const [stageResult, winLossResult, funnelResult, sourcesResult, agentResult, recentResult, membersResult, chatResult] =
+  const [stageResult, funnelResult, sourcesResult, agentResult, recentResult, membersResult, chatResult] =
     await Promise.all([
       getLeadsByStageReport({ range }, tenantId),
-      getWinLossReport({ range }, tenantId),
       getFunnelReport({ range }, tenantId),
       getLeadSourcesReport({ range }, tenantId),
       getAgentPerformanceReport({ range }, tenantId),
@@ -123,11 +118,6 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
 
   const totalLeads = stageResult.status === "ok" ? stageResult.data.total : null;
   const qualified = stageResult.status === "ok" ? (stageResult.data.stages["qualified"] ?? 0) : null;
-  const won = winLossResult.status === "ok" ? winLossResult.data.won.count : null;
-  const winRate = winLossResult.status === "ok" ? winLossResult.data.winRate : null;
-  const avgDealSize = winLossResult.status === "ok" ? winLossResult.data.won.avgDealSize : null;
-  const currency = winLossResult.status === "ok" ? winLossResult.data.currency : "USD";
-  const currencyConfigured = winLossResult.status === "ok" ? winLossResult.data.currencyConfigured : false;
 
   return (
     <div className="flex flex-1 flex-col gap-[18px] p-[22px] sm:p-[28px]">
@@ -144,12 +134,9 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
         <KpiTile label="Total leads" value={totalLeads === null ? "—" : totalLeads.toLocaleString()} />
         <KpiTile label="Qualified" value={qualified === null ? "—" : qualified.toLocaleString()} />
-        <KpiTile label="Won" value={won === null ? "—" : won.toLocaleString()} />
-        <KpiTile label="Win rate" value={winRate === null ? "No data" : formatRate(winRate)} />
-        <KpiTile label="Avg deal" value={formatDealSize(avgDealSize, currency, currencyConfigured)} />
       </div>
 
       <section className="flex flex-col gap-3" aria-labelledby="chatbot-heading">
