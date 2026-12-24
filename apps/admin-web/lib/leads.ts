@@ -200,7 +200,10 @@ export function buildLeadsQuery(params: LeadsQueryParams): string {
   const source = params.source?.trim();
   if (source && source.length <= 200) {
     query.set("source", source);
-    // The report counts converted leads too; without them the list would fall short of it.
+  }
+  // A source or dates mean the list was opened from a report, which counts converted leads
+  // too; without them the list would fall short of its number.
+  if (query.has("source") || query.has("from") || query.has("to")) {
     query.set("include_converted", "true");
   }
 

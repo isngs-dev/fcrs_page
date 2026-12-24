@@ -54,6 +54,7 @@ export function LeadsFilter({
 
   const source = currentParams?.get("source");
   // The dates came with the source from Reports, so they go with it.
+  const fromReport = Boolean(source || currentParams?.get("from") || currentParams?.get("to"));
   const noSource = new URLSearchParams(currentParams);
   for (const key of ["source", "from", "to", "page", "lead", "tab"]) noSource.delete(key);
 
@@ -66,13 +67,13 @@ export function LeadsFilter({
       {preservedParams.map(([key, value]) => (
         <input key={`${key}-${value}`} type="hidden" name={key} value={value} />
       ))}
-      {source ? (
+      {fromReport ? (
         <Link
           href={noSource.size ? `${basePath}?${noSource}` : basePath}
-          title="Show leads from every source"
+          title="Show all leads"
           className="inline-flex h-[38px] items-center gap-2 rounded-[10px] border border-border bg-secondary px-3 text-[13px] font-semibold text-[var(--ink-2)] hover:bg-accent"
         >
-          {`Captured from: ${sourceLabel(source)}`}
+          {source ? `Captured from: ${sourceLabel(source)}` : "Report dates only"}
           <span aria-hidden="true">×</span>
           <span className="sr-only">(remove)</span>
         </Link>

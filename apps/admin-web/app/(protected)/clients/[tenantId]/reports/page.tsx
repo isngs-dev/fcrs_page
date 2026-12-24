@@ -10,6 +10,7 @@
  * PLATFORM_ADMIN for the whole subtree.
  */
 import type { ReactNode } from "react";
+import Link from "next/link";
 import {
   ANALYTICS_RANGES,
   DEFAULT_BUCKET,
@@ -51,8 +52,9 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 
 const ALL_RANGE_KEYS: readonly string[] = ANALYTICS_RANGES.map((r) => r.key);
 
-function KpiTile({ label, value }: { label: string; value: string }) {
-  return (
+/** A headline number; with `href` the whole box opens the leads it counts. */
+function KpiTile({ label, value, href }: { label: string; value: string; href?: string }) {
+  const tile = (
     <SoftCard className="p-4">
       <div className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
         {label}
@@ -61,6 +63,16 @@ function KpiTile({ label, value }: { label: string; value: string }) {
         <div className="text-[30px] font-bold text-foreground">{value}</div>
       </div>
     </SoftCard>
+  );
+  return href ? (
+    <Link
+      href={href}
+      className="block rounded-[12px] no-underline transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+    >
+      {tile}
+    </Link>
+  ) : (
+    tile
   );
 }
 
@@ -129,6 +141,10 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
 
   const totalLeads = stageResult.status === "ok" ? stageResult.data.total : null;
   const qualified = stageResult.status === "ok" ? (stageResult.data.stages["qualified"] ?? 0) : null;
+  const leadsHref =
+    stageResult.status === "ok"
+      ? `/clients/${tenantId}/leads?${new URLSearchParams({ from: stageResult.data.window.from, to: stageResult.data.window.to })}`
+      : undefined;
 
   return (
     <div className="flex flex-1 flex-col gap-[18px] p-[22px] sm:p-[28px]">
@@ -143,8 +159,8 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
       </div>
 
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-        <KpiTile label="Total leads" value={totalLeads === null ? "—" : totalLeads.toLocaleString()} />
-        <KpiTile label="Qualified" value={qualified === null ? "—" : qualified.toLocaleString()} />
+        <KpiTile label="Total leads" value={totalLeads === null ? "—" : totalLeads.toLocaleString()} href={leadsHref} />
+        <KpiTile label="Qualified" value={qualified === null ? "—" : qualified.toLocaleString()} href={leadsHref && `${leadsHref}&stage=qualified`} />
       </div>
 
       <section className="flex flex-col gap-3" aria-labelledby="chatbot-heading">

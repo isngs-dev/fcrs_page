@@ -159,4 +159,22 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
       expect(paths.find((p) => p.includes(`/reports/${report}`))).toContain("bucket=month");
     }
   });
+
+  it("opens the counted leads from the Total leads and Qualified boxes", async () => {
+    const window = { from: "2026-11-24T00:00:00Z", to: "2026-12-24T00:00:00Z" };
+    adminApiFetchMock.mockImplementation((path: string) =>
+      path.includes("/reports/leads-by-stage")
+        ? Promise.resolve(new Response(JSON.stringify({ window, stages: { qualified: 9 }, total: 14 }), { status: 200 }))
+        : Promise.reject(new Error("boom"))
+    );
+    const html = renderToStaticMarkup(
+      await ClientReportsIndexPage({
+        params: Promise.resolve({ tenantId: "tenant-42" }),
+        searchParams: Promise.resolve({}),
+      })
+    );
+    const dates = "from=2026-11-24T00%3A00%3A00Z&amp;to=2026-12-24T00%3A00%3A00Z";
+    expect(html).toContain(`href="/clients/tenant-42/leads?${dates}"`);
+    expect(html).toContain(`href="/clients/tenant-42/leads?${dates}&amp;stage=qualified"`);
+  });
 });

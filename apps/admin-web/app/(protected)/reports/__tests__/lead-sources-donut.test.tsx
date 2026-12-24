@@ -55,3 +55,19 @@ describe("Lead sources open the leads that came through them", () => {
     expect(html).toContain('href="/leads?sort=name"');
   });
 });
+
+describe("Leads opened from a report's dates", () => {
+  it("counts converted leads like the report does, and shows a tag that clears the dates", () => {
+    expect(buildLeadsQuery({ page: 1, createdFrom: "2026-11-22" })).toContain("include_converted=true");
+    expect(buildLeadsQuery({ page: 1 })).not.toContain("include_converted");
+
+    const html = renderToStaticMarkup(
+      <LeadsFilter
+        currentStage="qualified"
+        currentParams={new URLSearchParams("stage=qualified&from=2026-11-22&to=2026-12-22")}
+      />
+    );
+    expect(html).toContain("Report dates only");
+    expect(html).toContain('href="/leads?stage=qualified"');
+  });
+});
