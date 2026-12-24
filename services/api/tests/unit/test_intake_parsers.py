@@ -202,11 +202,13 @@ def test_which_numbers_can_exist(e164: str, real: bool) -> None:
 
 
 @pytest.mark.parametrize(("payload", "texts"), [
-    ({"textConsent": "yes"}, True),
-    ({"text_consent": "on"}, True),
+    ({"smsConsent": "yes"}, True),
+    ({"sms_consent": "on"}, True),
+    ({"textConsent": "yes"}, False),  # sent by the old box that covered calls and texts
+    ({"text_consent": "on"}, False),
     ({"SMS consent": "Yes"}, True),
-    ({"textConsent": "no"}, False),
-    ({"textConsent": ""}, False),
+    ({"smsConsent": "no"}, False),
+    ({"smsConsent": ""}, False),
     ({"callConsent": "yes"}, False),  # a call answer alone never speaks for texts
     ({"Can we text or call you, do you agree?": "yes"}, False),  # only the agreed field name
 ])
@@ -215,7 +217,7 @@ def test_text_consent_is_its_own_answer(payload: dict[str, str], texts: bool) ->
 
 
 def test_the_text_answer_is_not_a_call_answer_or_a_form_answer() -> None:
-    lead = parsers.normalise({"textConsent": "yes", "email": "a@example.com"})
+    lead = parsers.normalise({"smsConsent": "yes", "textConsent": "yes", "email": "a@example.com"})
     assert (lead.call_consent, lead.answers) == (False, {})
 
 

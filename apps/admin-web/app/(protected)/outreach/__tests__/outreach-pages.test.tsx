@@ -352,7 +352,7 @@ describe("Lead intake page (A10)", () => {
     backend({
       "/admin/intake/config": {
         enabled: true, trusted_senders: ["facebookmail.com"], form_consent_wording: null,
-        call_consent_wording: null, meta_page_id: null, has_meta_page_token: false,
+        call_consent_wording: null, sms_consent_wording: "Text me. Reply STOP.", meta_page_id: null, has_meta_page_token: false,
         form_url: "https://api.example.com/public/intake/forms/tok", email_parse_url: "https://api.example.com/public/intake/email/tok2",
         meta_webhook_url: null,
       },
@@ -366,6 +366,7 @@ describe("Lead intake page (A10)", () => {
     const html = renderToStaticMarkup(await IntakePage());
     expect(html).toContain("https://api.example.com/public/intake/forms/tok");
     expect(html).toContain("Confirmation code 987654321");
+    expect(html).toContain("Text me. Reply STOP.");
     expect(html).toContain("No email or phone number");
     expect(html).not.toContain("Meta Lead Ads (direct)"); // platform app not configured
   });

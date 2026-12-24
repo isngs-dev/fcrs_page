@@ -41,6 +41,7 @@ from api.intake.parsers import (
     notification_text,
     real_number,
     trusted_sender,
+    wording_covers_texts,
 )
 from api.intake.service import receive
 
@@ -218,6 +219,7 @@ class IntakeConfigBody(BaseModel):
                                        max_length=10)
     form_consent_wording: str | None = Field(default=None, max_length=2000)
     call_consent_wording: str | None = Field(default=None, max_length=2000)
+    sms_consent_wording: str | None = Field(default=None, max_length=2000)
     meta_page_id: str | None = Field(default=None, max_length=40, pattern=r"^\d+$")
     meta_page_token: str | None = Field(default=None, max_length=1000)  # write-only; "" clears
 
@@ -237,6 +239,7 @@ def _config_out(config: repo.IntakeConfig, tenant_id: str) -> dict[str, Any]:
         "enabled": config.enabled, "trusted_senders": list(config.trusted_senders),
         "form_consent_wording": config.form_consent_wording,
         "call_consent_wording": config.call_consent_wording,
+        "sms_consent_wording": config.sms_consent_wording,
         "meta_page_id": config.meta_page_id, "has_meta_page_token": config.has_meta_page_token,
         "form_url": public_url(f"/public/intake/forms/{sign_intake(tenant_id, 'form')}"),
         "email_parse_url": public_url(f"/public/intake/email/{sign_intake(tenant_id, 'email')}"),
@@ -266,18 +269,24 @@ def _mount(r: APIRouter, admin: Callable[..., Any]) -> None:
         if not body.trusted_senders:
             raise ValidationError("Add at least one trusted sender domain.",
                                   code="INTAKE_CONFIG_INVALID")
+        sms_wording = (body.sms_consent_wording or "").strip() or None
+        if sms_wording and not wording_covers_texts(sms_wording):
+            raise ValidationError("The text-message wording must mention texts and STOP.",
+                                  code="SMS_WORDING_INVALID")
         db = request.app.state.db
         await repo.upsert_config(db, claims, page_token=body.meta_page_token, config=(
             repo.IntakeConfig(
                 enabled=body.enabled, trusted_senders=tuple(body.trusted_senders),
                 form_consent_wording=(body.form_consent_wording or "").strip() or None,
                 call_consent_wording=(body.call_consent_wording or "").strip() or None,
+                sms_consent_wording=sms_wording,
                 meta_page_id=body.meta_page_id or None)))
         await record_audit(db, claims, action="intake.config_updated",
                            target_type="tenant_lead_intake_configs", target_id=claims.tenant_id,
                            metadata={"page_token_changed": body.meta_page_token is not None,
                                      "call_consent_wording_set": bool(
-                                         body.call_consent_wording)},
+                                         body.call_consent_wording),
+                                     "sms_consent_wording_set": bool(sms_wording)},
                            actor_context=get_platform_admin_actor(request))
         return _config_out(await repo.get_config(db, claims), str(claims.tenant_id))
 

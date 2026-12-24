@@ -34,6 +34,7 @@ export function IntakeConfigForm({ config }: { config: IntakeConfig }) {
       trusted_senders: text("trusted_senders").split(/[\s,]+/).filter(Boolean),
       form_consent_wording: text("form_consent_wording") || null,
       call_consent_wording: text("call_consent_wording") || null,
+      sms_consent_wording: text("sms_consent_wording") || null,
       meta_page_id: text("meta_page_id") || null,
       ...(token ? { meta_page_token: token } : {}),
     });
@@ -64,9 +65,15 @@ export function IntakeConfigForm({ config }: { config: IntakeConfig }) {
       </Field>
       <Field
         label="Exact call-consent wording on your forms (optional)"
-        help="Only when this is filled in AND the person ticks the call box does Rebecca call them. A phone number alone is never permission to call. For texts too, the wording must mention texts and STOP, and the website form must send textConsent: yes. Leads from Facebook stay calls-only."
+        help="Only when this is filled in AND the person ticks the call box does Rebecca call them. A phone number alone is never permission to call."
       >
         <Textarea name="call_consent_wording" rows={3} maxLength={2000} defaultValue={config.callConsentWording ?? ""} className="text-[13px]" />
+      </Field>
+      <Field
+        label="Exact text-message wording on your website form (optional)"
+        help="The form needs a separate, unticked box just for texts, sent as smsConsent: yes. Only people who tick it get texts. The wording must mention texts and STOP. Leads from Facebook and the chat never get texts."
+      >
+        <Textarea name="sms_consent_wording" rows={3} maxLength={2000} defaultValue={config.smsConsentWording ?? ""} className="text-[13px]" />
       </Field>
       <Field label="Trusted notification senders" help="Only lead e-mails from these domains (with a valid signature) are accepted.">
         <Input name="trusted_senders" defaultValue={config.trustedSenders.join(", ")} />

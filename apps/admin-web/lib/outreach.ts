@@ -496,6 +496,7 @@ export interface IntakeConfig {
   trustedSenders: string[];
   formConsentWording: string | null;
   callConsentWording: string | null;
+  smsConsentWording: string | null;
   metaPageId: string | null;
   hasMetaPageToken: boolean;
   formUrl: string;

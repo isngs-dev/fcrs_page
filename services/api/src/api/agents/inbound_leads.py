@@ -10,7 +10,7 @@ from common.db import Database
 from common.errors import ConflictError, ValidationError
 
 from api.agents import memory, planner
-from api.agents.consent_wording import consent_record, with_texts
+from api.agents.consent_wording import consent_record
 from api.agents.outreach_repository import (
     bring_next_call_forward,
     cancel_channel_tasks,
@@ -117,7 +117,7 @@ async def handle_inbound_lead(db: Database, claims: AuthClaims, payload: dict[st
     if not settings.inbound_auto_enabled:
         return "AUTOMATION_OFF"
     channels: list[str] = payload.get("channels") or []
-    if not channels and not payload.get("no_calls"):
+    if not channels and not payload.get("no_calls") and not payload.get("consents"):
         return "NO_CHANNEL_CONSENT"
     lead = await get_lead(db, claims, payload["lead_id"])
     if lead is None:
@@ -162,7 +162,7 @@ async def handle_inbound_lead(db: Database, claims: AuthClaims, payload: dict[st
                                  "captured_at": payload.get("captured_at"),
                                  "form": payload.get("form")}}
                    for channel in channels]
-    for record in with_texts(records):  # "call or text" wording: text consent too (2026-12)
+    for record in records:
         await add_consent(
             db, claims, contact_id, channel=record["channel"], status="granted",
             basis=record["basis"], source=record["source"], wording=record.get("wording"),

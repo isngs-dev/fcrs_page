@@ -64,10 +64,14 @@ class GateResult:
 
 def consent_allows(channel: str, consent: Consent | None) -> bool:
     """A1 D5: the latest record decides. Calls need written consent, or express
-    consent the contact gave us directly (widget / email reply / on a call)."""
+    consent the contact gave us directly (widget / email reply / on a call). Texts (owner,
+    2026-12-24) need the website form's own texts-only box -- nothing else counts."""
     if consent is None or consent.status != "granted":
         return False
-    if channel not in ("call", "sms"):  # a text is a call under the TCPA: same consent
+    if channel == "sms":
+        return (consent.basis == "express_written_consent" and consent.source == "form"
+                and consent.evidence.get("box") == "texts")
+    if channel != "call":
         return True
     if consent.basis == "express_written_consent":
         return True
@@ -179,6 +183,11 @@ async def _decide(
         return _block("NO_CONSENT", channel=channel,
                       consent_status=consent.status if consent else None,
                       consent_basis=consent.basis if consent else None)
+
+    # A yes to texts is for the number typed with it, not one they gave us since.
+    if channel == "sms" and consent is not None and (
+            consent.evidence.get("number_ends") != (to_e164(contact.phone or "") or "")[-4:]):
+        return _block("NO_CONSENT", channel=channel, reason="other_number")
 
     tz_name = await get_contact_timezone(db, claims, contact_id)
     try:

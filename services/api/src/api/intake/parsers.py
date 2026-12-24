@@ -31,9 +31,11 @@ _CAMPAIGN = {"campaign", "campaign_name", "utm_campaign"}
 # Owner, 2026-11-24: the form's country-code picker, when it is sent apart from the number.
 _COUNTRY_CODE = {"country_code", "phone_country_code", "dial_code", "calling_code",
                  "country_calling_code", "phone_code", "country_dial_code", "isd_code"}
-# Owner, 2026-12-22: a website form whose box covers texts says so with its own field. Exact
-# names only: a form question that merely mentions texting is never read as consent.
-_TEXT_CONSENT = {"text_consent", "textconsent", "sms_consent", "smsconsent"}
+# Owner, 2026-12-24: the website form's texts-only box. Exact names only: a form question that
+# merely mentions texting is never read as consent.
+_TEXT_CONSENT = {"sms_consent", "smsconsent"}
+# What the old box for calls AND texts sent (2026-12-22): never consent to texts now.
+_OLD_TEXT_CONSENT = {"text_consent", "textconsent"}
 _CONSENT_YES = {*_YES, "on", "agree", "agreed", "i agree", "checked", "accepted"}
 
 
@@ -181,7 +183,7 @@ def _is_call_consent(key: str) -> bool:
 
 
 def wording_covers_texts(wording: str | None) -> bool:
-    """The client's saved call wording also asks for texts and names the way out (STOP)."""
+    """The client's saved text wording asks for texts and names the way out (STOP)."""
     return bool(wording and re.search(r"\b(?:texts?|sms)\b", wording, re.I)
                 and re.search(r"\bstop\b", wording, re.I))
 
@@ -208,6 +210,8 @@ def normalise(fields: dict[str, str]) -> Normalised:
         canonical = _EXTRA_ALIASES.get(key) or _ALIASES.get(key)
         if key in _TEXT_CONSENT:
             out.text_consent = out.text_consent or value.lower() in _CONSENT_YES
+        elif key in _OLD_TEXT_CONSENT:
+            continue
         elif _is_call_consent(key):
             out.call_consent = out.call_consent or value.lower() in _CONSENT_YES
         elif key in _SUBMISSION:

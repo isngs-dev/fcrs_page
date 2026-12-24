@@ -9,15 +9,14 @@
  */
 import { getOutreachConsent } from "./session";
 
-export const CHANNEL_CONSENT_VERSION = "2026-12-a";
+export const CHANNEL_CONSENT_VERSION = "2026-12-b";
 export const EMAIL_CONSENT_TEXT =
   "Email me about my enquiry, including follow-ups. I can unsubscribe at any time.";
-// 2026-12-a: "call or text" -- the server records text consent from this box too.
+// 2026-12-b: calls only -- texts have their own box on the website form.
 export const CALL_CONSENT_TEXT =
-  "You may call or text me at the number I provided about my enquiry, including with " +
-  "automated technology and an AI assistant (up to 2 texts per enquiry; msg & data rates " +
-  "may apply; reply STOP to opt out). Consent is not a condition of purchase; I can say " +
-  "stop at any time.";
+  "You may call me at the number I provided about my enquiry, including with " +
+  "automated technology and an AI assistant. Consent is not a condition of purchase; " +
+  "I can say stop at any time.";
 
 export interface ChannelConsentOffer {
   email: boolean;

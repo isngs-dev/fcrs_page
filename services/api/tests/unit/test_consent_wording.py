@@ -3,6 +3,7 @@ wording always comes from the server's registry for the version shown."""
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from common.errors import ValidationError
@@ -60,55 +61,35 @@ def test_widget_mirror_matches_server_wording() -> None:
         assert WORDING[CURRENT_VERSION][channel] in text
 
 
-# -- Texts (owner, 2026-12-15): "call or text" wording covers SMS too --------------------------
+# -- Texts (owner, 2026-12-24): only the website form's own texts-only box gives consent ------
 
 
-def test_the_current_wording_asks_for_calls_and_texts() -> None:
+def test_the_chat_and_the_widget_ask_about_calls_only() -> None:
     from api.orchestrator.identity_capture import CHAT_EMAIL_CONSENT_VERSION, PHONE_ASK
 
     for version in (CURRENT_VERSION, CHAT_EMAIL_CONSENT_VERSION):
-        wording = WORDING[version]
-        assert wording["sms"] == wording["call"]  # one disclosure, both channels
-        assert "call or text" in wording["call"]
-        assert "rates may apply" in wording["call"] and "STOP" in wording["call"]
-    assert WORDING[CHAT_EMAIL_CONSENT_VERSION]["sms"] == PHONE_ASK
+        assert "sms" not in WORDING[version]
+        assert "text" not in WORDING[version]["call"].lower()
+    assert WORDING[CHAT_EMAIL_CONSENT_VERSION]["call"] == PHONE_ASK
 
 
-def test_call_consent_under_call_or_text_wording_adds_text_consent() -> None:
-    from api.agents.consent_wording import with_texts
-
-    call = {**consent_record("call", CURRENT_VERSION), "source": "widget", "evidence": {"x": 1}}
-    email = {**consent_record("email", CURRENT_VERSION), "source": "widget", "evidence": {}}
-    records = with_texts([email, call])
-    assert [r["channel"] for r in records] == ["email", "call", "sms"]
-    sms = records[2]
-    assert sms["basis"] == call["basis"] and sms["evidence"] == {"x": 1}
-    assert sms["wording"] == WORDING[CURRENT_VERSION]["sms"]
-    assert sms["wording_version"] == CURRENT_VERSION
-
-
-def test_older_call_only_wording_never_becomes_text_consent() -> None:
-    from api.agents.consent_wording import with_texts
-
-    for version in ("2026-10-a", "chat-2026-10-a"):
-        call = {**consent_record("call", version), "source": "widget", "evidence": {}}
-        assert [r["channel"] for r in with_texts([call])] == ["call"]
-    # A website form's own wording (no registry version) stays as it is.
-    form = {"channel": "call", "basis": "express_written_consent", "source": "form",
-            "wording": "Call me.", "wording_version": None, "evidence": {}}
-    assert with_texts([form]) == [form]
-
-
-def test_texts_need_the_same_consent_as_calls() -> None:
+@pytest.mark.parametrize(("change", "allowed"), [
+    ({}, True),
+    ({"evidence": {}}, False),  # the old box that covered calls and texts together
+    ({"source": "widget"}, False),
+    ({"source": "admin_form"}, False),
+    ({"basis": "express_consent"}, False),
+    ({"status": "revoked"}, False),
+])
+def test_only_the_forms_texts_only_box_allows_texts(change: dict[str, Any],
+                                                    allowed: bool) -> None:
     from api.agents.compliance import consent_allows
     from api.agents.repository import Consent
 
-    def given(basis: str, source: str) -> Consent:
-        return Consent(consent_id="c", contact_id="k", channel="sms", status="granted",
-                       basis=basis, source=source, wording=None, wording_version=None,
-                       evidence={}, recorded_by=None, recorded_at=datetime.now(UTC))
-
-    assert consent_allows("sms", given("express_written_consent", "form"))
-    assert consent_allows("sms", given("express_consent", "widget"))
-    assert not consent_allows("sms", given("express_consent", "csv"))
+    values: dict[str, Any] = {
+        "consent_id": "c", "contact_id": "k", "channel": "sms", "status": "granted",
+        "basis": "express_written_consent", "source": "form", "wording": None,
+        "wording_version": None, "evidence": {"box": "texts"}, "recorded_by": None,
+        "recorded_at": datetime.now(UTC), **change}
+    assert consent_allows("sms", Consent(**values)) is allowed
     assert not consent_allows("sms", None)

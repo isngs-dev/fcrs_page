@@ -241,7 +241,8 @@ async def test_gate_texts_follow_the_call_rules(db: Database) -> None:
     await upsert_agent_settings(db, a, AgentSettings(enabled_channels=("call", "email", "sms")))
     assert (await _gate(db, a, contact_id, "sms")).code == "NO_CONSENT"  # call consent isn't it
     await add_consent(db, a, contact_id, channel="sms", status="granted",
-                      basis="express_written_consent", source="widget")
+                      basis="express_written_consent", source="form",
+                      evidence={"box": "texts", "number_ends": "3553"})
     assert (await _gate(db, a, contact_id, "sms")).ok
     night = await _gate(db, a, contact_id, "sms", datetime(2026, 10, 15, 6, 0, tzinfo=UTC))
     assert night.code == "OUTSIDE_CALLING_WINDOW"
@@ -254,7 +255,8 @@ async def test_gate_texts_follow_the_call_rules(db: Database) -> None:
     assert (await _gate(db, a, contact_id, "sms")).code == "CONTACT_SUPPRESSED"
     other = await _contact(db, a, email="t@y.com", phone="2025550100")
     await add_consent(db, a, other, channel="sms", status="granted",
-                      basis="express_written_consent", source="widget")
+                      basis="express_written_consent", source="form",
+                      evidence={"box": "texts", "number_ends": "0100"})
     await add_suppression(db, a, channel="sms", value="2025550100", reason="stop", source="sms")
     assert (await _gate(db, a, other, "sms")).code == "CONTACT_SUPPRESSED"
 

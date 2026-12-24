@@ -12,9 +12,9 @@ from typing import Any
 from common.errors import ValidationError
 from pydantic import BaseModel, Field
 
-CURRENT_VERSION = "2026-12-a"
+CURRENT_VERSION = "2026-12-b"
 
-# Owner 2026-12-15: texts after Rebecca's call and an hour before the meeting (sms_agent).
+# 2026-12-15 to 2026-12-24: one box / disclosure for calls and texts.
 _WIDGET_CALL_OR_TEXT = (
     "You may call or text me at the number I provided about my enquiry, including with "
     "automated technology and an AI assistant (up to 2 texts per enquiry; msg & data rates "
@@ -43,8 +43,8 @@ WORDING: dict[str, dict[str, str]] = {
                  "you about your enquiry, including with our AI assistant, and you can ask us "
                  "to stop anytime."),
     },
-    # Owner 2026-12-15: "call or text" -- the one box / disclosure now covers texts too
-    # (``with_texts``). Older versions never become text consent.
+    # "call or text" (2026-12-15). Kept as the proof of what was shown; it no longer allows
+    # texts: carriers want a box of its own for them (compliance.consent_allows).
     "2026-12-a": {
         "email": "Email me about my enquiry, including follow-ups. I can unsubscribe at any time.",
         "call": _WIDGET_CALL_OR_TEXT,
@@ -53,13 +53,26 @@ WORDING: dict[str, dict[str, str]] = {
     "chat-2026-12-a": {
         "email": ("Typed their email in the chat after the assistant asked for the best email "
                   "so the team could follow up about their enquiry."),
-        # Must equal orchestrator.identity_capture.PHONE_ASK (the exact disclosure shown).
         "call": _CHAT_CALL_OR_TEXT,
         "sms": _CHAT_CALL_OR_TEXT,
     },
+    # Owner 2026-12-24: calls only again -- texts are asked for on the website form alone.
+    "2026-12-b": {
+        "email": "Email me about my enquiry, including follow-ups. I can unsubscribe at any time.",
+        "call": ("You may call me at the number I provided about my enquiry, including with "
+                 "automated technology and an AI assistant. Consent is not a condition of "
+                 "purchase; I can say stop at any time."),
+    },
+    "chat-2026-12-b": {
+        "email": ("Typed their email in the chat after the assistant asked for the best email "
+                  "so the team could follow up about their enquiry."),
+        # Must equal orchestrator.identity_capture.PHONE_ASK (the exact disclosure shown).
+        "call": ("And what's the best number to reach you? If you share it, our team may call "
+                 "you about your enquiry, including with our AI assistant, and you can ask us "
+                 "to stop anytime."),
+    },
 }
-BASIS = {"email": "express_consent", "call": "express_written_consent",
-         "sms": "express_written_consent"}
+BASIS = {"email": "express_consent", "call": "express_written_consent"}
 
 
 class ChannelConsentsIn(BaseModel):
@@ -87,17 +100,6 @@ def widget_consent(channel: str, version: str, **evidence: Any) -> dict[str, Any
     of ``inbound_lead_created``): the server's wording for the version, never the client's.
     Explicit evidence means "ring now", like a website form (owner, 2026-11-20)."""
     return {**consent_record(channel, version), "source": "widget", "evidence": evidence}
-
-
-def with_texts(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Call consent given under a "call or text" wording (2026-12) is text consent too: one
-    more record, same basis and evidence. Any other wording stays call-only."""
-    out = list(records)
-    for record in records:
-        sms = WORDING.get(record.get("wording_version") or "", {}).get("sms")
-        if record["channel"] == "call" and sms:
-            out.append({**record, "channel": "sms", "wording": sms})
-    return out
 
 
 def consent_record(channel: str, version: str) -> dict[str, Any]:

@@ -606,11 +606,9 @@ async def test_filling_the_form_again_with_the_call_box_ticked_rings_the_waiting
     assert (await calls(b))[0] == later  # tenant B's waiting call is its own
 
 
-_TEXT_WORDING = ("Acme Roofing may call or text me at this number about my enquiry, including with "
-                 "an AI assistant (up to 2 texts; msg & data rates may apply; reply STOP to opt "
-                 "out). Not a condition of purchase.")
-_TICKED = {"name": "Ana Ruiz", "email": "ana@example.com", "phone": "(415) 555-0100",
-           "callConsent": "yes"}
+_SMS_WORDING = ("I agree to receive marketing and appointment text messages from Acme Roofing at the "
+                "number above. Reply STOP to opt out. Reply HELP for help.")
+_PERSON = {"name": "Ana Ruiz", "email": "ana@example.com", "phone": "(415) 555-0100"}
 
 
 async def _consented(env: dict[str, Any], tenant: str) -> dict[str, Any]:
@@ -619,62 +617,92 @@ async def _consented(env: dict[str, Any], tenant: str) -> dict[str, Any]:
         "WHERE tenant_id = $1", tenant)}
 
 
-async def test_a_form_whose_box_covers_texts_gives_text_consent(env: dict[str, Any]) -> None:
-    from api.agents.compliance import consent_allows
-    from api.agents.repository import latest_consent
+async def _text_gate(env: dict[str, Any], tenant: str, contact_id: str) -> str | None:
+    """What the send-time check says (hours aside: any code but NO_CONSENT is past consent)."""
+    from api.agents.compliance import check
+    from api.agents.repository import start_run
 
+    db, claims = env["db"], _claims(tenant)
+    await upsert_agent_settings(db, claims, AgentSettings(enabled_channels=("call", "sms")))
+    run_id = await start_run(db, claims, agent="orchestrator")
+    return (await check(db, claims, contact_id=contact_id, channel="sms", run_id=run_id,
+                        now=datetime.now(UTC), purpose="reminder")).code
+
+
+@pytest.mark.parametrize("person", [_PERSON, {k: _PERSON[k] for k in ("name", "phone")}])
+async def test_the_texts_only_box_gives_text_consent_and_nothing_else(
+    env: dict[str, Any], person: dict[str, str],
+) -> None:
     db, a, b = env["db"], env["a"], env["b"]
-    assert (await _config(env, a, call_consent_wording=_TEXT_WORDING)).status_code == 200
-    r = await _form(env, a, **_TICKED, textConsent="yes", submission_id="x-1", form="Roof quote")
+    r = await _config(env, a, sms_consent_wording=_SMS_WORDING)
+    assert (r.status_code, r.json()["sms_consent_wording"]) == (200, _SMS_WORDING)
+    r = await _form(env, a, **person, smsConsent="yes", submission_id="x-1", form="Roof quote")
     assert r.json() == {"status": "accepted"}
     await dispatch.dispatch_events(db, limit=10)
     given = await _consented(env, a)
-    assert set(given) == {"email", "call", "sms"}
+    assert set(given) == ({"email", "sms"} if "email" in person else {"sms"})  # never calls
     sms = given["sms"]
     assert (sms["status"], sms["basis"], sms["source"], sms["wording"]) == (
-        "granted", "express_written_consent", "form", _TEXT_WORDING)
-    assert sms["evidence"]["answer"] == "yes" and sms["evidence"]["form"] == "Roof quote"
-    contact_id = await db.fetchval("SELECT contact_id FROM contacts WHERE tenant_id = $1", a)
-    assert consent_allows("sms", await latest_consent(db, _claims(a), contact_id, "sms"))
-    # Still rung right away, and nothing about it exists for another client.
+        "granted", "express_written_consent", "form", _SMS_WORDING)
+    assert (sms["evidence"]["box"], sms["evidence"]["number_ends"]) == ("texts", "0100")
     assert await db.fetchval("SELECT count(*) FROM outreach_tasks WHERE tenant_id = $1 "
-                             "AND channel = 'call'", a) > 0
-    assert await latest_consent(db, _claims(b), contact_id, "sms") is None
+                             "AND channel = 'call'", a) == 0
+    contact_id = await db.fetchval("SELECT contact_id FROM contacts WHERE tenant_id = $1", a)
+    assert await _text_gate(env, a, contact_id) != "NO_CONSENT"
+    # Nothing about it exists for another client.
+    assert await _text_gate(env, b, contact_id) == "CONTACT_NOT_FOUND"
     assert await _consented(env, b) == {}
+    assert (await env["client"].get("/admin/intake/config", cookies=_cookie(b))
+            ).json()["sms_consent_wording"] is None
+
+
+async def test_text_consent_is_only_for_the_number_typed_with_it(env: dict[str, Any]) -> None:
+    db, a = env["db"], env["a"]
+    await _config(env, a, sms_consent_wording=_SMS_WORDING, call_consent_wording=_CALL_WORDING)
+    await _form(env, a, **_PERSON, smsConsent="yes", submission_id="n-1")
+    await dispatch.dispatch_events(db, limit=10)
+    await _form(env, a, **{**_PERSON, "phone": "(415) 555-0199"}, callConsent="yes",
+                submission_id="n-2")  # a new number, for calls only
+    await dispatch.dispatch_events(db, limit=10)
+    contact_id = await db.fetchval("SELECT contact_id FROM contacts WHERE tenant_id = $1", a)
+    assert await _text_gate(env, a, contact_id) == "NO_CONSENT"
 
 
 @pytest.mark.parametrize(("wording", "fields"), [
-    (_TEXT_WORDING, {}),  # the page is still the old calls-only one
-    (_TEXT_WORDING, {"textConsent": "no"}),
-    (_CALL_WORDING, {"textConsent": "yes"}),  # the saved proof doesn't mention texts
+    (_SMS_WORDING, {}),  # the box left empty
+    (_SMS_WORDING, {"smsConsent": "no"}),
+    (_SMS_WORDING, {"textConsent": "yes"}),  # the old box: calls and texts together
+    (None, {"smsConsent": "yes"}),  # no saved proof of what the box says
 ])
-async def test_without_every_proof_a_form_lead_is_calls_only(
-    env: dict[str, Any], wording: str, fields: dict[str, str],
+async def test_without_every_proof_a_form_lead_gets_no_texts(
+    env: dict[str, Any], wording: str | None, fields: dict[str, str],
 ) -> None:
     a = env["a"]
-    await _config(env, a, call_consent_wording=wording)
-    r = await _form(env, a, **_TICKED, **fields, submission_id="x-2")
+    await _config(env, a, call_consent_wording=_CALL_WORDING, sms_consent_wording=wording)
+    r = await _form(env, a, **_PERSON, callConsent="yes", **fields, submission_id="x-2")
     assert r.json() == {"status": "accepted"}  # the lead itself is never lost over it
     await dispatch.dispatch_events(env["db"], limit=10)
     assert set(await _consented(env, a)) == {"email", "call"}
 
 
-async def test_the_text_answer_needs_the_call_box_too(env: dict[str, Any]) -> None:
+async def test_a_text_wording_without_texts_and_stop_is_refused(env: dict[str, Any]) -> None:
     a = env["a"]
-    await _config(env, a, call_consent_wording=_TEXT_WORDING)
-    await _form(env, a, **{**_TICKED, "callConsent": "no"}, textConsent="yes", submission_id="x-3")
-    await dispatch.dispatch_events(env["db"], limit=10)
-    assert set(await _consented(env, a)) == {"email"}
+    for wording in ("Call me about my enquiry. Reply STOP.", "You may text me."):
+        r = await _config(env, a, sms_consent_wording=wording)
+        assert (r.status_code, r.json()["error_code"]) == (422, "SMS_WORDING_INVALID")
+    assert (await env["client"].put(
+        "/admin/intake/config", cookies=_cookie(a, Role.CLIENT_AGENT),
+        json={"sms_consent_wording": _SMS_WORDING})).status_code == 403
 
 
 async def test_a_facebook_lead_never_gets_text_consent_from_the_websites_wording(
     env: dict[str, Any],
 ) -> None:
     a = env["a"]
-    await _config(env, a, call_consent_wording=_TEXT_WORDING)
+    await _config(env, a, call_consent_wording=_CALL_WORDING, sms_consent_wording=_SMS_WORDING)
     raw = _notification(body=("Full name: Jane Doe\nEmail: jane@example.com\n"
                               "Phone number: (202) 555-0123\ncall_consent: Yes\n"
-                              "text_consent: Yes\n"))
+                              "sms_consent: Yes\n"))
     r = await _parse(env, a, raw, dkim="{@facebookmail.com : pass}")
     assert r.json() == {"status": "accepted"}
     await dispatch.dispatch_events(env["db"], limit=10)

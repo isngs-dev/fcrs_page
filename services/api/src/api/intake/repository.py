@@ -29,6 +29,7 @@ class IntakeConfig:
     trusted_senders: tuple[str, ...] = DEFAULT_TRUSTED
     form_consent_wording: str | None = None
     call_consent_wording: str | None = None
+    sms_consent_wording: str | None = None
     meta_page_id: str | None = None
     has_meta_page_token: bool = False
 
@@ -55,7 +56,8 @@ async def get_config(db: Database, claims: AuthClaims) -> IntakeConfig:
     _reject_global(claims)
     row = await db.fetchrow(
         "SELECT enabled, trusted_senders, form_consent_wording, call_consent_wording, "
-        "meta_page_id, meta_page_token_ciphertext IS NOT NULL AS has_meta_page_token "
+        "sms_consent_wording, meta_page_id, "
+        "meta_page_token_ciphertext IS NOT NULL AS has_meta_page_token "
         "FROM tenant_lead_intake_configs WHERE tenant_id = $1", claims.tenant_id)
     if row is None:
         return IntakeConfig()
@@ -84,11 +86,13 @@ async def upsert_config(db: Database, claims: AuthClaims, *, config: IntakeConfi
         await conn.execute(
             "INSERT INTO tenant_lead_intake_configs (tenant_id, enabled, trusted_senders, "
             "form_consent_wording, call_consent_wording, meta_page_id, "
-            "meta_page_token_ciphertext, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) "
+            "meta_page_token_ciphertext, updated_by, sms_consent_wording) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10) "
             "ON CONFLICT (tenant_id) DO UPDATE SET enabled = EXCLUDED.enabled, "
             "trusted_senders = EXCLUDED.trusted_senders, "
             "form_consent_wording = EXCLUDED.form_consent_wording, "
             "call_consent_wording = EXCLUDED.call_consent_wording, "
+            "sms_consent_wording = EXCLUDED.sms_consent_wording, "
             "meta_page_id = EXCLUDED.meta_page_id, "
             "meta_page_token_ciphertext = CASE WHEN $9 THEN EXCLUDED.meta_page_token_ciphertext "
             "ELSE tenant_lead_intake_configs.meta_page_token_ciphertext END, "
@@ -96,6 +100,7 @@ async def upsert_config(db: Database, claims: AuthClaims, *, config: IntakeConfi
             claims.tenant_id, config.enabled, list(config.trusted_senders),
             config.form_consent_wording, config.call_consent_wording, config.meta_page_id,
             ciphertext, claims.subject, page_token is not None,
+            config.sms_consent_wording,
         )
 
 

@@ -50,7 +50,7 @@ async def inbound_lead_created(
     """A4 H6: a widget lead ticked channel consent -> the agents take it from here.
     ``consents`` (A10): explicit evidence from a form instead of a widget wording version.
     ``no_calls``: they asked not to be phoned (chat "just email me")."""
-    if not channels and not no_calls:
+    if not channels and not no_calls and not consents:  # consents: a texts-only yes
         return
     try:
         await emit(db, claims, "inbound_lead_created", {

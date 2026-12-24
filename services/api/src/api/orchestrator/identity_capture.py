@@ -51,17 +51,16 @@ EMAIL_ONLY_INTENT = "email_only"  # "just email me": no number asked for after t
 ASK_EMAIL_INTENT = "ask_email"  # our own email ask, after their first answered question
 # A number typed right after a bot message with one of these intents is AI-call consent.
 PHONE_ASK_INTENTS = (ASK_PHONE_INTENT, WRAP_UP_PHONE_INTENT)
-CHAT_EMAIL_CONSENT_VERSION = "chat-2026-12-a"  # see api.agents.consent_wording
+CHAT_EMAIL_CONSENT_VERSION = "chat-2026-12-b"  # see api.agents.consent_wording
 
 ASK_NAME_REPLY = "Hi there! Before we dive in, may I have your name?"
 # The call-consent disclosure: code-owned and exact (the model never writes it).
-# Stored as the consent wording (agents.consent_wording, chat-2026-12-a "call" and "sms") --
-# a number shared right after this is AI-call and text consent (A1 D5); one shared
-# without it is saved but is NOT consent.
-PHONE_ASK = ("And what's the best number to reach you? If you share it, our team may call or "
-             "text you about your enquiry, including with our AI assistant (up to 2 texts; "
-             "msg & data rates may apply; reply STOP to opt out), and you can ask us to stop "
-             "anytime.")
+# Stored as the consent wording (agents.consent_wording, chat-2026-12-b "call") -- a number
+# shared right after this is AI-call consent (A1 D5), never text consent (owner, 2026-12-24);
+# one shared without it is saved but is NOT consent.
+PHONE_ASK = ("And what's the best number to reach you? If you share it, our team may call "
+             "you about your enquiry, including with our AI assistant, and you can ask us "
+             "to stop anytime.")
 # Added by code (once) to the answer of their first real question (2026-11-04: a whole chat
 # went by without the model asking). Same promise as the chat email consent wording.
 EMAIL_ASK = ("Our team can follow up with more details on this. What's the best email to "

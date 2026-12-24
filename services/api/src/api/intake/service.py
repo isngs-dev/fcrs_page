@@ -13,6 +13,7 @@ from common.auth import AuthClaims
 from common.db import Database
 from common.errors import ValidationError
 from common.logging import get_logger
+from common.phone import to_e164
 
 from api.agents import hooks as agent_hooks
 from api.agents.imports import check_row
@@ -30,7 +31,6 @@ from api.intake.parsers import (
     infer_timezone,
     normalise,
     phone_country,
-    wording_covers_texts,
 )
 from api.leads.repository import add_activity, create_lead, update_lead_phone
 from api.scheduling.reminder_repository import create_reminder_jobs
@@ -81,9 +81,9 @@ def _consents(lead: Normalised, *, source: str, intake_id: str, email: str | Non
               phone: str | None, config: repo.IntakeConfig, now: datetime
               ) -> list[dict[str, Any]]:
     """I3: the submission is email permission; AI calls only with a yes to the exact
-    call-consent wording the client's form shows. Texts (owner, 2026-12-22) need more: the
-    website form's own text answer AND a saved wording that covers texts -- the wording is
-    shared with Meta leads, whose form may never have mentioned them."""
+    call-consent wording the client's form shows. Texts (owner, 2026-12-24): only a yes to the
+    website form's own texts-only box, with its wording saved -- calls and texts never imply
+    each other, and Facebook leads never get texts."""
     origin = "meta" if source.startswith("meta") else "form"
     evidence = {"intake_id": intake_id, "source": source, "form": lead.form,
                 "campaign": lead.campaign, "submitted_at": now.isoformat()}
@@ -98,12 +98,16 @@ def _consents(lead: Normalised, *, source: str, intake_id: str, email: str | Non
         given.append({
             "channel": "call", "basis": "express_written_consent", "source": origin,
             "wording": config.call_consent_wording, "evidence": {**evidence, "answer": "yes"}})
-        if lead.text_consent and source == "web_form":
-            if wording_covers_texts(config.call_consent_wording):
-                given.append({**given[-1], "channel": "sms"})
-            else:
-                _log.warning("form asked for texts but the saved wording doesn't cover them",
-                             extra={"event": "intake_text_wording_missing"})
+    if lead.text_consent and phone and source == "web_form":
+        if config.sms_consent_wording:
+            given.append({
+                "channel": "sms", "basis": "express_written_consent", "source": origin,
+                "wording": config.sms_consent_wording,
+                "evidence": {**evidence, "answer": "yes", "box": "texts",
+                             "number_ends": (to_e164(phone) or "")[-4:]}})
+        else:
+            _log.warning("form asked for texts but its wording isn't saved",
+                         extra={"event": "intake_text_wording_missing"})
     return given
 
 

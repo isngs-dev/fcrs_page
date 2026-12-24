@@ -132,7 +132,8 @@ async def _contact(db: Database, tenant: str, *, texts: bool = True) -> tuple[st
                       basis="express_written_consent", source="widget")
     if texts:
         await add_consent(db, claims, contact_id, channel="sms", status="granted",
-                          basis="express_written_consent", source="widget")
+                          basis="express_written_consent", source="form",
+                          evidence={"box": "texts", "number_ends": _PHONE[-4:]})
     return contact_id, lead_id
 
 
