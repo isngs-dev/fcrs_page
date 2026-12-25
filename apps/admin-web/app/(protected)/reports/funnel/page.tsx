@@ -6,8 +6,7 @@
  */
 import Link from "next/link";
 import { requireAnyRole } from "@/lib/auth";
-import { ANALYTICS_RANGES, DEFAULT_RANGE_KEY } from "@/lib/analytics";
-import { getFunnelReport, resolveReportQuery } from "@/lib/reports";
+import { getFunnelReport, resolveReportDates, resolveReportQuery } from "@/lib/reports";
 import { ReportRange } from "@/app/(protected)/reports/report-range";
 import { DownloadCsvLink } from "@/app/(protected)/reports/download-csv-link";
 import { FunnelSteps } from "@/app/(protected)/reports/funnel/funnel-steps";
@@ -16,21 +15,13 @@ interface PageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
-function firstValue(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-const ALL_RANGE_KEYS: readonly string[] = ANALYTICS_RANGES.map((r) => r.key);
-
 export default async function FunnelReportPage({ searchParams }: PageProps) {
   await requireAnyRole("CLIENT_ADMIN", "CLIENT_AGENT");
 
-  const params = await searchParams;
-  const rawRange = firstValue(params.range);
-  const range = ALL_RANGE_KEYS.includes(rawRange ?? "") ? rawRange! : DEFAULT_RANGE_KEY;
+  const dates = resolveReportDates(await searchParams);
 
-  const result = await getFunnelReport({ range });
-  const csvQuery = resolveReportQuery({ range });
+  const result = await getFunnelReport(dates.window);
+  const csvQuery = resolveReportQuery(dates.window);
 
   return (
     <div className="flex flex-1 flex-col gap-[18px] p-[22px] sm:p-[28px]">
@@ -40,9 +31,9 @@ export default async function FunnelReportPage({ searchParams }: PageProps) {
 
       <div className="flex flex-wrap items-center gap-3.5">
         <h1 className="text-xl font-bold text-[var(--foreground)]">Conversion funnel</h1>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex flex-wrap items-end gap-3">
           <DownloadCsvLink report="funnel" query={csvQuery} />
-          <ReportRange basePath="/reports/funnel" currentRange={range} />
+          <ReportRange basePath="/reports/funnel" dates={dates} />
         </div>
       </div>
 

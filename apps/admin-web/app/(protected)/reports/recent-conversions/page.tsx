@@ -4,8 +4,7 @@
  */
 import Link from "next/link";
 import { requireAnyRole } from "@/lib/auth";
-import { ANALYTICS_RANGES, DEFAULT_RANGE_KEY } from "@/lib/analytics";
-import { getRecentConversionsReport, resolveReportQuery } from "@/lib/reports";
+import { getRecentConversionsReport, resolveReportDates, resolveReportQuery } from "@/lib/reports";
 import { ReportRange } from "@/app/(protected)/reports/report-range";
 import { DownloadCsvLink } from "@/app/(protected)/reports/download-csv-link";
 import { RecentConversionsTable } from "@/app/(protected)/reports/recent-conversions/recent-conversions-table";
@@ -14,21 +13,13 @@ interface PageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
-function firstValue(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-const ALL_RANGE_KEYS: readonly string[] = ANALYTICS_RANGES.map((r) => r.key);
-
 export default async function RecentConversionsPage({ searchParams }: PageProps) {
   await requireAnyRole("CLIENT_ADMIN", "CLIENT_AGENT");
 
-  const params = await searchParams;
-  const rawRange = firstValue(params.range);
-  const range = ALL_RANGE_KEYS.includes(rawRange ?? "") ? rawRange! : DEFAULT_RANGE_KEY;
+  const dates = resolveReportDates(await searchParams);
 
-  const result = await getRecentConversionsReport({ range });
-  const csvQuery = resolveReportQuery({ range });
+  const result = await getRecentConversionsReport(dates.window);
+  const csvQuery = resolveReportQuery(dates.window);
 
   return (
     <div className="flex flex-1 flex-col gap-[18px] p-[22px] sm:p-[28px]">
@@ -38,9 +29,9 @@ export default async function RecentConversionsPage({ searchParams }: PageProps)
 
       <div className="flex flex-wrap items-center gap-3.5">
         <h1 className="text-xl font-bold text-[var(--foreground)]">Recent conversions</h1>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex flex-wrap items-end gap-3">
           <DownloadCsvLink report="recent-conversions" query={csvQuery} />
-          <ReportRange basePath="/reports/recent-conversions" currentRange={range} />
+          <ReportRange basePath="/reports/recent-conversions" dates={dates} />
         </div>
       </div>
 

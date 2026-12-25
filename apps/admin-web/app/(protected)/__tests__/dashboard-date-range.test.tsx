@@ -43,6 +43,10 @@ describe("Responses over time -- date range", () => {
     expect(html).toMatch(/<input type="date"[^>]*name="to" value="2026-12-14"/);
   });
 
+  it("has no Day/Week switch (owner, 2026-12-25)", () => {
+    expect(html).not.toMatch(/name="bucket"|type="radio"/);
+  });
+
   it("draws one bar per day of the week, empty days included, labelled in UTC", () => {
     expect(html.match(/answered, \d+ escalated/g)).toHaveLength(7);
     expect(html).toContain("Dec 8");

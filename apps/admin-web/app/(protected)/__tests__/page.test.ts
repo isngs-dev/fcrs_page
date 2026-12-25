@@ -181,16 +181,16 @@ describe("ProtectedHomePage multi-tenant safety (MANDATORY -- CLAUDE.md §3)", (
     vi.clearAllMocks();
   });
 
-  it("never passes a tenantId from search params through to getChatbotHub -- only period/bucket", async () => {
+  it("never passes a tenantId from search params through to getChatbotHub -- only the period and dates", async () => {
     getClaimsMock.mockResolvedValue({ subject: "a1", role: "CLIENT_ADMIN", tenantId: "t1", projectIds: [] });
     getBotSettingsMock.mockResolvedValue({ status: "ok", settings: { dashboardTitle: "Dashboard" } });
     getChatbotHubMock.mockResolvedValue(OK_HUB);
 
     await ProtectedHomePage({
-      searchParams: makeSearchParams({ tenantId: "attacker-tenant", period: "week", bucket: "day" }),
+      searchParams: makeSearchParams({ tenantId: "attacker-tenant", period: "week" }),
     });
 
-    expect(getChatbotHubMock).toHaveBeenCalledWith({ period: "week", bucket: "day", from: undefined, to: undefined });
+    expect(getChatbotHubMock).toHaveBeenCalledWith({ period: "week", from: undefined, to: undefined });
     const [[calledWith]] = getChatbotHubMock.mock.calls;
     expect(calledWith).not.toHaveProperty("tenantId");
   });
@@ -282,14 +282,5 @@ describe("ProtectedHomePage peak-hours heatmap (D7 -- not built, stubbed, or ref
       expect(source).not.toContain("peak hour");
       expect(source).not.toContain("peak-hour");
     }
-  });
-});
-
-describe("ProtectedHomePage bucket selector (D4 -- day/week only, no month)", () => {
-  it("the responses card source offers no 'month' option", async () => {
-    const filePath = fileURLToPath(new URL("../dashboard-responses-card.tsx", import.meta.url));
-    const source = readFileSync(filePath, "utf-8");
-    expect(source).not.toMatch(/"month"/);
-    expect(source).toContain("HUB_BUCKETS");
   });
 });

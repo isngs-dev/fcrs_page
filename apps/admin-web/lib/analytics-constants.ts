@@ -1,11 +1,4 @@
-/**
- * Pure constants/types shared between `lib/analytics.ts` (server-only, has
- * the actual fetch) and `analytics/analytics-range.tsx` (a client component,
- * since it auto-submits on change). Split out because a module tagged
- * `import "server-only"` can't be imported from a Client Component at all --
- * even for symbols that don't touch the network -- so these had to move out
- * of `lib/analytics.ts` for `analytics-range.tsx` to import them.
- */
+/** Pure constants/types, free of `server-only`; `lib/analytics.ts` has the actual fetch. */
 export const ANALYTICS_BUCKETS = ["day", "week", "month"] as const;
 
 export type AnalyticsBucket = (typeof ANALYTICS_BUCKETS)[number];

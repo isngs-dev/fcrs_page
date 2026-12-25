@@ -65,7 +65,7 @@ describe("getChatbotHub", () => {
         new Response(JSON.stringify({ items: [], total: 26, limit: 1, offset: 0 }), { status: 200 })
       );
 
-    const result = await getChatbotHub({ period: "month", bucket: "week" });
+    const result = await getChatbotHub({ period: "year" });
 
     expect(result.status).toBe("ok");
     if (result.status === "ok") {
@@ -112,7 +112,7 @@ describe("getChatbotHub", () => {
         new Response(JSON.stringify({ items: [], total: 0, limit: 1, offset: 0 }), { status: 200 })
       );
 
-    const result = await getChatbotHub({ period: "month", bucket: "day" });
+    const result = await getChatbotHub({ period: "month" });
 
     expect(result.status).toBe("ok");
     if (result.status === "ok") {
@@ -154,7 +154,7 @@ describe("getChatbotHub", () => {
         new Response(JSON.stringify({ items: [], total: 0, limit: 1, offset: 0 }), { status: 200 })
       );
 
-    const result = await getChatbotHub({ period: "month", bucket: "day" });
+    const result = await getChatbotHub({ period: "month" });
 
     expect(result.status).toBe("ok");
     if (result.status === "ok") {
@@ -177,7 +177,7 @@ describe("getChatbotHub", () => {
         new Response(JSON.stringify({ items: [], total: 0, limit: 1, offset: 0 }), { status: 200 })
       );
 
-    const result = await getChatbotHub({ period: "month", bucket: "day" });
+    const result = await getChatbotHub({ period: "month" });
 
     expect(result.status).toBe("ok");
     if (result.status === "ok") {
@@ -194,7 +194,7 @@ describe("getChatbotHub", () => {
       )
     );
 
-    const result = await getChatbotHub({ period: "month", bucket: "day" });
+    const result = await getChatbotHub({ period: "month" });
 
     expect(result).toEqual({
       status: "error",
@@ -218,28 +218,36 @@ describe("getChatbotHub", () => {
         )
       );
 
-    const result = await getChatbotHub({ period: "month", bucket: "day" });
+    const result = await getChatbotHub({ period: "month" });
 
     expect(result.status).toBe("error");
     expect("data" in result).toBe(false);
   });
 
-  it("keeps the URL window server-owned and rejects unsupported period/bucket values", () => {
-    const query = new URLSearchParams(resolveHubQuery({ period: "year", bucket: "week" }));
+  it("keeps the URL window server-owned and rejects unsupported periods", () => {
+    const query = new URLSearchParams(resolveHubQuery({ period: "year" }));
     expect(query.get("bucket")).toBe("week");
     expect(query.get("from")).toBeTruthy();
     expect(query.get("to")).toBeTruthy();
 
-    const fallbackQuery = new URLSearchParams(resolveHubQuery({ period: "unknown", bucket: "month" }));
+    const fallbackQuery = new URLSearchParams(resolveHubQuery({ period: "unknown" }));
     expect(fallbackQuery.get("bucket")).toBe("day");
   });
 
   it("a chosen date range becomes whole UTC days, and wins over the period", () => {
     const query = new URLSearchParams(
-      resolveHubQuery({ period: "year", bucket: "day", from: "2026-12-07", to: "2026-12-13" })
+      resolveHubQuery({ period: "year", from: "2026-12-07", to: "2026-12-13" })
     );
     expect(query.get("from")).toBe("2026-12-07T00:00:00.000Z");
     expect(query.get("to")).toBe("2026-12-13T23:59:59.999Z");
+  });
+
+  // Owner, 2026-12-25: no Day/Week switch -- the length of the dates decides.
+  it.each([
+    ["2026-10-01", "2026-10-31", "day"],
+    ["2026-10-01", "2026-11-01", "week"],
+  ])("groups %s to %s by %s", (from, to, bucket) => {
+    expect(new URLSearchParams(resolveHubQuery({ from, to })).get("bucket")).toBe(bucket);
   });
 
   it("defaults to the last 7 days, today included", () => {

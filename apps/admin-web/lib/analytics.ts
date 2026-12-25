@@ -23,7 +23,7 @@ import "server-only";
 import { adminApiFetch, AdminApiError } from "@/lib/api";
 
 /** Pure constants/types re-exported from `lib/analytics-constants.ts` (kept
- * free of `server-only` so `analytics-range.tsx`, a Client Component, can
+ * free of `server-only` so a Client Component can
  * import them too) -- see that file's header comment for why. */
 import {
   ANALYTICS_BUCKETS,

@@ -234,6 +234,15 @@ _STATUS_CSV_LABELS = {
 }
 
 
+def _status_csv_rows(statuses: dict[str, int]) -> list[tuple[str, int]]:
+    """Won and lost only when a lead has them, as in the chart (owner, 2026-12-25)."""
+    return [
+        (_STATUS_CSV_LABELS.get(status, status.replace("_", " ").capitalize()), count)
+        for status, count in statuses.items()
+        if count or status not in ("won", "lost")
+    ]
+
+
 async def _leads_by_stage_csv_impl(
     request: Request,
     claims: AuthClaims,
@@ -248,10 +257,7 @@ async def _leads_by_stage_csv_impl(
         source=source, assigned_agent_id=assigned_agent_id,
     )
 
-    rows = [
-        (_STATUS_CSV_LABELS.get(status, status.replace("_", " ").capitalize()), count)
-        for status, count in result.statuses.items()
-    ]
+    rows = _status_csv_rows(result.statuses)
 
     def _generate() -> Iterator[str]:
         buffer = io.StringIO()

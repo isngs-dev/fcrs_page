@@ -7,9 +7,8 @@ import {
   buildUsageBars,
   conversationInitials,
   conversationShortId,
-  isHubBucket,
 } from "@/app/(protected)/hub-presentation";
-import { HUB_BUCKETS, HUB_PERIODS, type HubActiveConversation } from "@/lib/hub";
+import { HUB_PERIODS, type HubActiveConversation } from "@/lib/hub";
 import type { AnalyticsOverview } from "@/lib/analytics";
 
 const KNOWN_FABRICATED_NAMES = ["Tahsan", "Khan", "James", "Willey", "Azam"];
@@ -225,20 +224,5 @@ describe("buildEscalationReading (SR-16 D4)", () => {
     const reading = buildEscalationReading(makeAnalytics({ series: [] }));
     expect(reading.rate).toBeNull();
     expect(reading.escalations).toBe(0);
-  });
-});
-
-describe("isHubBucket (SR-16 D4 -- day/week only, no month)", () => {
-  it("accepts the real HUB_BUCKETS values", () => {
-    expect(isHubBucket("day", HUB_BUCKETS)).toBe(true);
-    expect(isHubBucket("week", HUB_BUCKETS)).toBe(true);
-  });
-
-  it("rejects 'month' even though the mockup implies more choices -- D4 is explicit about this", () => {
-    expect(isHubBucket("month", HUB_BUCKETS)).toBe(false);
-  });
-
-  it("HUB_BUCKETS itself contains exactly day and week, nothing else", () => {
-    expect(HUB_BUCKETS).toEqual(["day", "week"]);
   });
 });

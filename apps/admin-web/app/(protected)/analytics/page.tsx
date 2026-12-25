@@ -5,14 +5,14 @@
  * re-points this docstring at the live reference): 3 stat cards/gauges
  * (last one ink), conversation-volume area+line chart, booking-funnel
  * bars, decision-mix donut, top-intents list, peak-hours + top-questions
- * honest gap cards. Range toggle 7d/30d/90d/custom. CLIENT_ADMIN +
+ * honest gap cards. From/To dates. CLIENT_ADMIN +
  * CLIENT_AGENT -- gated by the EXISTING `requireAnyRole` (decision 2), no
  * new auth helper.
  *
  * SERVER-FIRST (decision 1): this is an `async` server component that reads
- * range/bucket state from the URL `searchParams`, fetches the aggregate
+ * From/To dates from the URL `searchParams`, fetches the aggregate
  * once per navigation via `getAnalyticsOverview`, and renders it. No client
- * state, no polling -- changing the range or bucket is a plain URL
+ * state, no polling -- changing the dates is a plain URL
  * navigation (a GET `<form>`) that re-runs this component.
  *
  * Honest per-chart accounting (this restyle does not invent data --
@@ -33,17 +33,9 @@
 import Link from "next/link";
 import { requireAnyRole } from "@/lib/auth";
 import { countMeetingsBooked } from "@/lib/leads";
-import {
-  ANALYTICS_BUCKETS,
-  ANALYTICS_RANGES,
-  CUSTOM_RANGE_KEY,
-  DEFAULT_BUCKET,
-  DEFAULT_RANGE_KEY,
-  getAnalyticsOverview,
-  type AnalyticsBucket,
-  type AnalyticsRangeKey,
-} from "@/lib/analytics";
-import { AnalyticsRange } from "@/app/(protected)/analytics/analytics-range";
+import { CUSTOM_RANGE_KEY, getAnalyticsOverview } from "@/lib/analytics";
+import { resolveReportDates } from "@/lib/reports";
+import { ReportRange } from "@/app/(protected)/reports/report-range";
 import { AnalyticsCards } from "@/app/(protected)/analytics/analytics-cards";
 import { VolumeAreaChart } from "@/app/(protected)/analytics/volume-area-chart";
 import { FunnelBars } from "@/app/(protected)/analytics/funnel-bars";
@@ -56,33 +48,13 @@ interface AnalyticsPageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
-function firstValue(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-const ALL_RANGE_KEYS: readonly string[] = [
-  ...ANALYTICS_RANGES.map((r) => r.key),
-  CUSTOM_RANGE_KEY,
-];
-
 export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps) {
   await requireAnyRole("CLIENT_ADMIN", "CLIENT_AGENT");
 
-  const params = await searchParams;
-  const rawRange = firstValue(params.range);
-  const range: AnalyticsRangeKey = ALL_RANGE_KEYS.includes(rawRange ?? "")
-    ? (rawRange as AnalyticsRangeKey)
-    : DEFAULT_RANGE_KEY;
-  const rawBucket = firstValue(params.bucket);
-  const bucket: AnalyticsBucket =
-    rawBucket && (ANALYTICS_BUCKETS as readonly string[]).includes(rawBucket)
-      ? (rawBucket as AnalyticsBucket)
-      : DEFAULT_BUCKET;
-  const from = firstValue(params.from);
-  const to = firstValue(params.to);
+  const dates = resolveReportDates(await searchParams);
 
   const [result, meetingsBooked] = await Promise.all([
-    getAnalyticsOverview({ range, bucket, from, to }),
+    getAnalyticsOverview({ ...dates.window, range: CUSTOM_RANGE_KEY, bucket: dates.bucket }),
     countMeetingsBooked(),
   ]);
 
@@ -99,7 +71,7 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
             Conversation volume, deflection, and booking outcomes in this window.
           </p>
         </div>
-        <AnalyticsRange currentBucket={bucket} currentFrom={from} currentTo={to} />
+        <ReportRange basePath="/analytics" dates={dates} />
       </div>
 
       {result.status === "error" ? (

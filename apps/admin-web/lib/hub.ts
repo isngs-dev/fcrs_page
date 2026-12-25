@@ -11,12 +11,10 @@ import type { AnalyticsOverview } from "@/lib/analytics";
 
 export const HUB_PERIODS = ["week", "month", "year"] as const;
 export type HubPeriod = (typeof HUB_PERIODS)[number];
-export const HUB_BUCKETS = ["day", "week"] as const;
-export type HubBucket = (typeof HUB_BUCKETS)[number];
+export type HubBucket = "day" | "week";
 
 export interface HubQuery {
   period?: string;
-  bucket?: string;
   /** A chosen date range (`YYYY-MM-DD`, UTC days, both inclusive) -- wins
    * over `period` when it is real, forwards and within the API's limit. */
   from?: string;
@@ -93,10 +91,6 @@ function resolvePeriod(value: string | undefined): HubPeriod {
   return HUB_PERIODS.includes(value as HubPeriod) ? (value as HubPeriod) : "week";
 }
 
-function resolveBucket(value: string | undefined): HubBucket {
-  return HUB_BUCKETS.includes(value as HubBucket) ? (value as HubBucket) : "day";
-}
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** `analytics_max_window_days` on the API. */
 const MAX_RANGE_DAYS = 366;
@@ -128,6 +122,11 @@ export function resolveHubRange(params: HubQuery, now = new Date()): HubRange {
   return { from: isoDay(today - (days - 1) * DAY_MS), to: isoDay(today), custom: false };
 }
 
+/** Owner, 2026-12-25: no Day/Week switch -- by day up to a month, by week beyond. */
+function bucketFor(range: HubRange): HubBucket {
+  return (Date.parse(range.to) - Date.parse(range.from)) / DAY_MS < 31 ? "day" : "week";
+}
+
 /** Build the only analytics request this hub needs. The browser supplies a
  * small named selector or a date range; the server computes the actual ISO
  * window boundaries (whole UTC days). */
@@ -136,7 +135,7 @@ export function resolveHubQuery(params: HubQuery, now = new Date()): string {
   const query = new URLSearchParams({
     from: `${range.from}T00:00:00.000Z`,
     to: `${range.to}T23:59:59.999Z`,
-    bucket: resolveBucket(params.bucket),
+    bucket: bucketFor(range),
   });
   return query.toString();
 }
@@ -227,9 +226,9 @@ function toActiveConversations(body: ActiveConversationsResponseBody): ChatbotHu
 
 export async function getChatbotHub(params: HubQuery): Promise<HubResult> {
   const period = resolvePeriod(params.period);
-  const bucket = resolveBucket(params.bucket);
   const range = resolveHubRange(params);
-  const analyticsPath = `/admin/analytics/overview?${resolveHubQuery({ ...params, period, bucket })}`;
+  const bucket = bucketFor(range);
+  const analyticsPath = `/admin/analytics/overview?${resolveHubQuery(params)}`;
   // SR-12 D3: read up to 3 active conversations so the "Answered by chatbot"
   // card can render an honest multi-row activity list (still the same
   // tenant-scoped endpoint; only the `limit` value changes, additively).

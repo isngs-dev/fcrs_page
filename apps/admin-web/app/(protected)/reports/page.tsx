@@ -40,7 +40,6 @@
  */
 import Link from "next/link";
 import { requireAnyRole } from "@/lib/auth";
-import { ANALYTICS_RANGES, DEFAULT_RANGE_KEY } from "@/lib/analytics";
 import {
   getLeadsByStageReport,
   getWinLossReport,
@@ -48,6 +47,7 @@ import {
   getLeadSourcesReport,
   getAgentPerformanceReport,
   getRecentConversionsReport,
+  resolveReportDates,
   resolveReportQuery,
 } from "@/lib/reports";
 import { listMembers } from "@/lib/members";
@@ -64,12 +64,6 @@ import { formatDealSize } from "@/app/(protected)/reports/reports-kpi-presentati
 interface PageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
-
-function firstValue(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-const ALL_RANGE_KEYS: readonly string[] = ANALYTICS_RANGES.map((r) => r.key);
 
 const DEEP_LINKS = [
   { href: "/reports/leads-by-stage", title: "Leads by follow-up status" },
@@ -109,21 +103,19 @@ function ErrorNote({ message, correlationId }: { message: string; correlationId:
 export default async function ReportsIndexPage({ searchParams }: PageProps) {
   await requireAnyRole("CLIENT_ADMIN", "CLIENT_AGENT");
 
-  const params = await searchParams;
-  const rawRange = firstValue(params.range);
-  const range = ALL_RANGE_KEYS.includes(rawRange ?? "") ? rawRange! : DEFAULT_RANGE_KEY;
+  const dates = resolveReportDates(await searchParams);
 
   const [stageResult, winLossResult, funnelResult, sourcesResult, agentResult, recentResult, membersResult] =
     await Promise.all([
-      getLeadsByStageReport({ range }),
-      getWinLossReport({ range }),
-      getFunnelReport({ range }),
-      getLeadSourcesReport({ range }),
-      getAgentPerformanceReport({ range }),
-      getRecentConversionsReport({ range }),
+      getLeadsByStageReport(dates.window),
+      getWinLossReport(dates.window),
+      getFunnelReport(dates.window),
+      getLeadSourcesReport(dates.window),
+      getAgentPerformanceReport(dates.window),
+      getRecentConversionsReport(dates.window),
       listMembers(),
     ]);
-  const csvQuery = resolveReportQuery({ range });
+  const csvQuery = resolveReportQuery(dates.window);
 
   const agentNames: Record<string, string> =
     membersResult.status === "ok"
@@ -154,9 +146,9 @@ export default async function ReportsIndexPage({ searchParams }: PageProps) {
             Pipeline, sources, and team performance across your CRM in this window.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-end gap-3">
           <DownloadCsvLink report="leads-by-stage" query={csvQuery} />
-          <ReportRange basePath="/reports" currentRange={range} />
+          <ReportRange basePath="/reports" dates={dates} />
         </div>
       </div>
 

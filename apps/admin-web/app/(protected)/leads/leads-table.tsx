@@ -123,7 +123,7 @@ function filterOptions(
     const current = currentParams.get("status");
     return [
       { label: "All statuses", values: { status: undefined }, active: !current },
-      ...["new", "open", "won", "lost"].map((status) => ({
+      ...["new", "open"].map((status) => ({
         label: titleCase(status), values: { status }, active: current === status,
       })),
     ];

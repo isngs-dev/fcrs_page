@@ -22,6 +22,7 @@ import "server-only";
 
 import { adminApiFetch, AdminApiError } from "@/lib/api";
 import { ANALYTICS_BUCKETS, ANALYTICS_RANGES, DEFAULT_RANGE_KEY, type AnalyticsBucket } from "@/lib/analytics";
+import { resolveHubRange } from "@/lib/hub";
 
 export const REPORT_BUCKETS = ANALYTICS_BUCKETS;
 export type ReportBucket = AnalyticsBucket;
@@ -29,11 +30,41 @@ export const DEFAULT_REPORT_BUCKET: ReportBucket = "day";
 
 export interface ReportQueryParams {
   range?: string;
+  /** Exact ISO bounds; when both are given they win over `range`. */
+  from?: string;
+  to?: string;
   bucket?: string;
   source?: string;
   status?: string;
   assignedAgentId?: string;
   ownerAgentId?: string;
+}
+
+export interface ReportDates {
+  /** What the From and To boxes show, `YYYY-MM-DD`. */
+  from: string;
+  to: string;
+  /** Dates were picked but can't be used, so these are the last 30 days instead. */
+  unusable: boolean;
+  /** The same days, whole and in UTC, for the API. */
+  window: { from: string; to: string };
+  bucket: ReportBucket;
+}
+
+/** The From/To dates in the URL, else the last 30 days. Owner, 2026-12-25: there is no
+ * Bucket box -- the length of the dates decides how the charts group. */
+export function resolveReportDates(searchParams: { [key: string]: string | string[] | undefined }): ReportDates {
+  const [from, to] = [searchParams.from, searchParams.to].map((v) => (Array.isArray(v) ? v[0] : v));
+  const range = resolveHubRange({ period: "month", from, to });
+  const window = { from: `${range.from}T00:00:00.000Z`, to: `${range.to}T23:59:59.999Z` };
+  const days = (Date.parse(window.to) - Date.parse(window.from)) / 86_400_000;
+  return {
+    from: range.from,
+    to: range.to,
+    unusable: Boolean(from || to) && !range.custom,
+    window,
+    bucket: days <= 31 ? "day" : days <= 183 ? "week" : "month",
+  };
 }
 
 /**
@@ -51,8 +82,8 @@ export function resolveReportQuery(params: ReportQueryParams): string {
   const from = new Date(to.getTime() - range.days * 24 * 60 * 60 * 1000);
 
   const query = new URLSearchParams();
-  query.set("from", from.toISOString());
-  query.set("to", to.toISOString());
+  query.set("from", params.from && params.to ? params.from : from.toISOString());
+  query.set("to", params.from && params.to ? params.to : to.toISOString());
 
   if (params.source) query.set("source", params.source);
   if (params.status) query.set("status", params.status);

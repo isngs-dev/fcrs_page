@@ -116,7 +116,7 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     const html = renderToStaticMarkup(
       await ClientReportsIndexPage({
         params: Promise.resolve({ tenantId: "tenant-42" }),
-        searchParams: Promise.resolve({ range: "7d" }),
+        searchParams: Promise.resolve({ from: "2026-12-01", to: "2026-12-07" }),
       })
     );
 
@@ -135,11 +135,11 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     const paths = adminApiFetchMock.mock.calls.map((call) => call[0] as string);
     const overview = new URL(paths.find((p) => p.includes("/analytics/overview"))!, "http://x");
     expect(overview.pathname).toBe("/admin/tenants/tenant-42/analytics/overview");
-    const [from, to] = ["from", "to"].map((k) => Date.parse(overview.searchParams.get(k)!));
-    expect(Math.round((to - from) / 86_400_000)).toBe(7);
+    expect(overview.searchParams.get("from")).toBe("2026-12-01T00:00:00.000Z");
+    expect(overview.searchParams.get("to")).toBe("2026-12-07T23:59:59.999Z");
   });
 
-  it("draws bookings and the leads-vs-bookings trend by the picked day, week or month", async () => {
+  it("draws bookings and the leads-vs-bookings trend by month when the picked dates are long", async () => {
     const window = { from: "2026-07-01", to: "2026-08-01", bucket: "month" };
     const booked = { booked: 2, completed: 0, no_show: 0, cancelled: 1, total_excluding_cancelled: 2 };
     adminApiFetchMock.mockImplementation((path: string) => {
@@ -155,7 +155,7 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     const html = renderToStaticMarkup(
       await ClientReportsIndexPage({
         params: Promise.resolve({ tenantId: "tenant-42" }),
-        searchParams: Promise.resolve({ bucket: "month" }),
+        searchParams: Promise.resolve({ from: "2026-01-01", to: "2026-12-07" }),
       })
     );
 
@@ -168,6 +168,52 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     for (const report of ["bookings", "leads-over-time"]) {
       expect(paths.find((p) => p.includes(`/reports/${report}`))).toContain("bucket=month");
     }
+  });
+
+  // Owner, 2026-12-25: From/To dates only; no 7/30/90-day pills and no Bucket.
+  async function open(searchParams: Record<string, string>) {
+    adminApiFetchMock.mockImplementation(() => Promise.reject(new Error("boom")));
+    const html = renderToStaticMarkup(
+      await ClientReportsIndexPage({
+        params: Promise.resolve({ tenantId: "tenant-42" }),
+        searchParams: Promise.resolve(searchParams),
+      })
+    );
+    const windows = adminApiFetchMock.mock.calls
+      .map((call) => new URL(call[0] as string, "http://x"))
+      .filter((u) => u.pathname.includes("/analytics/"))
+      .map((u) => ["from", "to"].map((k) => u.searchParams.get(k)!));
+    const buckets = adminApiFetchMock.mock.calls
+      .map((call) => new URL(call[0] as string, "http://x"))
+      .filter((u) => /reports\/(bookings|leads-over-time)$/.test(u.pathname))
+      .map((u) => u.searchParams.get("bucket"));
+    return { html, windows, buckets };
+  }
+
+  it("asks for From and To dates, and sends both whole days to every report and download", async () => {
+    const { html, windows, buckets } = await open({ from: "2026-12-01", to: "2026-12-07" });
+    expect(html).toMatch(/<input type="date"[^>]*name="from"[^>]*value="2026-12-01"/);
+    expect(html).toMatch(/<input type="date"[^>]*name="to"[^>]*value="2026-12-07"/);
+    expect(html).not.toMatch(/Bucket|Date range<|90 days|name="range"|name="bucket"/);
+    expect(windows).toHaveLength(6);
+    for (const window of windows) expect(window).toEqual(["2026-12-01T00:00:00.000Z", "2026-12-07T23:59:59.999Z"]);
+    expect(html.match(/from=2026-12-01T00%3A00%3A00.000Z&amp;to=2026-12-07T23%3A59%3A59.999Z/g)).toHaveLength(5);
+    expect(buckets).toEqual(["day", "day"]);
+  });
+
+  it("groups the charts by week once the dates cover more than a month", async () => {
+    expect((await open({ from: "2026-10-01", to: "2026-10-31" })).buckets).toEqual(["day", "day"]);
+    adminApiFetchMock.mockReset();
+    expect((await open({ from: "2026-10-01", to: "2026-11-30" })).buckets).toEqual(["week", "week"]);
+  });
+
+  it("starts on the last 30 days, and says so when the picked dates can't be used", async () => {
+    const plain = await open({});
+    const [from, to] = plain.windows[0]!.map((iso) => Date.parse(iso));
+    expect(Math.round((to! - from!) / 86_400_000)).toBe(30);
+    expect(plain.html).not.toContain("showing the last 30 days");
+    const backwards = await open({ from: "2026-12-07", to: "2026-12-01" });
+    expect(backwards.html).toContain("showing the last 30 days");
   });
 
   it("opens the counted leads from the Total leads and Qualified boxes", async () => {
@@ -189,8 +235,8 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     // Owner, 2026-12-25: the chart's bars are the Leads page's statuses, so the two agree.
     const chart = html.match(/Leads by follow-up status: ([^"]*)"/)![1];
     expect(chart).toBe(
-      "New -- 0; In conversation -- 1; Qualified -- 8; Meeting booked -- 2; No-show -- 0; Attended -- 0; Won -- 0; " +
-        "Lost -- 0; Invalid -- 0; Not interested -- 0; No follow-up yet -- 3. Total 14."
+      "New -- 0; In conversation -- 1; Qualified -- 8; Meeting booked -- 2; No-show -- 0; Attended -- 0; " +
+        "Invalid -- 0; Not interested -- 0; No follow-up yet -- 3. Total 14."
     );
   });
 });

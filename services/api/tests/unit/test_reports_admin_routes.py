@@ -31,6 +31,7 @@ from common.auth import AuthClaims, Role
 from common.cache import InMemoryCache
 from httpx import ASGITransport, AsyncClient
 
+from api.analytics import reports_routes
 from api.auth.tokens import create_access_token
 
 _TEST_JWT_SECRET = "x" * 48
@@ -729,8 +730,10 @@ async def test_csv_headers_and_row_counts_match_json_twin() -> None:
 
     json_body = json_resp.json()
     csv_lines = [line for line in csv_resp.text.strip().split("\n") if line]
-    # header + one row per follow-up status, the same ones the chart draws
-    assert len(csv_lines) - 1 == len(json_body["statuses"])
+    # header + one row per follow-up status; no empty Won or Lost (owner, 2026-12-25)
+    assert len(csv_lines) - 1 == len(json_body["statuses"]) - 2
+    assert "Won" not in csv_resp.text
+    assert "Lost" not in csv_resp.text
     assert csv_lines[0].strip() == "status,count"
     assert "No follow-up yet,2" in csv_resp.text
     assert "In conversation,0" in csv_resp.text
@@ -1407,3 +1410,9 @@ async def test_roi_export_writes_audit_row() -> None:
     assert row["target_id"] == "leads-over-time"
     assert row["actor"] == "platform-user-1"
     assert row["metadata"]["platform_admin"] is True
+
+
+def test_a_lead_that_really_is_won_keeps_its_csv_row() -> None:
+    """The file's rows must still add up to every lead it covers."""
+    rows = dict(reports_routes._status_csv_rows({"new": 0, "won": 1, "lost": 0, "no_follow_up": 2}))
+    assert rows == {"New": 0, "Won": 1, "No follow-up yet": 2}

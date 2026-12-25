@@ -1,21 +1,21 @@
 /**
  * SR-16 scope item 3 -- "Responses over time" (M6, D4). Two-series bars
  * (Answered `--primary` / Escalated `--muted-foreground`) over the existing
- * `series[]`, URL-driven bucket selector offering ONLY `day`/`week`
- * (`HUB_BUCKETS` -- D4 explicitly excludes `month`).
+ * `series[]`, over URL-driven From/To dates. Owner, 2026-12-25: no Day/Week
+ * switch -- the length of the dates decides (`lib/hub.ts`).
  *
  * SR-23: the plot itself moved into `ResponsesOverTimeChart`, a client island
  * (it needs hover/focus state for the reference's tooltip). THIS file stays a
- * server component -- card chrome, legend and the no-JS bucket selector are
+ * server component -- card chrome, legend and the no-JS date selector are
  * all still server-rendered, and the selector remains a GET form that re-runs
  * the page via the URL rather than client state.
  *
  * Card geometry follows the reference artboard `Dashboard.dc.html:146-156`:
  * `.soft-card`, `padding:14px 20px 10px`, a 16px/600 heading, and a header
- * row carrying the 9px legend dots plus the bucket control on the right.
+ * row carrying the 9px legend dots plus the date control on the right.
  */
 import { SoftCard } from "@/components/admin/soft-card";
-import { HUB_BUCKETS, type ChatbotHub, type HubBucket, type HubPeriod, type HubRange } from "@/lib/hub";
+import { type ChatbotHub, type HubPeriod, type HubRange } from "@/lib/hub";
 import {
   ResponsesOverTimeChart,
   type ResponsesChartBucket,
@@ -64,7 +64,7 @@ export function ResponsesOverTimeCard({ hub }: { hub: ChatbotHub }) {
               Escalated
             </span>
           </div>
-          <RangeSelector period={hub.period} bucket={hub.bucket} range={hub.range} />
+          <RangeSelector period={hub.period} range={hub.range} />
         </div>
       </div>
 
@@ -86,14 +86,12 @@ const DATE_INPUT_CLASS =
   "h-8 rounded-lg border border-border bg-card px-2 text-xs text-[var(--ink-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** A GET form, like the rest of the dashboard's selectors: the chosen days
- * and bucket go into the URL and the server re-reads the numbers. */
+ * go into the URL and the server re-reads the numbers. */
 function RangeSelector({
   period,
-  bucket,
   range,
 }: {
   period: HubPeriod;
-  bucket: HubBucket;
   range: HubRange;
 }) {
   return (
@@ -107,18 +105,6 @@ function RangeSelector({
         To
         <input type="date" name="to" defaultValue={range.to} required className={DATE_INPUT_CLASS} />
       </label>
-      <fieldset className="flex overflow-hidden rounded-lg border border-border text-xs font-semibold">
-        <legend className="sr-only">Bucket</legend>
-        {HUB_BUCKETS.map((option: HubBucket) => (
-          <label
-            key={option}
-            className="cursor-pointer px-2.5 py-1.5 capitalize text-[var(--ink-2)] transition-colors has-checked:bg-primary has-checked:text-primary-foreground focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-ring"
-          >
-            <input type="radio" name="bucket" value={option} defaultChecked={bucket === option} className="sr-only" />
-            {option}
-          </label>
-        ))}
-      </fieldset>
       <button
         type="submit"
         className="min-h-8 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-[var(--ink-2)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"

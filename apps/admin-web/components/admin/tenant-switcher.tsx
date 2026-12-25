@@ -16,7 +16,7 @@
  * are untouched, just reached from here now instead of the nav.
  *
  * Auto-applies on change rather than requiring a separate "Apply" click --
- * same UX decision as this app's `analytics-range.tsx` auto-submit fix
+ * same UX decision as the former Analytics Bucket box's auto-submit fix
  * (a control that visually looks like it should apply instantly, applying
  * on a separate click instead, reads as broken).
  */

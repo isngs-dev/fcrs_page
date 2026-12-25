@@ -120,11 +120,13 @@ describe("LeadsPage -- Rebecca's follow-up status (was the separate Lead status 
     respond();
     const html = renderToStaticMarkup(await LeadsPage({ searchParams: Promise.resolve({}) }));
     for (const shown of ["New (", "In conversation (", "Qualified (", "Meeting booked (", "No-show (",
-      "Attended (", "Won (", "Lost (", "Invalid (", "Not interested ("]) {
+      "Attended (", "Invalid (", "Not interested ("]) {
       expect(html).toContain(shown);
     }
     for (const hidden of ["Contacted (", "Engaged (", "Nurture (", "Opportunity (", "Disqualified (",
-      "With your team (", "Invalid contact (", "Opted out ("]) {
+      "With your team (", "Invalid contact (", "Opted out (",
+      // Owner, 2026-12-25: no Won or Lost, in the buttons or in the Status column's menu.
+      "Won", "Lost", "status=won", "status=lost"]) {
       expect(html).not.toContain(hidden);
     }
   });

@@ -13,11 +13,9 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { countMeetingsBooked } from "@/lib/leads";
 import {
-  ANALYTICS_RANGES,
+  CUSTOM_RANGE_KEY,
   DEFAULT_BUCKET,
-  DEFAULT_RANGE_KEY,
   getAnalyticsOverview,
-  type AnalyticsRangeKey,
 } from "@/lib/analytics";
 import {
   getLeadsByStageReport,
@@ -26,10 +24,8 @@ import {
   getBookingsReport,
   getLeadsOverTimeReport,
   resolveBookingsQuery,
+  resolveReportDates,
   resolveReportQuery,
-  DEFAULT_REPORT_BUCKET,
-  REPORT_BUCKETS,
-  type ReportBucket,
   type ReportName,
 } from "@/lib/reports";
 import { SoftCard } from "@/components/admin/soft-card";
@@ -46,12 +42,6 @@ interface PageProps {
   params: Promise<{ tenantId: string }>;
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
-
-function firstValue(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-const ALL_RANGE_KEYS: readonly string[] = ANALYTICS_RANGES.map((r) => r.key);
 
 /** A headline number; with `href` the whole box opens the leads it counts. */
 function KpiTile({ label, value, href }: { label: string; value: string; href?: string }) {
@@ -119,27 +109,22 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
   const { tenantId } = await params;
   const basePath = `/clients/${tenantId}/reports`;
 
-  const resolvedSearchParams = await searchParams;
-  const rawRange = firstValue(resolvedSearchParams.range);
-  const range = ALL_RANGE_KEYS.includes(rawRange ?? "") ? rawRange! : DEFAULT_RANGE_KEY;
-
-  const rawBucket = firstValue(resolvedSearchParams.bucket);
-  const bucket: ReportBucket = (REPORT_BUCKETS as readonly string[]).includes(rawBucket ?? "")
-    ? (rawBucket as ReportBucket)
-    : DEFAULT_REPORT_BUCKET;
+  const dates = resolveReportDates(await searchParams);
+  const { window } = dates;
+  const bucketed = { ...window, bucket: dates.bucket };
 
   const [stageResult, funnelResult, sourcesResult, bookingsResult, leadsResult, chatResult, meetingsBooked] =
     await Promise.all([
-      getLeadsByStageReport({ range }, tenantId),
-      getFunnelReport({ range }, tenantId),
-      getLeadSourcesReport({ range }, tenantId),
-      getBookingsReport({ range, bucket }, tenantId),
-      getLeadsOverTimeReport({ range, bucket }, tenantId),
-      getAnalyticsOverview({ range: range as AnalyticsRangeKey, bucket: DEFAULT_BUCKET }, tenantId),
+      getLeadsByStageReport(window, tenantId),
+      getFunnelReport(window, tenantId),
+      getLeadSourcesReport(window, tenantId),
+      getBookingsReport(bucketed, tenantId),
+      getLeadsOverTimeReport(bucketed, tenantId),
+      getAnalyticsOverview({ ...window, range: CUSTOM_RANGE_KEY, bucket: DEFAULT_BUCKET }, tenantId),
       countMeetingsBooked(tenantId),
     ]);
-  const csv = { tenantId, query: resolveReportQuery({ range }) };
-  const bucketCsv = { tenantId, query: resolveBookingsQuery({ range, bucket }) };
+  const csv = { tenantId, query: resolveReportQuery(window) };
+  const bucketCsv = { tenantId, query: resolveBookingsQuery(bucketed) };
 
   const totalLeads = stageResult.status === "ok" ? stageResult.data.total : null;
   const qualified = stageResult.status === "ok" ? (stageResult.data.stages["qualified"] ?? 0) : null;
@@ -157,7 +142,7 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
             Chatbot conversations, leads, and bookings across this client&apos;s CRM in this window.
           </p>
         </div>
-        <ReportRange basePath={basePath} currentRange={range} currentBucket={bucket} showBucket />
+        <ReportRange basePath={basePath} dates={dates} />
       </div>
 
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">

@@ -50,7 +50,7 @@ function ConversationRateCard({ hub }: { hub: ChatbotHub }) {
     <SoftCard as="article" className="flex w-full flex-col gap-1.5 px-4 py-3.5">
       <div className="flex items-start justify-between gap-2">
         <h3 className="text-base font-semibold text-foreground">Conversation Rate</h3>
-        <PeriodSelector bucket={hub.bucket} period={hub.period} />
+        <PeriodSelector period={hub.period} />
       </div>
       <p className="text-xs text-muted-foreground">
         {formatRate(rate)} answered by chatbot,{" "}
@@ -109,10 +109,9 @@ const SEGMENT_DOTS: Record<HubPeriod, string> = {
   year: "var(--chart-4)",
 };
 
-function PeriodSelector({ period, bucket }: { period: HubPeriod; bucket: string }) {
+function PeriodSelector({ period }: { period: HubPeriod }) {
   return (
     <form action="/" method="get" aria-label="Conversation rate period">
-      <input type="hidden" name="bucket" value={bucket} />
       <select
         name="period"
         defaultValue={period}

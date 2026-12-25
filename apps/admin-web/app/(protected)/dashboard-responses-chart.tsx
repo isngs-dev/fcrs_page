@@ -26,7 +26,7 @@
  * tooltip content by the SR-23 handoff):
  *  - The reference mock plots 24 daily points across a year and therefore
  *    labels its x-axis by MONTH. This app's series is `day`- or `week`-
- *    bucketed (`HUB_BUCKETS`), so month labels would misrepresent the data.
+ *    bucketed (`HubBucket`), so month labels would misrepresent the data.
  *    We match the reference's SHAPE (evenly-spaced sampled labels rather than
  *    one label per bar) while keeping each label the real `bucketStart` of
  *    the bucket it sits under -- see `sampleAxisLabels`.

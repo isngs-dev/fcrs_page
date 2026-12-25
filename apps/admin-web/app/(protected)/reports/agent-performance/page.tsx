@@ -6,8 +6,7 @@
  */
 import Link from "next/link";
 import { requireAnyRole } from "@/lib/auth";
-import { ANALYTICS_RANGES, DEFAULT_RANGE_KEY } from "@/lib/analytics";
-import { getAgentPerformanceReport, resolveReportQuery } from "@/lib/reports";
+import { getAgentPerformanceReport, resolveReportDates, resolveReportQuery } from "@/lib/reports";
 import { listMembers } from "@/lib/members";
 import { ReportRange } from "@/app/(protected)/reports/report-range";
 import { DownloadCsvLink } from "@/app/(protected)/reports/download-csv-link";
@@ -17,24 +16,16 @@ interface PageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
-function firstValue(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-const ALL_RANGE_KEYS: readonly string[] = ANALYTICS_RANGES.map((r) => r.key);
-
 export default async function AgentPerformancePage({ searchParams }: PageProps) {
   await requireAnyRole("CLIENT_ADMIN", "CLIENT_AGENT");
 
-  const params = await searchParams;
-  const rawRange = firstValue(params.range);
-  const range = ALL_RANGE_KEYS.includes(rawRange ?? "") ? rawRange! : DEFAULT_RANGE_KEY;
+  const dates = resolveReportDates(await searchParams);
 
   const [result, membersResult] = await Promise.all([
-    getAgentPerformanceReport({ range }),
+    getAgentPerformanceReport(dates.window),
     listMembers(),
   ]);
-  const csvQuery = resolveReportQuery({ range });
+  const csvQuery = resolveReportQuery(dates.window);
 
   // D7: one request, joined in memory -- never a SQL JOIN, never an N+1.
   // A member with no name falls back to nothing here; the table falls back
@@ -56,9 +47,9 @@ export default async function AgentPerformancePage({ searchParams }: PageProps) 
 
       <div className="flex flex-wrap items-center gap-3.5">
         <h1 className="text-xl font-bold text-[var(--foreground)]">Agent performance</h1>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex flex-wrap items-end gap-3">
           <DownloadCsvLink report="agent-performance" query={csvQuery} />
-          <ReportRange basePath="/reports/agent-performance" currentRange={range} />
+          <ReportRange basePath="/reports/agent-performance" dates={dates} />
         </div>
       </div>
 

@@ -20,7 +20,7 @@
  *    lib/hub.ts's single `getChatbotHub({ period, bucket })` read).
  */
 
-import type { HubActiveConversation, HubBucket, HubPeriod } from "@/lib/hub";
+import type { HubActiveConversation, HubPeriod } from "@/lib/hub";
 import type { AnalyticsOverview } from "@/lib/analytics";
 
 export interface ActivityRow {
@@ -149,16 +149,6 @@ export function buildEscalationReading(analytics: AnalyticsOverview): Escalation
   const rate = escalations / conversations;
   const percent = Math.round(rate * 100);
   return { rate, percent, escalations, handled, label: `Escalation rate: ${percent} percent` };
-}
-
-/** SR-16 D4: the bucket selector on "Responses over time" offers ONLY
- * `day`/`week` (`HUB_BUCKETS`) -- `month` is deliberately absent because the
- * hub endpoint's own vocabulary does not include it (widening it is an
- * explicitly out-of-scope backend change, see the sprint's Out-of-scope
- * section). This helper exists so the omission is asserted by a unit test
- * rather than only by visual inspection of the rendered selector. */
-export function isHubBucket(value: string, buckets: readonly HubBucket[]): value is HubBucket {
-  return (buckets as readonly string[]).includes(value);
 }
 
 export interface UsageBar {
