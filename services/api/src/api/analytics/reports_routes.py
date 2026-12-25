@@ -153,6 +153,7 @@ def _window_payload(window_from: datetime, window_to: datetime) -> dict[str, dat
 class LeadsByStageResponse(BaseModel):
     window: dict[str, datetime]
     stages: dict[str, int]
+    statuses: dict[str, int]
     total: int
 
 
@@ -187,7 +188,8 @@ async def _leads_by_stage_impl(
     )
 
     response = LeadsByStageResponse(
-        window=_window_payload(window_from, window_to), stages=result.stages, total=result.total,
+        window=_window_payload(window_from, window_to), stages=result.stages,
+        statuses=result.statuses, total=result.total,
     )
     return response, result, window_from, window_to
 
@@ -224,7 +226,12 @@ async def get_leads_by_stage_route_for_tenant(
     return response
 
 
-_LEADS_BY_STAGE_CSV_HEADERS = ("stage", "count")
+_LEADS_BY_STAGE_CSV_HEADERS = ("status", "count")
+# The names the console shows, where they aren't just the key in words.
+_STATUS_CSV_LABELS = {
+    "contacted": "In conversation", "human_handoff": "With your team",
+    "invalid_contact": "Invalid", "no_show": "No-show", "no_follow_up": "No follow-up yet",
+}
 
 
 async def _leads_by_stage_csv_impl(
@@ -241,7 +248,10 @@ async def _leads_by_stage_csv_impl(
         source=source, assigned_agent_id=assigned_agent_id,
     )
 
-    rows = list(result.stages.items())
+    rows = [
+        (_STATUS_CSV_LABELS.get(status, status.replace("_", " ").capitalize()), count)
+        for status, count in result.statuses.items()
+    ]
 
     def _generate() -> Iterator[str]:
         buffer = io.StringIO()
@@ -250,8 +260,8 @@ async def _leads_by_stage_csv_impl(
         yield buffer.getvalue()
         buffer.seek(0)
         buffer.truncate(0)
-        for stage, count in rows:
-            writer.writerow([escape_csv_cell(stage), escape_csv_cell(count)])
+        for status, count in rows:
+            writer.writerow([escape_csv_cell(status), escape_csv_cell(count)])
             yield buffer.getvalue()
             buffer.seek(0)
             buffer.truncate(0)
@@ -269,7 +279,7 @@ async def _leads_by_stage_csv_impl(
     return StreamingResponse(
         _generate(),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=leads-by-stage.csv"},
+        headers={"Content-Disposition": "attachment; filename=leads-by-follow-up-status.csv"},
     )
 
 

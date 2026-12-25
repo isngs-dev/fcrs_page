@@ -115,6 +115,12 @@ export const COST_LABELS: Record<string, string> = {
   email: "Email",
 };
 
+/** Owner, 2026-12-18: statuses with no filter button of their own on Leads, and no bar in the
+ * report's chart while they are empty. Their leads always count and always show. */
+export const MINOR_OUTREACH_STATUSES = new Set([
+  "engaged", "nurture", "opportunity", "disqualified", "human_handoff", "opted_out",
+]);
+
 /** A13 + plan 2.4: every outreach status, in pipeline order, with plain labels (the API's
  * ``reporting.STATUSES``; which one a person shows is decided there). */
 export const OUTREACH_STATUSES: { value: string; label: string }[] = [

@@ -41,6 +41,7 @@ from common.auth import AuthClaims
 from common.db import Database
 from common.errors import ValidationError
 
+from api.agents import reporting
 from api.analytics.repository import _round_rate
 from api.leads.pipeline import STAGE_ORDER as LEAD_STAGE_ORDER
 from api.opportunities.config_repository import get_opportunity_config
@@ -71,12 +72,19 @@ def _reject_global(claims: AuthClaims) -> None:
 # ---------------------------------------------------------------------------
 
 
+NO_FOLLOW_UP = "no_follow_up"
+
+
 @dataclass(frozen=True)
 class LeadsByStage:
     """Per-stage lead counts, every ``STAGE_ORDER`` key + 'disqualified'
-    always present (explicit 0 when a tenant has no leads at that stage)."""
+    always present (explicit 0 when a tenant has no leads at that stage).
+
+    ``statuses`` splits the same leads by follow-up status, exactly as the Leads page shows
+    it (``agents.reporting``), plus ``NO_FOLLOW_UP`` for leads nobody has a plan for."""
 
     stages: dict[str, int]
+    statuses: dict[str, int]
     total: int
 
 
@@ -111,11 +119,14 @@ async def get_leads_by_stage(
     # Parameterized SQL; `where` is a safe constant clause built above.
     # ruff: noqa: S608
     rows = await db.fetch(
-        "SELECT stage, count(*) AS cnt FROM leads " + where + " GROUP BY stage",
+        "SELECT stage, count(*) AS cnt, array_agg(lead_id) AS lead_ids FROM leads " + where
+        + " GROUP BY stage",
         *params,
     )
+    followed_up = await reporting.lead_statuses(db, claims) if rows else {}
 
     stages: dict[str, int] = dict.fromkeys(_ALL_LEAD_STAGE_KEYS, 0)
+    statuses: dict[str, int] = dict.fromkeys((*reporting.STATUSES, NO_FOLLOW_UP), 0)
     total = 0
     for row in rows:
         stage = str(row["stage"])
@@ -123,8 +134,10 @@ async def get_leads_by_stage(
         if stage in stages:
             stages[stage] = cnt
         total += cnt
+        for lead_id in row["lead_ids"]:
+            statuses[followed_up.get(str(lead_id), NO_FOLLOW_UP)] += 1
 
-    return LeadsByStage(stages=stages, total=total)
+    return LeadsByStage(stages=stages, statuses=statuses, total=total)
 
 
 # ---------------------------------------------------------------------------

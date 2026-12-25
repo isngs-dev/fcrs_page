@@ -105,6 +105,8 @@ class _StubDatabase:
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         q = query.upper()
+        if "WITH PEOPLE AS" in q:  # reporting.lead_statuses: nobody here has a plan
+            return []
         if "FROM LEADS" in q:
             if "WHERE TENANT_ID = $1 AND STAGE = 'CONVERTED'" in q:
                 return self._query_recent_conversions(args)
@@ -135,10 +137,10 @@ class _StubDatabase:
         if " AND ASSIGNED_AGENT_ID = $" in q:
             rows = [r for r in rows if r["assigned_agent_id"] == args[idx]]
             idx += 1
-        grouped: dict[str, int] = {}
+        grouped: dict[str, list[str]] = {}
         for r in rows:
-            grouped[r["stage"]] = grouped.get(r["stage"], 0) + 1
-        return [{"stage": k, "cnt": v} for k, v in grouped.items()]
+            grouped.setdefault(r["stage"], []).append(r["lead_id"])
+        return [{"stage": k, "cnt": len(v), "lead_ids": v} for k, v in grouped.items()]
 
     def _query_leads_series(self, query: str, args: tuple[Any, ...]) -> list[dict[str, Any]]:
         import datetime as _dt
@@ -727,8 +729,11 @@ async def test_csv_headers_and_row_counts_match_json_twin() -> None:
 
     json_body = json_resp.json()
     csv_lines = [line for line in csv_resp.text.strip().split("\n") if line]
-    # header + one row per stage key
-    assert len(csv_lines) - 1 == len(json_body["stages"])
+    # header + one row per follow-up status, the same ones the chart draws
+    assert len(csv_lines) - 1 == len(json_body["statuses"])
+    assert csv_lines[0].strip() == "status,count"
+    assert "No follow-up yet,2" in csv_resp.text
+    assert "In conversation,0" in csv_resp.text
 
 
 async def test_csv_export_writes_audit_row_with_no_pii() -> None:

@@ -120,6 +120,7 @@ describe("getLeadsByStageReport", () => {
         JSON.stringify({
           window: { from: "2026-07-01T00:00:00Z", to: "2026-08-01T00:00:00Z" },
           stages: { captured: 3, qualified: 1, contacted: 0, converted: 2, disqualified: 0 },
+          statuses: { new: 5, no_follow_up: 1 },
           total: 6,
         }),
         { status: 200 }
@@ -131,6 +132,7 @@ describe("getLeadsByStageReport", () => {
     if (result.status === "ok") {
       expect(result.data.stages.captured).toBe(3);
       expect(result.data.stages.disqualified).toBe(0);
+      expect(result.data.statuses).toEqual({ new: 5, no_follow_up: 1 });
       expect(result.data.total).toBe(6);
     }
   });

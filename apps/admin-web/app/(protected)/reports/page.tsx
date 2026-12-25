@@ -72,7 +72,7 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 const ALL_RANGE_KEYS: readonly string[] = ANALYTICS_RANGES.map((r) => r.key);
 
 const DEEP_LINKS = [
-  { href: "/reports/leads-by-stage", title: "Leads by stage" },
+  { href: "/reports/leads-by-stage", title: "Leads by follow-up status" },
   { href: "/reports/bookings", title: "Bookings" },
   { href: "/reports/funnel", title: "Conversion funnel" },
   { href: "/reports/win-loss", title: "Win / loss" },

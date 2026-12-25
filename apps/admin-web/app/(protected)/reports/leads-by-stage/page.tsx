@@ -37,7 +37,7 @@ export default async function LeadsByStagePage({ searchParams }: PageProps) {
       </Link>
 
       <div className="flex flex-wrap items-center gap-3.5">
-        <h1 className="text-xl font-bold text-[var(--foreground)]">Leads by stage</h1>
+        <h1 className="text-xl font-bold text-[var(--foreground)]">Leads by follow-up status</h1>
         <div className="ml-auto flex items-center gap-3">
           <DownloadCsvLink report="leads-by-stage" query={csvQuery} />
           <ReportRange basePath="/reports/leads-by-stage" currentRange={range} />

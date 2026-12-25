@@ -106,6 +106,8 @@ class _StubDatabase:
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         self.fetch_calls.append((query, args))
         q = query.upper()
+        if "WITH PEOPLE AS" in q:  # reporting.lead_statuses: nobody here has a plan
+            return []
         if "FROM LEADS" in q:
             return self._query_leads(query, args)
         if "FROM SCHEDULE_EVENTS" in q:
@@ -142,10 +144,10 @@ class _StubDatabase:
                 buckets[b] = buckets.get(b, 0) + 1
             return [{"bucket": b, "cnt": v} for b, v in sorted(buckets.items())]
 
-        grouped: dict[str, int] = {}
+        grouped: dict[str, list[str]] = {}
         for r in rows:
-            grouped[r["stage"]] = grouped.get(r["stage"], 0) + 1
-        return [{"stage": k, "cnt": v} for k, v in grouped.items()]
+            grouped.setdefault(r["stage"], []).append(str(id(r)))
+        return [{"stage": k, "cnt": len(v), "lead_ids": v} for k, v in grouped.items()]
 
     # -- schedule_events -------------------------------------------------
 

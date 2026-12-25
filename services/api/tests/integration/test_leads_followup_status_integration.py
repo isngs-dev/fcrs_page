@@ -209,3 +209,30 @@ async def test_source_filter_matches_the_reports_lead_sources_count(env: dict[st
     denied = await env["client"].get("/admin/leads", params={"source": "inbound_call"},
                                      cookies=_cookie(Role.VISITOR, env["a"]))
     assert denied.status_code == 403
+
+
+@pytest.mark.parametrize(("role", "own"), [(Role.CLIENT_ADMIN, True), (Role.CLIENT_AGENT, True),
+                                           (Role.PLATFORM_ADMIN, False)])
+async def test_the_report_counts_leads_by_the_same_status_as_the_leads_page(
+    env: dict[str, Any], role: Role, own: bool
+) -> None:
+    """Owner, 2026-12-25: "In conversation" was 1 on Leads and 0 on the chart."""
+    base = "/admin" if own else f"/admin/tenants/{env['a']}"
+    cookies = _cookie(role, env["a"] if own else None)
+    pills = (await env["client"].get(f"{base}/leads", cookies=cookies)).json()["journey_counts"]
+    r = await env["client"].get(f"{base}/analytics/reports/leads-by-stage", cookies=cookies)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["statuses"] == {**pills, "no_follow_up": 1}  # Pat, who has no plan
+    assert sum(body["statuses"].values()) == body["total"] == 3
+
+
+async def test_the_reports_statuses_are_tenant_isolated_and_windowed(env: dict[str, Any]) -> None:
+    path = "/admin/analytics/reports/leads-by-stage"
+    other = await env["client"].get(path, cookies=_cookie(Role.CLIENT_ADMIN, env["b"]))
+    assert set(other.json()["statuses"].values()) == {0}
+    old = await env["client"].get(path, cookies=_cookie(Role.CLIENT_ADMIN, env["a"]), params={
+        "from": "2020-01-01T00:00:00Z", "to": "2020-02-01T00:00:00Z"})
+    assert set(old.json()["statuses"].values()) == {0}
+    denied = await env["client"].get(path, cookies=_cookie(Role.VISITOR, env["a"]))
+    assert denied.status_code == 403

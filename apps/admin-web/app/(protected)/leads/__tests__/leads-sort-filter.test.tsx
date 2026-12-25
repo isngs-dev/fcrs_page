@@ -106,6 +106,9 @@ describe("SR-25 lead table controls", () => {
     expect(markup).not.toContain("Score"); // no lead score (owner, 2026-12-22)
     expect(markup.match(/aria-label="Filter /g) ?? []).toHaveLength(3);
     expect(markup).toContain('aria-sort="descending"');
+    // Owner, 2026-12-25: the name's link covers its whole row, not just the name.
+    expect(markup).toMatch(/<tr class="[^"]*\brelative\b[^"]*"/);
+    expect(markup).toMatch(/<a class="[^"]*after:absolute after:inset-0[^"]*" href="[^"]*lead=lead-1"/);
     expect(markup).toContain("Assigned to me");
     expect(markup).not.toContain("Unassigned");
     // Owner, 2026-12-21: a wide table scrolls inside its card (never the page), and the

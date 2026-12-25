@@ -1,24 +1,31 @@
 /**
- * Leads-by-stage pill-bars, mirroring `analytics/funnel-bars.tsx`'s shape
+ * Leads by follow-up status, mirroring `analytics/funnel-bars.tsx`'s shape
  * (D10): proportional pill width + exact count as text, `role="img"` +
  * full `aria-label`, a visually-hidden table of exact values.
+ *
+ * Owner, 2026-12-25: the bars are the Leads page's statuses, not the lead's sales stage --
+ * "In conversation" meant something else there and the two never agreed.
  */
 import type { LeadsByStageReport } from "@/lib/reports";
+import { MINOR_OUTREACH_STATUSES, OUTREACH_STATUSES } from "@/lib/outreach-format";
 
-const STAGE_LABELS: Record<string, string> = {
-  captured: "Captured",
-  qualified: "Qualified",
-  contacted: "In conversation",
-  converted: "Converted",
-  disqualified: "Disqualified",
+const NO_FOLLOW_UP = { value: "no_follow_up", label: "No follow-up yet" };
+
+const COLORS: Record<string, string> = {
+  contacted: "var(--chart-2)",
+  engaged: "var(--chart-2)",
+  qualified: "var(--chart-3)",
+  meeting_booked: "var(--chart-1)",
+  attended: "var(--chart-1)",
+  opportunity: "var(--chart-1)",
+  won: "var(--chart-1)",
+  no_show: "var(--danger-fg)",
+  lost: "var(--danger-fg)",
+  disqualified: "var(--danger-fg)",
+  invalid_contact: "var(--danger-fg)",
+  not_interested: "var(--danger-fg)",
+  opted_out: "var(--danger-fg)",
 };
-
-const STAGE_ORDER = ["captured", "qualified", "contacted", "converted", "disqualified"] as const;
-// SR-15 D1: the "converted" stage's citron fill is deleted and re-decided
-// to the design's success-fg green (--success-fg #3f7d57) -- converted is
-// this report's one meaningfully "good" outcome, matching M3's only other
-// semantic-success use in the new system.
-const STAGE_COLORS = ["var(--chart-5)", "var(--chart-3)", "var(--chart-2)", "var(--chart-1)", "var(--danger-fg)"] as const;
 
 export function StageBars({ data }: { data: LeadsByStageReport }) {
   if (data.total === 0) {
@@ -29,30 +36,32 @@ export function StageBars({ data }: { data: LeadsByStageReport }) {
     );
   }
 
-  const max = Math.max(...STAGE_ORDER.map((s) => data.stages[s] ?? 0), 1);
+  const bars = [...OUTREACH_STATUSES, NO_FOLLOW_UP]
+    .map((s) => ({ ...s, count: data.statuses[s.value] ?? 0 }))
+    .filter((s) => s.count > 0 || !(MINOR_OUTREACH_STATUSES.has(s.value) || s.value === NO_FOLLOW_UP.value));
+  const max = Math.max(...bars.map((s) => s.count), 1);
 
   return (
     <div className="flex flex-col gap-3">
       <div
         role="img"
-        aria-label={`Leads by stage: ${STAGE_ORDER.map(
-          (s) => `${STAGE_LABELS[s]} -- ${data.stages[s] ?? 0}`
-        ).join("; ")}. Total ${data.total}.`}
+        aria-label={`Leads by follow-up status: ${bars
+          .map((s) => `${s.label} -- ${s.count}`)
+          .join("; ")}. Total ${data.total}.`}
         className="flex flex-col gap-2"
       >
-        {STAGE_ORDER.map((stage, i) => {
-          const count = data.stages[stage] ?? 0;
-          const pct = Math.max((count / max) * 100, count > 0 ? 4 : 1);
+        {bars.map(({ value, label, count }) => {
+          const pct = count > 0 ? Math.max((count / max) * 100, 4) : 0;
           return (
-            <div key={stage} className="flex items-center gap-3">
-              <span className="w-24 shrink-0 text-xs font-semibold text-[var(--muted-foreground)]">
-                {STAGE_LABELS[stage]}
+            <div key={value} className="flex items-center gap-3">
+              <span className="w-28 shrink-0 text-xs font-semibold text-[var(--muted-foreground)]">
+                {label}
               </span>
               <div className="h-6 flex-1 overflow-hidden rounded-[6px] bg-[var(--secondary)]">
                 <div
-                  title={`${STAGE_LABELS[stage]}: ${count}`}
+                  title={`${label}: ${count}`}
                   className="h-full rounded-[6px]"
-                  style={{ width: `${pct}%`, backgroundColor: STAGE_COLORS[i] }}
+                  style={{ width: `${pct}%`, backgroundColor: COLORS[value] ?? "var(--chart-5)" }}
                 />
               </div>
               <span className="w-10 shrink-0 text-right text-sm font-bold tabular-nums text-[var(--foreground)]">
@@ -64,18 +73,18 @@ export function StageBars({ data }: { data: LeadsByStageReport }) {
       </div>
 
       <table className="sr-only">
-        <caption>Leads by stage -- exact counts</caption>
+        <caption>Leads by follow-up status -- exact counts</caption>
         <thead>
           <tr>
-            <th scope="col">Stage</th>
+            <th scope="col">Status</th>
             <th scope="col">Count</th>
           </tr>
         </thead>
         <tbody>
-          {STAGE_ORDER.map((stage) => (
-            <tr key={stage}>
-              <td>{STAGE_LABELS[stage]}</td>
-              <td>{data.stages[stage] ?? 0}</td>
+          {bars.map(({ value, label, count }) => (
+            <tr key={value}>
+              <td>{label}</td>
+              <td>{count}</td>
             </tr>
           ))}
         </tbody>

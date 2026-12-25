@@ -191,7 +191,7 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
         </ReportCard>
       </div>
 
-      <ReportCard title="Leads by stage" report="leads-by-stage" {...csv}>
+      <ReportCard title="Leads by follow-up status" report="leads-by-stage" {...csv}>
         {stageResult.status === "error" ? <ErrorNote {...stageResult} /> : <StageBars data={stageResult.data} />}
       </ReportCard>
 

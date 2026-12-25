@@ -272,13 +272,16 @@ export function LeadsTable({
           return (
             <TableRow
               key={lead.leadId}
+              className="relative"
               style={highlighted ? { background: "var(--warning-bg)" } : undefined}
             >
               <TableCell className="px-0 py-0">
+                {/* Owner, 2026-12-25: the whole row opens the lead. `after:inset-0` stretches
+                    this one link over the `relative` row, so it stays a real link. */}
                 <Link
                   href={leadHref(resolvedBasePath, resolvedParams, lead.leadId)}
                   scroll={false}
-                  className="block min-h-11 px-3.5 py-3 font-bold text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                  className="block min-h-11 px-3.5 py-3 font-bold text-foreground after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
                 >
                   {lead.name ?? MUTED}
                 </Link>

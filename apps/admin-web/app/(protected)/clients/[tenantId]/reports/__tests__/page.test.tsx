@@ -63,7 +63,7 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     // Owner, 2026-12-23: no "Full reports" links -- every report is a card here.
     expect(html).not.toContain("Full reports");
     expect(html).not.toContain('href="/clients/tenant-42/reports/');
-    for (const title of ["Lead pipeline", "Lead sources", "Leads by stage", "Bookings", "Leads &amp; bookings over time"]) {
+    for (const title of ["Lead pipeline", "Lead sources", "Leads by follow-up status", "Bookings", "Leads &amp; bookings over time"]) {
       expect(html).toContain(`>${title}</h2>`);
     }
 
@@ -166,7 +166,7 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     const window = { from: "2026-11-24T00:00:00Z", to: "2026-12-24T00:00:00Z" };
     adminApiFetchMock.mockImplementation((path: string) =>
       path.includes("/reports/leads-by-stage")
-        ? Promise.resolve(new Response(JSON.stringify({ window, stages: { qualified: 9 }, total: 14 }), { status: 200 }))
+        ? Promise.resolve(new Response(JSON.stringify({ window, stages: { qualified: 9 }, statuses: { contacted: 1, qualified: 8, meeting_booked: 2, engaged: 0, no_follow_up: 3 }, total: 14 }), { status: 200 }))
         : Promise.reject(new Error("boom"))
     );
     const html = renderToStaticMarkup(
@@ -178,5 +178,11 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     const dates = "from=2026-11-24T00%3A00%3A00Z&amp;to=2026-12-24T00%3A00%3A00Z";
     expect(html).toContain(`href="/clients/tenant-42/leads?${dates}"`);
     expect(html).toContain(`href="/clients/tenant-42/leads?${dates}&amp;stage=qualified"`);
+    // Owner, 2026-12-25: the chart's bars are the Leads page's statuses, so the two agree.
+    const chart = html.match(/Leads by follow-up status: ([^"]*)"/)![1];
+    expect(chart).toBe(
+      "New -- 0; In conversation -- 1; Qualified -- 8; Meeting booked -- 2; No-show -- 0; Attended -- 0; Won -- 0; " +
+        "Lost -- 0; Invalid -- 0; Not interested -- 0; No follow-up yet -- 3. Total 14."
+    );
   });
 });

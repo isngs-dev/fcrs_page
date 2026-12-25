@@ -134,17 +134,21 @@ function reportBasePath(report: string, tenantId?: string): string {
 export interface LeadsByStageReport {
   window: { from: string; to: string };
   stages: Record<string, number>;
+  /** The same leads by follow-up status, as on the Leads page, plus `no_follow_up`. */
+  statuses: Record<string, number>;
   total: number;
 }
 
 interface LeadsByStageResponseBody {
   window: { from: string; to: string };
   stages: Record<string, number>;
+  /** The same leads by follow-up status, as on the Leads page, plus `no_follow_up`. */
+  statuses: Record<string, number>;
   total: number;
 }
 
 function toLeadsByStageReport(body: LeadsByStageResponseBody): LeadsByStageReport {
-  return { window: body.window, stages: body.stages, total: body.total };
+  return { window: body.window, stages: body.stages, statuses: body.statuses, total: body.total };
 }
 
 export async function getLeadsByStageReport(
