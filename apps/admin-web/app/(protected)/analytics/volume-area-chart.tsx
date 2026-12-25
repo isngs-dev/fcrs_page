@@ -76,23 +76,25 @@ export function VolumeAreaChart({ data }: { data: AnalyticsOverview }) {
         ))}
       </div>
 
-      <table className="sr-only">
-        <caption>Conversation volume per {data.window.bucket}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Bucket</th>
-            <th scope="col">Conversations</th>
-          </tr>
-        </thead>
-        <tbody>
-          {series.map((b) => (
-            <tr key={b.bucketStart}>
-              <td>{formatBucketLabel(b.bucketStart)}</td>
-              <td>{b.conversations}</td>
+      <div className="sr-only">
+        <table>
+          <caption>Conversation volume per {data.window.bucket}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Bucket</th>
+              <th scope="col">Conversations</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {series.map((b) => (
+              <tr key={b.bucketStart}>
+                <td>{formatBucketLabel(b.bucketStart)}</td>
+                <td>{b.conversations}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

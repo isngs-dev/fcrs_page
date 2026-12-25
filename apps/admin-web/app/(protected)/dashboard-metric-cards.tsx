@@ -202,23 +202,25 @@ function EscalationRateCard({ hub }: { hub: ChatbotHub }) {
           </span>
         </div>
       </div>
-      <table className="sr-only">
-        <caption>Escalation rate</caption>
-        <tbody>
-          <tr>
-            <th scope="row">Rate</th>
-            <td>{reading.percent === null ? "No data" : `${reading.percent}%`}</td>
-          </tr>
-          <tr>
-            <th scope="row">Escalated</th>
-            <td>{reading.escalations}</td>
-          </tr>
-          <tr>
-            <th scope="row">Handled without escalation</th>
-            <td>{reading.handled}</td>
-          </tr>
-        </tbody>
-      </table>
+      <div className="sr-only">
+        <table>
+          <caption>Escalation rate</caption>
+          <tbody>
+            <tr>
+              <th scope="row">Rate</th>
+              <td>{reading.percent === null ? "No data" : `${reading.percent}%`}</td>
+            </tr>
+            <tr>
+              <th scope="row">Escalated</th>
+              <td>{reading.escalations}</td>
+            </tr>
+            <tr>
+              <th scope="row">Handled without escalation</th>
+              <td>{reading.handled}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </SoftCard>
   );
 }

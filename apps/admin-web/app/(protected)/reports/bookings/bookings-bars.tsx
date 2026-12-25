@@ -87,31 +87,33 @@ export function BookingsBars({ data }: { data: BookingsReport }) {
         ))}
       </div>
 
-      <table className="sr-only">
-        <caption>Bookings per {data.window.bucket}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Bucket</th>
-            <th scope="col">Booked</th>
-            <th scope="col">Completed</th>
-            <th scope="col">No-show</th>
-            <th scope="col">Cancelled</th>
-            <th scope="col">Total excluding cancelled</th>
-          </tr>
-        </thead>
-        <tbody>
-          {series.map((b) => (
-            <tr key={b.bucketStart}>
-              <td>{formatBucketLabel(b.bucketStart, data.window.bucket)}</td>
-              <td>{b.booked}</td>
-              <td>{b.completed}</td>
-              <td>{b.noShow}</td>
-              <td>{b.cancelled}</td>
-              <td>{b.totalExcludingCancelled}</td>
+      <div className="sr-only">
+        <table>
+          <caption>Bookings per {data.window.bucket}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Bucket</th>
+              <th scope="col">Booked</th>
+              <th scope="col">Completed</th>
+              <th scope="col">No-show</th>
+              <th scope="col">Cancelled</th>
+              <th scope="col">Total excluding cancelled</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {series.map((b) => (
+              <tr key={b.bucketStart}>
+                <td>{formatBucketLabel(b.bucketStart, data.window.bucket)}</td>
+                <td>{b.booked}</td>
+                <td>{b.completed}</td>
+                <td>{b.noShow}</td>
+                <td>{b.cancelled}</td>
+                <td>{b.totalExcludingCancelled}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

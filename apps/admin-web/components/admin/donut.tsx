@@ -126,25 +126,27 @@ export function Donut({
         </ul>
       </div>
 
-      <table className="sr-only">
-        <caption>{ariaLabelPrefix} -- exact counts</caption>
-        <thead>
-          <tr>
-            <th scope="col">Label</th>
-            <th scope="col">Count</th>
-            <th scope="col">Percentage</th>
-          </tr>
-        </thead>
-        <tbody>
-          {arcs.map((arc) => (
-            <tr key={arc.label}>
-              <td>{arc.label}</td>
-              <td>{arc.count}</td>
-              <td>{arc.percentage.toFixed(1)}%</td>
+      <div className="sr-only">
+        <table>
+          <caption>{ariaLabelPrefix} -- exact counts</caption>
+          <thead>
+            <tr>
+              <th scope="col">Label</th>
+              <th scope="col">Count</th>
+              <th scope="col">Percentage</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {arcs.map((arc) => (
+              <tr key={arc.label}>
+                <td>{arc.label}</td>
+                <td>{arc.count}</td>
+                <td>{arc.percentage.toFixed(1)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

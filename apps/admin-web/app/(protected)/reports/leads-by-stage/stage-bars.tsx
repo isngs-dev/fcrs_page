@@ -72,23 +72,25 @@ export function StageBars({ data }: { data: LeadsByStageReport }) {
         })}
       </div>
 
-      <table className="sr-only">
-        <caption>Leads by follow-up status -- exact counts</caption>
-        <thead>
-          <tr>
-            <th scope="col">Status</th>
-            <th scope="col">Count</th>
-          </tr>
-        </thead>
-        <tbody>
-          {bars.map(({ value, label, count }) => (
-            <tr key={value}>
-              <td>{label}</td>
-              <td>{count}</td>
+      <div className="sr-only">
+        <table>
+          <caption>Leads by follow-up status -- exact counts</caption>
+          <thead>
+            <tr>
+              <th scope="col">Status</th>
+              <th scope="col">Count</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {bars.map(({ value, label, count }) => (
+              <tr key={value}>
+                <td>{label}</td>
+                <td>{count}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

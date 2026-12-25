@@ -207,25 +207,27 @@ export function RoiTrendChart({
         </svg>
       </div>
 
-      <table className="sr-only">
-        <caption>Leads generated vs. appointments booked per {bucket}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Bucket</th>
-            <th scope="col">Leads generated</th>
-            <th scope="col">Appointments booked</th>
-          </tr>
-        </thead>
-        <tbody>
-          {points.map((p) => (
-            <tr key={p.bucketStart}>
-              <td>{formatBucketLabel(p.bucketStart, bucket)}</td>
-              <td>{p.leads}</td>
-              <td>{p.bookings}</td>
+      <div className="sr-only">
+        <table>
+          <caption>Leads generated vs. appointments booked per {bucket}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Bucket</th>
+              <th scope="col">Leads generated</th>
+              <th scope="col">Appointments booked</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {points.map((p) => (
+              <tr key={p.bucketStart}>
+                <td>{formatBucketLabel(p.bucketStart, bucket)}</td>
+                <td>{p.leads}</td>
+                <td>{p.bookings}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

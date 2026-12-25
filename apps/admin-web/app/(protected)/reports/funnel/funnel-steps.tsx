@@ -88,30 +88,32 @@ export function FunnelSteps({ data }: { data: FunnelReport }) {
         <span className="font-bold text-[var(--foreground)]">{formatRate(data.overallConversionRate)}</span>
       </div>
 
-      <table className="sr-only">
-        <caption>Conversion funnel -- exact counts and drop-off rates</caption>
-        <thead>
-          <tr>
-            <th scope="col">Stage</th>
-            <th scope="col">Count</th>
-            <th scope="col">Drop-off rate</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.steps.map((step) => (
-            <tr key={step.stage}>
-              <td>{STAGE_LABELS[step.stage] ?? step.stage}</td>
-              <td>{step.count}</td>
-              <td>{step.dropOffRate === null ? "No data" : formatRate(step.dropOffRate)}</td>
+      <div className="sr-only">
+        <table>
+          <caption>Conversion funnel -- exact counts and drop-off rates</caption>
+          <thead>
+            <tr>
+              <th scope="col">Stage</th>
+              <th scope="col">Count</th>
+              <th scope="col">Drop-off rate</th>
             </tr>
-          ))}
-          <tr>
-            <td>Disqualified (off-ramp)</td>
-            <td>{data.disqualifiedCount}</td>
-            <td>--</td>
-          </tr>
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {data.steps.map((step) => (
+              <tr key={step.stage}>
+                <td>{STAGE_LABELS[step.stage] ?? step.stage}</td>
+                <td>{step.count}</td>
+                <td>{step.dropOffRate === null ? "No data" : formatRate(step.dropOffRate)}</td>
+              </tr>
+            ))}
+            <tr>
+              <td>Disqualified (off-ramp)</td>
+              <td>{data.disqualifiedCount}</td>
+              <td>--</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -214,25 +214,27 @@ export function ResponsesOverTimeChart({
         </div>
       </div>
 
-      <table className="sr-only">
-        <caption>Answered and escalated responses per {bucket}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Bucket</th>
-            <th scope="col">Answered</th>
-            <th scope="col">Escalated</th>
-          </tr>
-        </thead>
-        <tbody>
-          {buckets.map((entry) => (
-            <tr key={entry.bucketStart}>
-              <td>{entry.label}</td>
-              <td>{entry.answers}</td>
-              <td>{entry.escalations}</td>
+      <div className="sr-only">
+        <table>
+          <caption>Answered and escalated responses per {bucket}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Bucket</th>
+              <th scope="col">Answered</th>
+              <th scope="col">Escalated</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {buckets.map((entry) => (
+              <tr key={entry.bucketStart}>
+                <td>{entry.label}</td>
+                <td>{entry.answers}</td>
+                <td>{entry.escalations}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

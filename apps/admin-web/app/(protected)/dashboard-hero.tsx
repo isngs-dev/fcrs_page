@@ -54,23 +54,25 @@ function WeeklyConversationBars({ hub }: { hub: ChatbotHub }) {
           </div>
         ))}
       </div>
-      <table className="sr-only">
-        <caption>New conversations by date</caption>
-        <thead>
-          <tr>
-            <th scope="col">Date</th>
-            <th scope="col">Conversations</th>
-          </tr>
-        </thead>
-        <tbody>
-          {series.map((entry) => (
-            <tr key={entry.bucketStart}>
-              <td>{formatDayLabel(entry.bucketStart)}</td>
-              <td>{entry.conversations}</td>
+      <div className="sr-only">
+        <table>
+          <caption>New conversations by date</caption>
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Conversations</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {series.map((entry) => (
+              <tr key={entry.bucketStart}>
+                <td>{formatDayLabel(entry.bucketStart)}</td>
+                <td>{entry.conversations}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }
@@ -146,15 +148,17 @@ export function AnsweredByChatbotGauge({ hub }: { hub: ChatbotHub }) {
           )}
         </div>
       </div>
-      <table className="sr-only">
-        <caption>Answered by chatbot</caption>
-        <tbody>
-          <tr>
-            <th scope="row">Rate</th>
-            <td>{reading.percent === null ? "No data" : `${reading.percent}%`}</td>
-          </tr>
-        </tbody>
-      </table>
+      <div className="sr-only">
+        <table>
+          <caption>Answered by chatbot</caption>
+          <tbody>
+            <tr>
+              <th scope="row">Rate</th>
+              <td>{reading.percent === null ? "No data" : `${reading.percent}%`}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <p className="mt-[3px] text-[12.5px] text-[var(--ink-2)]">Answered by chatbot</p>
     </div>
   );
