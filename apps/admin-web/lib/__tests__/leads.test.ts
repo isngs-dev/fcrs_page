@@ -15,7 +15,6 @@ const {
   getLeadActivities,
   LEAD_STAGES,
   LEAD_STATUSES,
-  stageBadgeStyle,
   initialsFromName,
   LEAD_SORT_KEYS,
 } = await import("@/lib/leads");
@@ -433,26 +432,6 @@ describe("getLeadActivities", () => {
     if (result.status === "error") {
       expect(result.message).toMatch(/unable to reach/i);
     }
-  });
-});
-
-describe("stageBadgeStyle", () => {
-  it("returns the Pine & Clay progression for each canonical stage (sand, sage, clay, green, red)", () => {
-    expect(stageBadgeStyle("captured")).toEqual({ label: "CAPTURED", bg: "#eeebe3", fg: "#3d4540" });
-    expect(stageBadgeStyle("qualified")).toEqual({ label: "QUALIFIED", bg: "#e4ece3", fg: "#1f4b3a" });
-    expect(stageBadgeStyle("contacted")).toEqual({ label: "IN CONVERSATION", bg: "#f6e7dc", fg: "#9a4a1e" });
-    expect(stageBadgeStyle("converted")).toEqual({ label: "CONVERTED", bg: "#e5efe7", fg: "#2e6a46" });
-    expect(stageBadgeStyle("disqualified")).toEqual({
-      label: "DISQUALIFIED",
-      bg: "#f8e6e0",
-      fg: "#b3452f",
-    });
-  });
-
-  it("falls back to a neutral style for an unrecognized stage rather than throwing", () => {
-    const style = stageBadgeStyle("bogus");
-    expect(style.label).toBe("BOGUS");
-    expect(style.bg).toBe("#eeebe3");
   });
 });
 

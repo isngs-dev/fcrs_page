@@ -1,11 +1,11 @@
 /**
  * 4b leads table (HANDOFF-SPEC.md §2 Tables + §2 Badges). Restyled from the
  * original shadcn `<Table>` to the exact design recipe: header row var(--secondary)
- * 11.5px/600 uppercase muted, rows 13px with `border-faint` dividers, stage
- * badges per the color table, initials avatar for the assigned
- * agent. Still a pure presentation component fed rows the server component
+ * 11.5px/600 uppercase muted, rows 13px with `border-faint` dividers, initials
+ * avatar for the assigned agent. Still a pure presentation component fed rows the server component
  * already fetched -- columns are the same leak-free `LeadListItem` fields,
- * just restyled (Name, Email, Stage, Status, Assigned, Created).
+ * just restyled (Name, Email, Status, Assigned, Created).
+ * No Stage column (owner, 2026-12-25): the drawer shows it.
  *
  * Each row is a link to `{basePath}?...&lead={id}` (opens the 4b drawer,
  * HANDOFF-SPEC.md §4 "Drawer opens from table row or 'View lead'") --
@@ -21,10 +21,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Role } from "@/lib/auth";
 import type { LeadListItem, LeadSortDirection, LeadSortKey } from "@/lib/leads";
-import { initialsFromName, stageBadgeStyle } from "@/lib/leads";
+import { initialsFromName } from "@/lib/leads";
 import { TableCard, TableHeadCell, TableCell, TableRow } from "@/components/admin/table-card";
-import { OUTREACH_STATUSES, leadStageLabel, sourceLabel } from "@/lib/outreach-format";
-import { Chip } from "@/components/admin/chip";
+import { OUTREACH_STATUSES, sourceLabel } from "@/lib/outreach-format";
 import { ColumnFilterMenu, type ColumnFilterOption } from "@/components/admin/column-filter-menu";
 import { ColumnSortLink } from "@/components/admin/column-sort-link";
 import { defaultLeadSortDirection } from "@/lib/leads";
@@ -44,7 +43,7 @@ function leadHref(basePath: string, currentParams: URLSearchParams, leadId: stri
   return `${basePath}?${params.toString()}`;
 }
 
-type FilterKey = "stage" | "status" | "assigned" | "created";
+type FilterKey = "status" | "assigned" | "created";
 
 interface HeaderDescriptor {
   key: string;
@@ -64,7 +63,6 @@ const HEADERS: HeaderDescriptor[] = [
   { key: "email", label: "Email", sortKey: "email" },
   // Owner, 2026-12-22: how the lead reached us (contact form, chatbot, ...).
   { key: "source", label: "Captured from" },
-  { key: "stage", label: "Stage", sortKey: "stage", filter: "stage" },
   { key: "status", label: "Status", sortKey: "status", filter: "status" },
   // Rebecca's follow-up status (was the separate Lead status page); filtered by the pills above.
   { key: "journey", label: "Follow-up" },
@@ -73,7 +71,7 @@ const HEADERS: HeaderDescriptor[] = [
 ];
 
 // Decorative, `aria-hidden` leading icons for the header labels only
-// (person/envelope/flag) -- purely presentational, no sort/filter
+// (person/envelope) -- purely presentational, no sort/filter
 // affordance implied.
 const ICON_PROPS = {
   width: 12,
@@ -99,12 +97,6 @@ const HEADER_ICONS: Record<string, ReactNode> = {
       <path d="M4 7l8 6 8-6" />
     </svg>
   ),
-  Stage: (
-    <svg {...ICON_PROPS}>
-      <path d="M5 3v18" />
-      <path d="M5 4h11l-2.5 3.5L16 11H5" />
-    </svg>
-  ),
 };
 
 // Roughly matches the reference's `150px 1.5fr 140px 90px 80px 1.5fr 90px`
@@ -114,7 +106,7 @@ const JOURNEY_LABELS: Record<string, string> = Object.fromEntries(
   OUTREACH_STATUSES.map((s) => [s.value, s.label])
 );
 
-const COLUMN_WIDTHS = ["14%", "20%", "12%", "13%", "8%", "12%", "12%", "9%"];
+const COLUMN_WIDTHS = ["17%", "24%", "13%", "11%", "13%", "13%", "9%"];
 
 function titleCase(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
@@ -127,15 +119,6 @@ function filterOptions(
   currentUserId: string | undefined,
   agents: LeadAgentOption[] | undefined
 ): ColumnFilterOption[] {
-  if (filter === "stage") {
-    const current = currentParams.get("stage");
-    return [
-      { label: "All stages", values: { stage: undefined }, active: !current },
-      ...["captured", "qualified", "contacted", "converted", "disqualified"].map((stage) => ({
-        label: leadStageLabel(stage), values: { stage }, active: current === stage,
-      })),
-    ];
-  }
   if (filter === "status") {
     const current = currentParams.get("status");
     return [
@@ -181,24 +164,6 @@ function filterOptions(
     { label: "Last 30 days", values: { from: range(30), to: now.toISOString() } },
     { label: "Last 90 days", values: { from: range(90), to: now.toISOString() } },
   ];
-}
-
-/** SR-24 item 13: stage cell is always the neutral cream `Chip` with a
- * colored dot carrying the per-stage color, PLUS the label text (the text
- * is always present -- color is reinforcement, never the only signal). */
-function stageDotColor(stage: string): string {
-  switch (stage) {
-    case "converted":
-      return "var(--success-dot)";
-    case "disqualified":
-      return "var(--danger-fg)";
-    case "qualified":
-      return "var(--primary)";
-    case "contacted":
-      return "var(--ink-2)";
-    default:
-      return "var(--muted-foreground)";
-  }
 }
 
 export function LeadsTable({
@@ -303,7 +268,6 @@ export function LeadsTable({
       </thead>
       <tbody>
         {items.map((lead) => {
-          const stageBadge = stageBadgeStyle(lead.stage);
           const highlighted = lead.leadId === selectedLeadId;
           return (
             <TableRow
@@ -321,20 +285,6 @@ export function LeadsTable({
               </TableCell>
               <TableCell className="text-[var(--ink-2)]">{lead.email ?? MUTED}</TableCell>
               <TableCell className="text-[var(--ink-2)]">{sourceLabel(lead.source)}</TableCell>
-              <TableCell>
-                {/* SR-24 item 13: always the neutral cream Chip -- the
-                    per-stage color moves onto the decorative dot, the label
-                    text is always present (color is reinforcement, never the
-                    only signal, per D4). */}
-                <Chip className="h-[22px]">
-                  <span
-                    aria-hidden
-                    className="size-1.5 shrink-0 rounded-full"
-                    style={{ background: stageDotColor(lead.stage) }}
-                  />
-                  {stageBadge.label}
-                </Chip>
-              </TableCell>
               <TableCell className="text-[var(--ink-2)] capitalize">{lead.status}</TableCell>
               <TableCell className="text-[var(--ink-2)]">
                 {lead.journey ? (JOURNEY_LABELS[lead.journey] ?? lead.journey) : MUTED}

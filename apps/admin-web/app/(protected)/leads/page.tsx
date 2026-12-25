@@ -120,7 +120,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
       <div className="flex flex-wrap items-center gap-3.5">
         <h1 className="text-[28px] font-semibold tracking-[-0.01em] text-foreground">Leads</h1>
         <div className="ml-auto flex items-center gap-2.5">
-          <LeadsFilter currentStage={stage} currentQ={q} currentParams={currentParams} />
+          <LeadsFilter currentQ={q} currentParams={currentParams} />
           {/* SR-22 M6: wired live -- `/leads/export` proxies
               `GET /admin/leads/export` (already exists server-side,
               tenant-scoped by `claims.tenant_id`), forwarding the session

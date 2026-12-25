@@ -77,7 +77,7 @@ describe("SR-25 lead table controls", () => {
     expect(markup.match(/<col /g)?.length).toBe(markup.match(/<th /g)?.length);
   });
 
-  it("renders all six sortable headers and only the four real filter funnels", () => {
+  it("renders all five sortable headers and only the three real filter funnels", () => {
     const markup = renderToStaticMarkup(
       <LeadsTable
         items={[
@@ -101,9 +101,10 @@ describe("SR-25 lead table controls", () => {
       />
     );
 
-    expect(markup.match(/aria-sort=/g) ?? []).toHaveLength(6);
+    expect(markup.match(/aria-sort=/g) ?? []).toHaveLength(5);
+    expect(markup).not.toMatch(/stage|captured</i); // no Stage column (owner, 2026-12-25)
     expect(markup).not.toContain("Score"); // no lead score (owner, 2026-12-22)
-    expect(markup.match(/aria-label="Filter /g) ?? []).toHaveLength(4);
+    expect(markup.match(/aria-label="Filter /g) ?? []).toHaveLength(3);
     expect(markup).toContain('aria-sort="descending"');
     expect(markup).toContain("Assigned to me");
     expect(markup).not.toContain("Unassigned");
@@ -111,8 +112,8 @@ describe("SR-25 lead table controls", () => {
     // filter menus sit on a fixed layer anchored to their button, so the scroll box can't
     // clip them.
     expect(markup).toContain('<div class="overflow-x-auto"><table');
-    expect(markup).toContain('style="anchor-name:--column-filter-Stage"');
-    expect(markup).toMatch(/style="position-anchor:--column-filter-Stage" class="fixed /);
+    expect(markup).toContain('style="anchor-name:--column-filter-Status"');
+    expect(markup).toMatch(/style="position-anchor:--column-filter-Status" class="fixed /);
   });
 
   it("does not offer a dead Assigned-to-me filter to client admins", () => {

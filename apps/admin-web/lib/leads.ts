@@ -22,10 +22,8 @@ import type {
   LeadDetailResult,
   LeadActivityItem,
   LeadActivitiesResult,
-  BadgeStyle,
 } from "@/lib/leads-presentation";
 import {
-  stageBadgeStyle,
   initialsFromName,
 } from "@/lib/leads-presentation";
 
@@ -43,9 +41,8 @@ export type {
   LeadDetailResult,
   LeadActivityItem,
   LeadActivitiesResult,
-  BadgeStyle,
 };
-export { stageBadgeStyle, initialsFromName };
+export { initialsFromName };
 
 /** The five canonical lead stages (pipeline.py STAGE_ORDER + TERMINAL_STAGES). */
 export const LEAD_STAGES = [

@@ -47,7 +47,6 @@ describe("Lead sources open the leads that came through them", () => {
   it("shows which source is picked on Leads, and one click removes it", () => {
     const html = renderToStaticMarkup(
       <LeadsFilter
-        currentStage={undefined}
         currentParams={new URLSearchParams("source=web_form&from=2026-11-22&to=2026-12-22&sort=name&page=2")}
       />
     );
@@ -57,17 +56,22 @@ describe("Lead sources open the leads that came through them", () => {
 });
 
 describe("Leads opened from a report's dates", () => {
-  it("counts converted leads like the report does, and shows a tag that clears the dates", () => {
+  it("counts converted leads like the report does, and shows a tag that names the stage and clears it with the dates", () => {
     expect(buildLeadsQuery({ page: 1, createdFrom: "2026-11-22" })).toContain("include_converted=true");
     expect(buildLeadsQuery({ page: 1 })).not.toContain("include_converted");
 
     const html = renderToStaticMarkup(
       <LeadsFilter
-        currentStage="qualified"
         currentParams={new URLSearchParams("stage=qualified&from=2026-11-22&to=2026-12-22")}
       />
     );
-    expect(html).toContain("Report dates only");
-    expect(html).toContain('href="/leads?stage=qualified"');
+    expect(html).toContain("Qualified leads");
+    expect(html).toContain('href="/leads"');
+    // Searching inside the opened list keeps its stage; there is no dropdown to change it.
+    expect(html).toContain('<input type="hidden" name="stage" value="qualified"/>');
+    expect(html).not.toMatch(/<select|All stages/);
+    expect(
+      renderToStaticMarkup(<LeadsFilter currentParams={new URLSearchParams("from=2026-11-22")} />)
+    ).toContain("Report dates only");
   });
 });

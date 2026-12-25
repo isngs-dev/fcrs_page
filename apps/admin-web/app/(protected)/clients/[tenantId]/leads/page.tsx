@@ -124,7 +124,6 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
         <h1 className="text-[28px] font-semibold tracking-[-0.01em] text-[var(--foreground)]">Leads</h1>
         <div className="ml-auto flex items-center gap-2.5">
           <LeadsFilter
-            currentStage={stage}
             currentQ={q}
             currentParams={currentParams}
             basePath={basePath}

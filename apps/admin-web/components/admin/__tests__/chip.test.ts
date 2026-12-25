@@ -7,24 +7,9 @@
  * real text `label`, never colour alone.
  */
 import { describe, expect, it } from "vitest";
-import { stageBadgeStyle } from "@/lib/leads-presentation";
 import { statusBadgeStyle } from "@/app/(protected)/conversations/presentation";
 
 describe("SR-15 D4: every badge/chip style carries a real text label", () => {
-  it("stageBadgeStyle never returns an empty label for any canonical stage", () => {
-    for (const stage of ["captured", "qualified", "contacted", "converted", "disqualified"]) {
-      expect(stageBadgeStyle(stage).label.trim().length).toBeGreaterThan(0);
-    }
-  });
-
-  it("the converted stage (this table's success case) uses the system's success color pair", () => {
-    expect(stageBadgeStyle("converted")).toEqual({
-      label: "CONVERTED",
-      bg: "#e5efe7",
-      fg: "#2e6a46",
-    });
-  });
-
   it("conversations statusBadgeStyle's active state uses the system's success color pair with a real label", () => {
     const active = statusBadgeStyle("active");
     expect(active.label).toBe("ACTIVE");

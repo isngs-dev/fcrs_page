@@ -68,37 +68,10 @@ export type LeadActivitiesResult =
   | { status: "error"; message: string; correlationId: string };
 
 // ---------------------------------------------------------------------------
-// 4b design tokens -- pure lookup helpers (HANDOFF-SPEC.md §2 Badges).
+// 4b design tokens -- pure lookup helpers (HANDOFF-SPEC.md §2).
 // Kept as pure functions (unit-testable, no JSX) per this repo's convention
 // of testing pure logic rather than rendering.
 // ---------------------------------------------------------------------------
-
-export interface BadgeStyle {
-  label: string;
-  bg: string;
-  fg: string;
-}
-
-// SR-15 D1: "converted"'s citron foreground is deleted and re-decided to the
-// design's --success-fg green (#3f7d57) on the design's --success-bg
-// (#eaf3ec) -- converted is this table's one meaningfully "good" stage, and
-// M3's success chip is the system's only sanctioned use of color as
-// semantic signal (D4: this label always carries its own text, never color
-// alone).
-const STAGE_BADGES: Record<string, BadgeStyle> = {
-  captured: { label: "CAPTURED", bg: "#eeebe3", fg: "#3d4540" },
-  qualified: { label: "QUALIFIED", bg: "#e4ece3", fg: "#1f4b3a" },
-  contacted: { label: "IN CONVERSATION", bg: "#f6e7dc", fg: "#9a4a1e" },
-  converted: { label: "CONVERTED", bg: "#e5efe7", fg: "#2e6a46" },
-  disqualified: { label: "DISQUALIFIED", bg: "#f8e6e0", fg: "#b3452f" },
-};
-
-/** Stage -> badge color/label (HANDOFF-SPEC.md §2 Badges). Unknown stages
- * fall back to a neutral muted style rather than throwing -- the backend's
- * `_VALID_STAGES` set is the real gate, this is presentation only. */
-export function stageBadgeStyle(stage: string): BadgeStyle {
-  return STAGE_BADGES[stage] ?? { label: stage.toUpperCase(), bg: "#eeebe3", fg: "#3d4540" };
-}
 
 /** Two-letter initials for the assigned-agent avatar chip, e.g. "Sara R."
  * -> "SR". Falls back to "?" for an empty/whitespace-only name so the avatar
