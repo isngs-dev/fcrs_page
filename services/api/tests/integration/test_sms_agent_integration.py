@@ -11,6 +11,7 @@ import os
 import time as clock
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -163,6 +164,17 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[dict[str, Any]]:
         written.append(kw)
         return "Acme Roofing: Hi Jane, thanks for your time. Reply STOP to opt out."
 
+    searched: list[str | None] = []
+
+    async def knowledge(db: Any, claims: Any, query: str, **kw: Any) -> Any:
+        searched.append(claims.tenant_id)
+        return SimpleNamespace(chunks=[SimpleNamespace(content="We run Google ads.")])
+
+    async def llm(db: Any, claims: Any) -> Any:
+        return SimpleNamespace(embedding_model="m")
+
+    monkeypatch.setattr(service, "get_llm_config", llm)
+    monkeypatch.setattr(service, "retrieve_hybrid", knowledge)
     monkeypatch.setattr(service, "provider_for_tenant", sender)
     monkeypatch.setattr(service, "compose", compose)
     from api.app import create_app
@@ -171,7 +183,7 @@ async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[dict[str, Any]]:
     app.state.db, app.state.redis, app.state.cache = db, _Redis(), InMemoryCache()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield {"db": db, "a": a, "b": b, "telnyx": telnyx, "written": written,
-               "client": client}
+               "searched": searched, "client": client}
     await db.close()
     get_settings.cache_clear()
     get_api_settings.cache_clear()
@@ -202,6 +214,29 @@ async def test_the_text_after_the_call_goes_once_per_enquiry(env: dict[str, Any]
     activity = await db.fetchrow("SELECT type, payload FROM lead_activities WHERE tenant_id = $1 "
                                  "AND lead_id = $2 AND type = 'agent_sms_sent'", a, lead_id)
     assert activity is not None and activity["payload"]["text"] == sms["text"]
+
+
+@pytest.mark.parametrize("outcome", ["no_answer", "completed"])
+async def test_the_first_text_promotes_the_clients_own_services(
+        env: dict[str, Any], outcome: str) -> None:
+    db, a = env["db"], env["a"]
+    contact_id, _ = await _contact(db, a)
+    await service.handle_sms_due(db, _claims(a), _due(contact_id, "after_call:s1",
+                                                      outcome=outcome))
+    [written] = env["written"]
+    assert "promote" in written["brief"]
+    assert written["facts"]["our_services"] == "We run Google ads."
+    assert env["searched"] == [a]  # only this client's own knowledge
+
+
+async def test_the_reminder_does_not_promote(env: dict[str, Any]) -> None:
+    db, a = env["db"], env["a"]
+    contact_id, _ = await _contact(db, a)
+    await service.handle_sms_due(db, _claims(a), _due(
+        contact_id, "reminder:s2", purpose="reminder", timezone="America/New_York",
+        starts_at=datetime(2026, 12, 16, 15, 0, tzinfo=UTC).isoformat()))
+    assert "promote" not in env["written"][0]["brief"]
+    assert env["searched"] == []
 
 
 async def test_the_queued_event_sends_the_text_within_one_dispatch(env: dict[str, Any]) -> None:

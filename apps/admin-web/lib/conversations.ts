@@ -81,6 +81,10 @@ export type ConversationsResult =
 export interface ConversationsQueryParams {
   page: number;
   status?: string;
+  /** Only the conversations "Calls booked" counts. */
+  booked?: boolean;
+  from?: string;
+  to?: string;
 }
 
 /**
@@ -103,6 +107,11 @@ export function buildConversationsQuery(params: ConversationsQueryParams): strin
   const status = params.status?.trim();
   if (status && (CONVERSATION_STATUSES as readonly string[]).includes(status)) {
     query.set("status", status);
+  }
+  if (params.booked) query.set("booked", "true");
+  for (const key of ["from", "to"] as const) {
+    const value = params[key];
+    if (value && !Number.isNaN(Date.parse(value))) query.set(key, value);
   }
 
   return query.toString();

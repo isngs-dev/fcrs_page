@@ -72,4 +72,13 @@ describe("AnalyticsPage", () => {
     respond();
     expect(await render()).toContain('href="/conversations"');
   });
+
+  it("Calls booked opens the conversations it counts, and Grounded rate is gone", async () => {
+    respond();
+    const html = await render();
+    expect(html).toContain(
+      'href="/conversations?booked=true&amp;from=2026-11-21T00%3A00%3A00Z&amp;to=2026-12-21T00%3A00%3A00Z"'
+    );
+    expect(html).not.toMatch(/grounded/i);
+  });
 });

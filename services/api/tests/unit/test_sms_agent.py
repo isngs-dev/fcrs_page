@@ -139,6 +139,37 @@ async def test_compose_gives_the_model_the_facts_and_finishes_its_text(
     assert seen["closed"]
 
 
+async def test_an_offer_the_facts_dont_state_is_never_texted(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from common.auth import AuthClaims, Role
+    from common.errors import ValidationError
+
+    class _Provider:
+        async def generate(self, messages: list[Any], **kw: Any) -> Any:
+            return SimpleNamespace(text="Hi Jane, get 20% off your new website!")
+
+        async def aclose(self) -> None:
+            return None
+
+    async def llm(db: Any, claims: Any) -> Any:
+        return SimpleNamespace(model="m")
+
+    monkeypatch.setattr(sms_text, "get_llm_config", llm)
+    monkeypatch.setattr(sms_text, "provider_for", lambda config: _Provider())
+    claims = AuthClaims(subject="s", role=Role.CLIENT_ADMIN, tenant_id="t-1")
+
+    async def write(services: str) -> str:
+        return await sms_text.compose(None, claims, brief="b", first_name="Jane",  # type: ignore[arg-type]
+                                      company="Acme", facts={"our_services": services})
+
+    with pytest.raises(ValidationError) as exc:
+        await write("We build websites.")
+    assert exc.value.code == "SMS_UNSTATED_OFFER"
+    assert "20% off" in await write("New websites are 20% off.")
+
+
 # -- Plain characters only: one curly quote would make the whole text UCS-2 (70 chars a
 # part), so a 306-char text would bill as 5 parts instead of 2 (owner, 2026-12-16).
 

@@ -20,6 +20,8 @@ from common.phone import to_e164
 from api.agents import compliance
 from api.agents.repository import add_suppression, finish_run, start_run
 from api.config import get_api_settings
+from api.llm.config_repository import get_llm_config
+from api.rag.service import retrieve_hybrid
 from api.sms_agent import repository as repo
 from api.sms_agent.provider import SmsOptedOutError, TelnyxSms
 from api.sms_agent.text import compose
@@ -28,11 +30,15 @@ _log = get_logger(__name__)
 
 # What she says depends on how the call went (``call_agent.service.on_hangup`` outcomes).
 MISSED_OUTCOMES = frozenset({"no_answer", "voicemail", "failed", "busy"})
+# The first text also promotes the client's services (owner, 2026-12-24); the reminder doesn't.
+_PROMOTE = (" Mostly, promote the company: say what one or two of its services (our_services) "
+            "do for them, choosing what fits their enquiry. No services given: skip this.")
 MISSED_BRIEF = ("She just tried to phone them about their enquiry and couldn't reach them: say "
-                "so kindly and give the easy next step (the booking link if there is one).")
-SPOKE_BRIEF = ("She has just finished a phone call with them: thank them for their time and "
+                "so in a few words and give the easy next step (the booking link if there is "
+                "one)." + _PROMOTE)
+SPOKE_BRIEF = ("She has just finished a phone call with them: thank them in a few words and "
                "confirm the next step -- their booked meeting time if there is one, otherwise "
-               "the booking link if there is one.")
+               "the booking link if there is one." + _PROMOTE)
 REMINDER_BRIEF = ("Remind them that their meeting with the team is in about an hour, at the "
                   "time given, and that they can reply if they can't make it.")
 
@@ -94,6 +100,16 @@ async def _next_meeting(db: Database, claims: AuthClaims, lead_id: str | None) -
     return meeting_time(booked[0].starts_at, booked[0].timezone) if booked else None
 
 
+async def _our_services(db: Database, claims: AuthClaims, summary: str | None) -> str | None:
+    """What the client offers, from its own knowledge only (``None``: nothing to promote)."""
+    config = await get_llm_config(db, claims)
+    if config is None or not config.embedding_model:
+        return None
+    query = f"What services do you offer and how do they help? {summary or ''}".strip()
+    found = await retrieve_hybrid(db, claims, query, k=get_api_settings().orchestrator_rag_k)
+    return "\n".join(c.content for c in found.chunks) or None
+
+
 async def _brief_and_facts(db: Database, claims: AuthClaims, contact: Any,
                            payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     if payload["purpose"] == "reminder":
@@ -103,7 +119,8 @@ async def _brief_and_facts(db: Database, claims: AuthClaims, contact: Any,
     meeting = await _next_meeting(db, claims, contact.lead_id)
     facts = {"call_outcome": outcome, "call_summary": payload.get("summary"),
              "booked_meeting_time": meeting,
-             "booking_link": None if meeting else await _booking_link(db, claims)}
+             "booking_link": None if meeting else await _booking_link(db, claims),
+             "our_services": await _our_services(db, claims, payload.get("summary"))}
     return (MISSED_BRIEF if outcome in MISSED_OUTCOMES else SPOKE_BRIEF), facts
 
 

@@ -1,7 +1,7 @@
 /**
  * Ring gauge (SR-27 slice 9, per SR-23's spec re-confirmed): r=52,
  * stroke-width 13, round line cap, light-grey track, centered percentage.
- * Used for `deflection_rate` and `grounded_rate` (both real fields,
+ * Used for `deflection_rate` (a real field,
  * `analytics/routes.py:88-89`), replacing the plain `StatCard` number tiles
  * in `analytics-cards.tsx`.
  *

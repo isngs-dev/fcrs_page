@@ -13,6 +13,7 @@ from common.errors import ValidationError
 from api.llm.config_repository import get_llm_config
 from api.llm.factory import provider_for
 from api.llm.provider import ChatMessage
+from api.orchestrator.guardrails import unstated_commitments
 
 MAX_CHARS = 306  # two GSM-7 segments (153 each) -- as long as every character is GSM-7
 # The GSM 03.38 basic set: one character = one septet. Anything else (a curly quote, an emoji)
@@ -73,7 +74,7 @@ def finish(text: str, *, company: str) -> str:
 async def compose(db: Database, claims: AuthClaims, *, brief: str, first_name: str | None,
                   company: str, facts: dict[str, Any]) -> str:
     """Ask the client's own AI provider for the text. No provider -> ``SMS_NO_LLM`` (loud:
-    never a canned stand-in)."""
+    never a canned stand-in); an offer the facts don't state -> ``SMS_UNSTATED_OFFER``."""
     config = await get_llm_config(db, claims)
     if config is None:
         raise ValidationError("No AI provider is set up to write the text.", code="SMS_NO_LLM")
@@ -87,4 +88,7 @@ async def compose(db: Database, claims: AuthClaims, *, brief: str, first_name: s
             model=config.model, max_tokens=200, reasoning_effort="low")
     finally:
         await provider.aclose()
+    if unstated_commitments(completion.text, lines):
+        raise ValidationError("The text promised something your knowledge doesn't say.",
+                              code="SMS_UNSTATED_OFFER")
     return finish(completion.text, company=company)

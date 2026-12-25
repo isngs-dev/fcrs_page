@@ -35,16 +35,18 @@ export function ConversationList({
   basePath,
   currentParams,
   selectedConversationId,
+  emptyText = "No conversations yet -- conversations started by your chatbot will appear here.",
 }: {
   items: ConversationListItem[];
   basePath: string;
   currentParams: URLSearchParams;
   selectedConversationId?: string;
+  emptyText?: string;
 }) {
   if (items.length === 0) {
     return (
       <p role="status" className="p-5 text-[13px] text-muted-foreground">
-        No conversations yet -- conversations started by your chatbot will appear here.
+        {emptyText}
       </p>
     );
   }

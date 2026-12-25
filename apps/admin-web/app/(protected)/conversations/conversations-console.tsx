@@ -4,6 +4,7 @@
  * (`/clients/{tenantId}/conversations`, owner 2026-12-21). Design notes live
  * on `conversations/page.tsx`.
  */
+import Link from "next/link";
 import {
   CONVERSATION_STATUSES,
   getConversationDetail,
@@ -19,8 +20,13 @@ function firstValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-function pageHref(basePath: string, page: number, status: ConversationStatus | undefined): string {
-  const query = new URLSearchParams();
+function pageHref(
+  basePath: string,
+  page: number,
+  status: ConversationStatus | undefined,
+  reportParams: URLSearchParams
+): string {
+  const query = new URLSearchParams(reportParams);
   if (page > 1) query.set("page", String(page));
   if (status) query.set("status", status);
   const qs = query.toString();
@@ -48,11 +54,29 @@ export async function ConversationsConsole({
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
   const conversationId = firstValue(params.conversation);
 
-  const currentParams = new URLSearchParams();
+  // "Calls booked" opens this list with the dates it counted; every link here keeps them.
+  const booked = firstValue(params.booked) === "true";
+  const reportParams = new URLSearchParams();
+  if (booked) reportParams.set("booked", "true");
+  for (const key of ["from", "to"] as const) {
+    const value = firstValue(params[key]);
+    if (value && !Number.isNaN(Date.parse(value))) reportParams.set(key, value);
+  }
+
+  const currentParams = new URLSearchParams(reportParams);
   if (page > 1) currentParams.set("page", String(page));
   if (status) currentParams.set("status", status);
 
-  const listResult = await listConversations({ page, status }, tenantId);
+  const listResult = await listConversations(
+    {
+      page,
+      status,
+      booked,
+      from: reportParams.get("from") ?? undefined,
+      to: reportParams.get("to") ?? undefined,
+    },
+    tenantId
+  );
   const detailResult = conversationId
     ? await getConversationDetail(conversationId, tenantId)
     : null;
@@ -80,7 +104,19 @@ export async function ConversationsConsole({
             currentStatus={status}
             basePath={basePath}
             statuses={CONVERSATION_STATUSES}
+            reportParams={reportParams}
           />
+          {reportParams.size ? (
+            <Link
+              href={status ? `${basePath}?status=${status}` : basePath}
+              title="Show all conversations"
+              className="inline-flex h-[30px] items-center gap-2 self-start rounded-[8px] border border-border bg-secondary px-2.5 text-[12px] font-semibold text-[var(--ink-2)] hover:bg-accent"
+            >
+              {booked ? "Calls booked" : "Report dates only"}
+              <span aria-hidden="true">×</span>
+              <span className="sr-only">(remove)</span>
+            </Link>
+          ) : null}
         </div>
 
         {listResult.status === "error" ? (
@@ -99,11 +135,12 @@ export async function ConversationsConsole({
               basePath={basePath}
               currentParams={currentParams}
               selectedConversationId={conversationId}
+              emptyText={reportParams.size ? "No conversations match this report box." : undefined}
             />
             {listResult.total > listResult.limit ? (
               <div className="flex items-center justify-between gap-2 border-t border-[var(--row-line)] px-4 py-3 text-[11.5px] text-muted-foreground">
                 <a
-                  href={pageHref(basePath, page - 1, status)}
+                  href={pageHref(basePath, page - 1, status, reportParams)}
                   aria-disabled={listResult.offset === 0}
                   className={
                     listResult.offset === 0
@@ -119,7 +156,7 @@ export async function ConversationsConsole({
                   {listResult.offset + listResult.items.length} of {listResult.total}
                 </span>
                 <a
-                  href={pageHref(basePath, page + 1, status)}
+                  href={pageHref(basePath, page + 1, status, reportParams)}
                   aria-disabled={listResult.offset + listResult.limit >= listResult.total}
                   className={
                     listResult.offset + listResult.limit >= listResult.total

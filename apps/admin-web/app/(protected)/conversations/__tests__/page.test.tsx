@@ -78,6 +78,23 @@ describe("ConversationsPage (client)", () => {
     expect(html).toContain("Do you do roof repairs?");
   });
 
+  it("opened from Calls booked: asks only for booked chats of those dates, says so, and keeps it on every link", async () => {
+    getMock.mockReturnValue({ value: token("CLIENT_AGENT", "tenant-1") });
+    const fetchSpy = respond();
+    const html = renderToStaticMarkup(
+      await ConversationsPage({
+        searchParams: Promise.resolve({ booked: "true", from: "2026-11-21", to: "nonsense" }),
+      })
+    );
+    const url = String(fetchSpy.mock.calls[0][0]);
+    expect(url).toContain("booked=true&from=2026-11-21");
+    expect(url).not.toContain("to=");
+    expect(html).toContain("Calls booked");
+    expect(html).toContain('href="/conversations"'); // the × that clears it
+    expect(html).toContain('href="/conversations?booked=true&amp;from=2026-11-21&amp;status=ended"');
+    expect(html).toContain("?booked=true&amp;from=2026-11-21&amp;conversation=conv-1");
+  });
+
   it("is not open to a platform admin without a client chosen", async () => {
     getMock.mockReturnValue({ value: token("PLATFORM_ADMIN", null) });
     await expect(ConversationsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(/REDIRECT/);

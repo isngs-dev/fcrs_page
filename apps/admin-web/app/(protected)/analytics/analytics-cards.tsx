@@ -1,5 +1,5 @@
 /**
- * Stat-tile row for the analytics dashboard: 4 stat cards, the last one on
+ * Stat-tile row for the analytics dashboard: 3 stat cards, the last one on
  * a near-black surface with a white headline number (SR-22: migrated off
  * the superseded legacy palette onto the SR-15 design tokens).
  *
@@ -13,12 +13,11 @@
  * Card mapping (5b mock -> real field):
  *   1. CONVERSATIONS      -> totals.conversations
  *   2. ANSWERED W/O ESCALATION (deflection) -> deflectionRate, now a RING GAUGE
- *   3. GROUNDED RATE       -> groundedRate, now a RING GAUGE
- *   4. CALLS BOOKED (ink/citron) -> schedule.conversions
+ *   3. CALLS BOOKED (ink/citron) -> schedule.conversions
+ * (GROUNDED RATE removed -- owner, 2026-12-25.)
  *
- * SR-27 slice 9: the two rate-based cards (deflection/grounded) are swapped
- * for `RingGauge`s (r=52, stroke-width 13, round cap, per SR-23's spec) --
- * both keep an explicit "No data" state for a `null` rate, never a
+ * SR-27 slice 9: the deflection card is a `RingGauge` (r=52, stroke-width 13,
+ * round cap, per SR-23's spec) with an explicit "No data" state for a `null` rate, never a
  * fabricated 0%-filled ring (CLAUDE.md §3, Decision 6a).
  */
 import Link from "next/link";
@@ -97,7 +96,7 @@ function StatCard({
  * Raw supporting totals (user/bot/decided turns, schedule CTA count) that
  * back the headline cards -- kept as a compact secondary strip rather than
  * dropped, since they're real and useful for debugging a rate that looks
- * off, but they are not part of 5b's 4-card hero row.
+ * off, but they are not part of the hero row.
  */
 function MiniTotal({ label, value }: { label: string; value: number }) {
   return (
@@ -116,9 +115,9 @@ export function AnalyticsCards({
   totals = true,
 }: {
   data: AnalyticsOverview;
-  /** Where the Conversations card opens: the conversations of the same chatbot. */
+  /** The same chatbot's conversations: Conversations opens them all, Calls booked its own. */
   conversationsHref?: string;
-  /** The raw turn counts under the cards; the Reports page shows only the headline four. */
+  /** The raw turn counts under the cards; the Reports page shows only the headline three. */
   totals?: boolean;
 }) {
   const deflectedCount =
@@ -129,7 +128,7 @@ export function AnalyticsCards({
   return (
     <div className="flex flex-col gap-3">
       <div
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-3"
         role="group"
         aria-label="Analytics summary stats"
       >
@@ -139,11 +138,6 @@ export function AnalyticsCards({
           caption={`${data.totals.userTurns.toLocaleString()} visitor turns in this window`}
           href={conversationsHref}
         />
-        {/* SR-27 slice 9: the two rate cards become ring gauges
-            (SR-23 spec, r=52/stroke-13/round-cap). Both real fields
-            (`deflection_rate`/`grounded_rate`, `analytics/routes.py:88-89`);
-            a `null` rate renders the gauge's own "No data" state, never a
-            0%-filled ring. */}
         <RingGauge
           label="Answered without escalation"
           rate={data.deflectionRate}
@@ -151,15 +145,6 @@ export function AnalyticsCards({
             data.deflectionRate === null
               ? "No conversations in this window."
               : `${deflectedCount?.toLocaleString()} of ${data.totals.conversations.toLocaleString()} deflected`
-          }
-        />
-        <RingGauge
-          label="Grounded rate"
-          rate={data.groundedRate}
-          caption={
-            data.groundedRate === null
-              ? "No answered turns in this window."
-              : "Share of answers grounded in retrieved knowledge"
           }
         />
         <StatCard
@@ -171,6 +156,10 @@ export function AnalyticsCards({
               : `${formatRate(data.schedule.conversionRate)} of ${data.schedule.ctaConversations.toLocaleString()} CTA conversations (approximate)`
           }
           ink
+          href={
+            conversationsHref &&
+            `${conversationsHref}?${new URLSearchParams({ booked: "true", from: data.window.from, to: data.window.to })}`
+          }
         />
       </div>
       {totals ? (

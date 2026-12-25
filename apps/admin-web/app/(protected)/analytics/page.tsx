@@ -2,7 +2,7 @@
  * Conversation analytics dashboard (S13.5), restyled to match the current
  * reference (`Console.dc.html:558-676`, formerly cited against a
  * superseded HANDOFF-SPEC.md screen 5b / "citron" design system -- SR-27
- * re-points this docstring at the live reference): 4 stat cards/gauges
+ * re-points this docstring at the live reference): 3 stat cards/gauges
  * (last one ink), conversation-volume area+line chart, booking-funnel
  * bars, decision-mix donut, top-intents list, peak-hours + top-questions
  * honest gap cards. Range toggle 7d/30d/90d/custom. CLIENT_ADMIN +

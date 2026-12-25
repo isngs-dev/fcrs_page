@@ -138,6 +138,7 @@ async def _list_conversations(
     status_: str | None,
     channel: str | None,
     escalated: bool | None,
+    booked: bool,
     started_from: datetime | None,
     started_to: datetime | None,
 ) -> ConversationListResponse:
@@ -147,6 +148,7 @@ async def _list_conversations(
     ``INVALID_CONVERSATION_FILTER`` on an unknown value). ``channel`` is an
     exact-match pass-through. ``escalated`` restricts to conversations with
     (``true``) / without (``false``) a bot turn with ``decision='escalate'``.
+    ``booked=true`` restricts to the ones "Calls booked" counts.
     ``from``/``to`` filter ``started_at`` as a half-open ``[from, to)`` window
     (422 ``INVALID_LIST_WINDOW`` if ``from >= to``). ``limit`` clamped to
     ``[1, 200]``, ``offset`` to ``>= 0``.
@@ -175,12 +177,14 @@ async def _list_conversations(
         status=status_,
         channel=channel,
         escalated=escalated,
+        booked=booked,
     )
 
     filter_keys: dict[str, Any] = {
         "status": status_,
         "channel": channel,
         "escalated": escalated,
+        "booked": booked or None,
         "from": started_from,
         "to": started_to,
     }
@@ -223,6 +227,7 @@ async def list_conversations_route(
     status_: str | None = Query(default=None, alias="status"),
     channel: str | None = Query(default=None),
     escalated: bool | None = Query(default=None),
+    booked: bool = Query(default=False),
     started_from: datetime | None = Query(default=None, alias="from"),  # noqa: B008
     started_to: datetime | None = Query(default=None, alias="to"),  # noqa: B008
     claims: AuthClaims = Depends(require_roles(Role.CLIENT_ADMIN, Role.CLIENT_AGENT)),  # noqa: B008
@@ -230,7 +235,7 @@ async def list_conversations_route(
     return await _list_conversations(
         request, claims,
         limit=limit, offset=offset, status_=status_, channel=channel,
-        escalated=escalated, started_from=started_from, started_to=started_to,
+        escalated=escalated, booked=booked, started_from=started_from, started_to=started_to,
     )
 
 
@@ -242,6 +247,7 @@ async def list_conversations_route_for_tenant(
     status_: str | None = Query(default=None, alias="status"),
     channel: str | None = Query(default=None),
     escalated: bool | None = Query(default=None),
+    booked: bool = Query(default=False),
     started_from: datetime | None = Query(default=None, alias="from"),  # noqa: B008
     started_to: datetime | None = Query(default=None, alias="to"),  # noqa: B008
     claims: AuthClaims = Depends(resolve_tenant_scope(Role.CLIENT_ADMIN, Role.CLIENT_AGENT)),  # noqa: B008
@@ -250,7 +256,7 @@ async def list_conversations_route_for_tenant(
     return await _list_conversations(
         request, claims,
         limit=limit, offset=offset, status_=status_, channel=channel,
-        escalated=escalated, started_from=started_from, started_to=started_to,
+        escalated=escalated, booked=booked, started_from=started_from, started_to=started_to,
     )
 
 
