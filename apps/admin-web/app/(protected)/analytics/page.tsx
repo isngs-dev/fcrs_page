@@ -119,7 +119,7 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
         </p>
       ) : (
         <>
-          <AnalyticsCards data={result.data} conversationsHref="/conversations" />
+          <AnalyticsCards data={result.data} conversationsHref="/conversations" bookedHref="/leads?journey=meeting_booked" />
 
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1.5fr_1fr]">
             <div className="flex flex-col gap-4">

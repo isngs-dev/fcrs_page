@@ -21,12 +21,8 @@ const STATUS_LABELS: Record<ConversationStatus, string> = {
   ended: "Ended",
 };
 
-function pillHref(
-  basePath: string,
-  status: ConversationStatus | undefined,
-  reportParams?: URLSearchParams
-): string {
-  const params = new URLSearchParams(reportParams);
+function pillHref(basePath: string, status: ConversationStatus | undefined): string {
+  const params = new URLSearchParams();
   if (status) params.set("status", status);
   const qs = params.toString();
   return qs ? `${basePath}?${qs}` : basePath;
@@ -36,13 +32,10 @@ export function ConversationsFilter({
   currentStatus,
   basePath,
   statuses,
-  reportParams,
 }: {
   currentStatus: ConversationStatus | undefined;
   basePath: string;
   statuses: readonly ConversationStatus[];
-  /** What a report box opened the list with (`booked`/`from`/`to`); every pill keeps it. */
-  reportParams?: URLSearchParams;
 }) {
   return (
     <SegmentedControl
@@ -51,13 +44,13 @@ export function ConversationsFilter({
         {
           key: "all",
           label: "All",
-          href: pillHref(basePath, undefined, reportParams),
+          href: pillHref(basePath, undefined),
           active: currentStatus === undefined,
         },
         ...statuses.map((status) => ({
           key: status,
           label: STATUS_LABELS[status],
-          href: pillHref(basePath, status, reportParams),
+          href: pillHref(basePath, status),
           active: currentStatus === status,
         })),
       ]}

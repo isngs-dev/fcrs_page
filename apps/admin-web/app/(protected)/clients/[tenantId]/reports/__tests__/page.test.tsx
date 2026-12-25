@@ -116,9 +116,9 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     expect(html).toContain("Chatbot conversations");
     expect(html).toContain('href="/clients/tenant-42/conversations"');
     expect(html).toContain("3 of 4 deflected");
-    // Owner, 2026-12-25: no Grounded rate; Calls booked opens the conversations it counts.
+    // Owner, 2026-12-25: no Grounded rate; Calls booked opens the leads with a meeting booked.
     expect(html).not.toMatch(/grounded|61%/i);
-    expect(html).toContain('href="/clients/tenant-42/conversations?booked=true&amp;from=a&amp;to=b"');
+    expect(html).toContain('href="/clients/tenant-42/leads?journey=meeting_booked"');
     expect(html).toContain("CALLS BOOKED");
     for (const gone of ["ask_name", "identity_gate", "Bot turns"]) {
       expect(html).not.toContain(gone);

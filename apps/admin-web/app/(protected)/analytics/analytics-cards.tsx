@@ -112,11 +112,14 @@ function MiniTotal({ label, value }: { label: string; value: number }) {
 export function AnalyticsCards({
   data,
   conversationsHref,
+  bookedHref,
   totals = true,
 }: {
   data: AnalyticsOverview;
-  /** The same chatbot's conversations: Conversations opens them all, Calls booked its own. */
+  /** Where the Conversations card opens: the conversations of the same chatbot. */
   conversationsHref?: string;
+  /** Where Calls booked opens: the leads whose status is "Meeting booked" (owner, 2026-12-25). */
+  bookedHref?: string;
   /** The raw turn counts under the cards; the Reports page shows only the headline three. */
   totals?: boolean;
 }) {
@@ -156,10 +159,7 @@ export function AnalyticsCards({
               : `${formatRate(data.schedule.conversionRate)} of ${data.schedule.ctaConversations.toLocaleString()} CTA conversations (approximate)`
           }
           ink
-          href={
-            conversationsHref &&
-            `${conversationsHref}?${new URLSearchParams({ booked: "true", from: data.window.from, to: data.window.to })}`
-          }
+          href={bookedHref}
         />
       </div>
       {totals ? (

@@ -173,6 +173,7 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
           <AnalyticsCards
             data={chatResult.data}
             conversationsHref={`/clients/${tenantId}/conversations`}
+            bookedHref={`/clients/${tenantId}/leads?journey=meeting_booked`}
             totals={false}
           />
         )}

@@ -568,7 +568,6 @@ async def list_conversations(
     channel: str | None = None,
     escalated: bool | None = None,
     visitor_ids: list[str] | None = None,
-    booked: bool = False,
 ) -> tuple[list[ConversationSummaryRow], int]:
     """Fetch a paginated, filtered page of the caller's tenant conversations.
 
@@ -586,11 +585,6 @@ async def list_conversations(
     Used by the timeline fan-out to resolve "which conversations belong to
     this identity set" without any SQL against another module's tables.
     Existing callers are unaffected by the ``None`` default.
-
-    ``booked`` keeps the conversations the "Calls booked" number counts: the bot offered a
-    call and the visitor has a booked one. Same rule as
-    ``api.analytics.repository._fetch_schedule_conversion``; an integration test holds the
-    two together.
 
     Returns ``(rows, total)`` -- ``total`` is a ``count(*)`` over the same
     filtered WHERE (minus LIMIT/OFFSET), newest first
@@ -626,13 +620,6 @@ async def list_conversations(
         where += f" AND EXISTS ({_escalate_sub})"
     elif escalated is False:
         where += f" AND NOT EXISTS ({_escalate_sub})"
-    if booked:
-        where += (
-            " AND EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id = c.tenant_id "
-            "AND m.conversation_id = c.conversation_id AND m.action = 'schedule_cta')"
-            " AND EXISTS (SELECT 1 FROM schedule_events se WHERE se.tenant_id = c.tenant_id "
-            "AND se.visitor_id = c.visitor_id AND se.status = 'booked')"
-        )
 
     # Parameterized SQL; `where` is a safe constant clause built above --
     # filter values are always bound, never interpolated.
