@@ -31,13 +31,23 @@ const overview = {
   series: [],
 };
 
-function respond() {
+const twoBooked = () =>
+  new Response(
+    JSON.stringify({ items: [], total: 11, limit: 25, offset: 0, journey_counts: { qualified: 8, meeting_booked: 2 } }),
+    { status: 200 }
+  );
+
+function respond(leads: () => Response = twoBooked) {
   getMock.mockReturnValue({
     value: jwt.sign({ sub: "u-1", role: "CLIENT_ADMIN", tenant_id: "t-1", project_ids: [] }, SECRET, {
       algorithm: "HS256", expiresIn: "1h",
     }),
   });
-  return vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(overview), { status: 200 }));
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    String(input).includes("/admin/leads")
+      ? leads()
+      : new Response(JSON.stringify(overview), { status: 200 })
+  );
 }
 
 const render = async (p: Record<string, string> = {}) =>
@@ -62,8 +72,7 @@ describe("AnalyticsPage", () => {
   it("asks the backend for the picked dates", async () => {
     const fetchSpy = respond();
     const html = await render({ range: "custom", from: "2026-12-01", to: "2026-12-15" });
-    const url = String(fetchSpy.mock.calls[0][0]);
-    expect(url).toContain("/admin/analytics/overview");
+    const url = fetchSpy.mock.calls.map((c) => String(c[0])).find((u) => u.includes("/admin/analytics/overview"))!;
     expect(url).toContain(`from=${encodeURIComponent(new Date("2026-12-01").toISOString())}`);
     expect(html).toContain('value="2026-12-15"');
   });
@@ -77,6 +86,15 @@ describe("AnalyticsPage", () => {
     respond();
     const html = await render();
     expect(html).toContain('href="/leads?journey=meeting_booked"');
+    // The box shows the "Meeting booked" pill's number (2), not the chats' own count (1).
+    expect(html).toMatch(/CALLS BOOKED<\/span><span[^>]*>2</);
     expect(html).not.toMatch(/grounded/i);
+  });
+
+  it("shows no Calls booked number, rather than a wrong one, when the leads can't be read", async () => {
+    respond(() => new Response(JSON.stringify({ error_code: "X" }), { status: 500 }));
+    const html = await render();
+    expect(html).toMatch(/CALLS BOOKED<\/span><span[^>]*>—</);
+    expect(html).toContain("load the leads");
   });
 });

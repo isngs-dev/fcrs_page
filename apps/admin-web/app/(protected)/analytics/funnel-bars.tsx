@@ -26,7 +26,7 @@ export function FunnelBars({ data }: { data: AnalyticsOverview }) {
   const stages = [
     { label: "conversations", value: data.totals.conversations },
     { label: "shown a scheduling CTA", value: data.schedule.ctaConversations },
-    { label: "calls booked", value: data.schedule.conversions },
+    { label: "calls booked from these chats", value: data.schedule.conversions },
   ];
   const max = Math.max(...stages.map((s) => s.value), 1);
 

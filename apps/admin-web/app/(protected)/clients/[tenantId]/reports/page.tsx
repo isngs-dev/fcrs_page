@@ -11,6 +11,7 @@
  */
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { countMeetingsBooked } from "@/lib/leads";
 import {
   ANALYTICS_RANGES,
   DEFAULT_BUCKET,
@@ -127,7 +128,7 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
     ? (rawBucket as ReportBucket)
     : DEFAULT_REPORT_BUCKET;
 
-  const [stageResult, funnelResult, sourcesResult, bookingsResult, leadsResult, chatResult] =
+  const [stageResult, funnelResult, sourcesResult, bookingsResult, leadsResult, chatResult, meetingsBooked] =
     await Promise.all([
       getLeadsByStageReport({ range }, tenantId),
       getFunnelReport({ range }, tenantId),
@@ -135,6 +136,7 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
       getBookingsReport({ range, bucket }, tenantId),
       getLeadsOverTimeReport({ range, bucket }, tenantId),
       getAnalyticsOverview({ range: range as AnalyticsRangeKey, bucket: DEFAULT_BUCKET }, tenantId),
+      countMeetingsBooked(tenantId),
     ]);
   const csv = { tenantId, query: resolveReportQuery({ range }) };
   const bucketCsv = { tenantId, query: resolveBookingsQuery({ range, bucket }) };
@@ -174,6 +176,7 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
             data={chatResult.data}
             conversationsHref={`/clients/${tenantId}/conversations`}
             bookedHref={`/clients/${tenantId}/leads?journey=meeting_booked`}
+            meetingsBooked={meetingsBooked}
             totals={false}
           />
         )}

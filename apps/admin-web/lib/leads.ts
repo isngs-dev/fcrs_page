@@ -235,6 +235,12 @@ function toLeadListItem(body: LeadListItemResponseBody): LeadListItem {
   };
 }
 
+/** The Leads page's "Meeting booked" number; null when the leads can't be read. */
+export async function countMeetingsBooked(tenantId?: string): Promise<number | null> {
+  const result = await listLeads({ page: 1 }, tenantId);
+  return result.status === "ok" ? (result.journeyCounts.meeting_booked ?? null) : null;
+}
+
 /**
  * Fetch a page of the caller's tenant leads. Never sends a `tenant_id` --
  * scoping is entirely the backend's repository-layer job from the caller's

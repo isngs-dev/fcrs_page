@@ -32,6 +32,7 @@
  */
 import Link from "next/link";
 import { requireAnyRole } from "@/lib/auth";
+import { countMeetingsBooked } from "@/lib/leads";
 import {
   ANALYTICS_BUCKETS,
   ANALYTICS_RANGES,
@@ -80,7 +81,10 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
   const from = firstValue(params.from);
   const to = firstValue(params.to);
 
-  const result = await getAnalyticsOverview({ range, bucket, from, to });
+  const [result, meetingsBooked] = await Promise.all([
+    getAnalyticsOverview({ range, bucket, from, to }),
+    countMeetingsBooked(),
+  ]);
 
   return (
     <div className="flex flex-1 flex-col gap-[18px] p-[22px] sm:p-[28px]">
@@ -119,7 +123,12 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
         </p>
       ) : (
         <>
-          <AnalyticsCards data={result.data} conversationsHref="/conversations" bookedHref="/leads?journey=meeting_booked" />
+          <AnalyticsCards
+            data={result.data}
+            conversationsHref="/conversations"
+            bookedHref="/leads?journey=meeting_booked"
+            meetingsBooked={meetingsBooked}
+          />
 
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1.5fr_1fr]">
             <div className="flex flex-col gap-4">

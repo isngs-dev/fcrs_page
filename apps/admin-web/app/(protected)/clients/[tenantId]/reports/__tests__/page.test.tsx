@@ -87,7 +87,14 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
 
   it("shows the chatbot's headline numbers for this client and the picked range, and nothing else from the old analytics page", async () => {
     adminApiFetchMock.mockImplementation((path: string) =>
-      path.includes("/analytics/overview")
+      path.startsWith("/admin/tenants/tenant-42/leads?")
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({ items: [], total: 11, limit: 25, offset: 0, journey_counts: { meeting_booked: 2 } }),
+              { status: 200 }
+            )
+          )
+        : path.includes("/analytics/overview")
         ? Promise.resolve(
             new Response(
               JSON.stringify({
@@ -119,7 +126,8 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
     // Owner, 2026-12-25: no Grounded rate; Calls booked opens the leads with a meeting booked.
     expect(html).not.toMatch(/grounded|61%/i);
     expect(html).toContain('href="/clients/tenant-42/leads?journey=meeting_booked"');
-    expect(html).toContain("CALLS BOOKED");
+    // The Leads page's own "Meeting booked" number (2), not the chats' count (1).
+    expect(html).toMatch(/CALLS BOOKED<\/span><span[^>]*>2</);
     for (const gone of ["ask_name", "identity_gate", "Bot turns"]) {
       expect(html).not.toContain(gone);
     }

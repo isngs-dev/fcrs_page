@@ -13,7 +13,8 @@
  * Card mapping (5b mock -> real field):
  *   1. CONVERSATIONS      -> totals.conversations
  *   2. ANSWERED W/O ESCALATION (deflection) -> deflectionRate, now a RING GAUGE
- *   3. CALLS BOOKED (ink/citron) -> schedule.conversions
+ *   3. CALLS BOOKED (ink/citron) -> the Leads page's "Meeting booked" count, any date
+ *      (owner, 2026-12-25), so the box and the page it opens agree.
  * (GROUNDED RATE removed -- owner, 2026-12-25.)
  *
  * SR-27 slice 9: the deflection card is a `RingGauge` (r=52, stroke-width 13,
@@ -21,7 +22,7 @@
  * fabricated 0%-filled ring (CLAUDE.md §3, Decision 6a).
  */
 import Link from "next/link";
-import { formatRate, type AnalyticsOverview } from "@/lib/analytics";
+import type { AnalyticsOverview } from "@/lib/analytics";
 import { RingGauge } from "@/app/(protected)/analytics/ring-gauge";
 
 function StatCard({
@@ -113,6 +114,7 @@ export function AnalyticsCards({
   data,
   conversationsHref,
   bookedHref,
+  meetingsBooked,
   totals = true,
 }: {
   data: AnalyticsOverview;
@@ -120,6 +122,8 @@ export function AnalyticsCards({
   conversationsHref?: string;
   /** Where Calls booked opens: the leads whose status is "Meeting booked" (owner, 2026-12-25). */
   bookedHref?: string;
+  /** Leads whose status is "Meeting booked"; null when they couldn't be read. */
+  meetingsBooked: number | null;
   /** The raw turn counts under the cards; the Reports page shows only the headline three. */
   totals?: boolean;
 }) {
@@ -152,11 +156,11 @@ export function AnalyticsCards({
         />
         <StatCard
           label="Calls booked"
-          value={data.schedule.conversions.toLocaleString()}
+          value={meetingsBooked === null ? "—" : meetingsBooked.toLocaleString()}
           caption={
-            data.schedule.ctaConversations === 0
-              ? "No scheduling CTA shown in this window."
-              : `${formatRate(data.schedule.conversionRate)} of ${data.schedule.ctaConversations.toLocaleString()} CTA conversations (approximate)`
+            meetingsBooked === null
+              ? "Couldn't load the leads. Please try again."
+              : "Leads with a meeting booked, from any date"
           }
           ink
           href={bookedHref}
