@@ -27,6 +27,7 @@ from decimal import Decimal
 from typing import Any
 from unittest.mock import patch
 
+import pytest
 from common.auth import AuthClaims, Role
 from common.cache import InMemoryCache
 from httpx import ASGITransport, AsyncClient
@@ -1416,3 +1417,23 @@ def test_a_lead_that_really_is_won_keeps_its_csv_row() -> None:
     """The file's rows must still add up to every lead it covers."""
     rows = dict(reports_routes._status_csv_rows({"new": 0, "won": 1, "lost": 0, "no_follow_up": 2}))
     assert rows == {"New": 0, "Won": 1, "No follow-up yet": 2}
+
+
+@pytest.mark.parametrize("role", [Role.CLIENT_ADMIN, Role.CLIENT_AGENT, Role.PLATFORM_ADMIN])
+async def test_the_funnel_csv_has_only_the_steps_the_page_shows(role: Role) -> None:
+    """Owner, 2026-12-26: no In conversation or Converted rows; another tenant's never count."""
+    db = _StubDatabase()
+    db.seed_tenant(tenant_id=_TENANT_A, slug="acme")
+    at = datetime(2026, 7, 5, tzinfo=UTC)
+    for stage in ("captured", "qualified", "contacted", "converted", "disqualified"):
+        db.seed_lead(tenant_id=_TENANT_A, stage=stage, created_at=at)
+    db.seed_lead(tenant_id=_TENANT_B, stage="captured", created_at=at)
+    platform = role is Role.PLATFORM_ADMIN
+    base = f"/admin/tenants/{_TENANT_A}" if platform else "/admin"
+    token = _mint_cookie(role=role, tenant_id=None if platform else _TENANT_A)
+    async with AsyncClient(transport=ASGITransport(app=_build_app(db)), base_url="http://test") as c:
+        resp = await c.get(f"{base}/analytics/reports/funnel.csv{_QUERY}",
+                           cookies={"access_token": token})
+    assert resp.status_code == 200
+    assert resp.text.splitlines() == ["stage,count", "captured,1", "qualified,1", "disqualified,1"]
+    assert db.audit_rows[0]["metadata"]["row_count"] == 3

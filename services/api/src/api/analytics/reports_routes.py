@@ -624,7 +624,9 @@ async def get_funnel_route_for_tenant(
     return response
 
 
-_FUNNEL_CSV_HEADERS = ("stage", "count", "drop_off_rate")
+_FUNNEL_CSV_HEADERS = ("stage", "count")
+# Only the steps the page shows, and no rates (owner, 2026-12-26).
+_FUNNEL_CSV_STAGES = ("captured", "qualified")
 
 
 async def _funnel_csv_impl(
@@ -638,6 +640,7 @@ async def _funnel_csv_impl(
     _, result, _, _ = await _funnel_impl(
         request, claims, date_from=date_from, date_to=date_to, source=source,
     )
+    steps = [s for s in result.steps if s.stage in _FUNNEL_CSV_STAGES]
 
     def _generate() -> Iterator[str]:
         buffer = io.StringIO()
@@ -646,11 +649,10 @@ async def _funnel_csv_impl(
         yield buffer.getvalue()
         buffer.seek(0)
         buffer.truncate(0)
-        for step in result.steps:
+        for step in steps:
             writer.writerow([
                 escape_csv_cell(step.stage),
                 escape_csv_cell(step.count),
-                escape_csv_cell(step.drop_off_rate),
             ])
             yield buffer.getvalue()
             buffer.seek(0)
@@ -658,11 +660,10 @@ async def _funnel_csv_impl(
         writer.writerow([
             escape_csv_cell("disqualified"),
             escape_csv_cell(result.disqualified_count),
-            escape_csv_cell(""),
         ])
         yield buffer.getvalue()
 
-    row_count = len(result.steps) + 1
+    row_count = len(steps) + 1
     await record_audit(
         request.app.state.db,
         claims,

@@ -39,7 +39,7 @@ export default async function FunnelReportPage({ searchParams }: PageProps) {
 
       <p className="text-[13px] text-[var(--muted-foreground)]">
         Snapshot of leads at their current stage in this window -- not a cohort progression.
-        A lead that moved captured → converted appears only in &ldquo;Converted&rdquo;.
+        A lead that moved captured → qualified appears only in &ldquo;Qualified&rdquo;.
       </p>
 
       {result.status === "error" ? (

@@ -1,6 +1,6 @@
 /**
  * SR-30 S5 -- coverage for the Reports "Avg deal" KPI tile's null/currency
- * rules (D30-10) and the funnel's inline conversion-rate labels (D30-11),
+ * rules (D30-10) and the steps the funnel shows,
  * verified per this repo's established `environment: "node"`
  * `renderToStaticMarkup` pattern (see
  * `analytics/__tests__/analytics-charts-geometry.test.tsx`) -- no jsdom.
@@ -45,37 +45,21 @@ function makeFunnelReport(steps: { stage: string; count: number; dropOffRate: nu
   };
 }
 
-describe("FunnelSteps inline rate labels (D30-11)", () => {
-  it("renders a conversion-rate label (1 - dropOffRate) when dropOffRate is real", () => {
+describe("FunnelSteps", () => {
+  it("shows no In conversation or Converted step, and no rates", () => {
     const html = renderToStaticMarkup(
       <FunnelSteps
         data={makeFunnelReport([
-          { stage: "captured", count: 100, dropOffRate: null },
-          { stage: "qualified", count: 58, dropOffRate: 0.42 },
+          { stage: "captured", count: 5, dropOffRate: null },
+          { stage: "qualified", count: 9, dropOffRate: 0 },
+          { stage: "contacted", count: 2, dropOffRate: 0.5 },
+          { stage: "converted", count: 1, dropOffRate: 0.5 },
         ])}
       />
     );
-    expect(html).toContain("58% conversion");
-  });
-
-  it("suppresses the inline label when dropOffRate is null (first step) -- never renders a fake 100%", () => {
-    const html = renderToStaticMarkup(
-      <FunnelSteps
-        data={makeFunnelReport([{ stage: "captured", count: 100, dropOffRate: null }])}
-      />
-    );
-    expect(html).not.toContain("100% conversion");
-  });
-
-  it("keeps the raw drop-off rate in the sr-only table (no information lost)", () => {
-    const html = renderToStaticMarkup(
-      <FunnelSteps
-        data={makeFunnelReport([
-          { stage: "captured", count: 100, dropOffRate: null },
-          { stage: "qualified", count: 58, dropOffRate: 0.42 },
-        ])}
-      />
-    );
-    expect(html).toContain("42%");
+    for (const kept of ["Captured", "Qualified", "Disqualified"]) expect(html).toContain(kept);
+    expect(html).not.toMatch(/in conversation|contacted|converted|overall/i);
+    // Each lead counts once, in its current stage, so a rate between two steps means nothing.
+    expect(html).not.toMatch(/→|drop-off|\d% conversion/i);
   });
 });
