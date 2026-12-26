@@ -68,13 +68,14 @@ export function BookingsBars({ data }: { data: BookingsReport }) {
               className="flex h-[170px] w-full items-end justify-center gap-1"
               title={`${formatBucketLabel(b.bucketStart, data.window.bucket)}: ${b.booked} booked, ${b.completed} completed, ${b.noShow} no-show, ${b.cancelled} cancelled`}
             >
-              {SERIES.map((s) => {
+              {/* An empty status takes no room, so the bars sit wide and centred over the date. */}
+              {SERIES.filter((s) => b[s.key] > 0).map((s) => {
                 const value = b[s.key];
-                const pct = Math.max((value / maxValue) * 100, value > 0 ? 4 : 0);
+                const pct = Math.max((value / maxValue) * 100, 4);
                 return (
                   <div
                     key={s.key}
-                    className="w-3 rounded-[3px]"
+                    className="max-w-14 flex-1 rounded-[4px]"
                     style={{ height: `${pct}%`, backgroundColor: s.color }}
                   />
                 );
