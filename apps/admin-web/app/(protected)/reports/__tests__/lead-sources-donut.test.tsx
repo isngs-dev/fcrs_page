@@ -69,7 +69,7 @@ describe("Leads opened from a report's dates", () => {
     expect(html).toContain('href="/leads"');
     // Searching inside the opened list keeps its stage; there is no dropdown to change it.
     expect(html).toContain('<input type="hidden" name="stage" value="qualified"/>');
-    expect(html).not.toMatch(/<select|All stages/);
+    expect(html).not.toMatch(/<select|All stages|<button/);
     expect(
       renderToStaticMarkup(<LeadsFilter currentParams={new URLSearchParams("from=2026-11-22")} />)
     ).toContain("Report dates only");

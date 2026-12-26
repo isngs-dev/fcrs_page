@@ -1,7 +1,7 @@
 /**
  * The Leads search box, plus a tag naming what a report opened the list with. A plain GET
- * `<form>`, no client JS; submitting drops `page`, so it lands on page 1. No stage dropdown
- * (owner, 2026-12-25): a stage only arrives from Reports, and the tag shows and clears it.
+ * `<form>`, no client JS: Enter searches, there is no button.
+ * Submitting drops `page`, so it lands on page 1. No stage dropdown (owner, 2026-12-25): a stage only arrives from Reports, and the tag shows and clears it.
  */
 import Link from "next/link";
 import { leadStageLabel, sourceLabel } from "@/lib/outreach-format";
@@ -76,25 +76,6 @@ export function LeadsFilter({
         placeholder="Search name or email"
         className="h-[38px] w-48 rounded-[10px] border border-border bg-card px-3 text-[13.5px] text-[var(--ink-2)] outline-none placeholder:text-muted-foreground focus-visible:border-ring"
       />
-      <button
-        type="submit"
-        className="inline-flex h-[38px] items-center gap-2 rounded-[10px] border border-border bg-card px-4 text-[13.5px] font-semibold text-[var(--ink-2)] hover:bg-accent"
-      >
-        <svg
-          aria-hidden="true"
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M4 6h16M7 12h10M10 18h4" />
-        </svg>
-        Filter
-      </button>
       {currentQ ? (
         <Link href={clearHref} className="text-[12.5px] text-muted-foreground underline underline-offset-2">
           Clear filter
