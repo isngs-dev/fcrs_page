@@ -16,6 +16,8 @@ from api.email_agent import repository as email_repo
 STATUSES = ("new", "contacted", "engaged", "qualified", "nurture", "meeting_booked", "no_show",
             "attended", "opportunity", "won", "lost", "disqualified", "human_handoff",
             "invalid_contact", "not_interested", "opted_out")
+# Not a status: leads nobody has a plan for, so absent from `lead_statuses`.
+NO_FOLLOW_UP = "no_follow_up"
 
 # R1: one status per contact (with at least one plan), first match wins.
 _STATUS_SQL = """

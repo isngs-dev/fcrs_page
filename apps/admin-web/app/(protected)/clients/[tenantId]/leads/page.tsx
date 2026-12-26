@@ -24,7 +24,7 @@ import { LeadsTable } from "@/app/(protected)/leads/leads-table";
 import { LeadsPagination } from "@/app/(protected)/leads/leads-pagination";
 import { LeadDrawerContainer } from "@/app/(protected)/leads/lead-drawer-container";
 import { JourneyPills } from "@/app/(protected)/leads/journey-pills";
-import { OUTREACH_STATUSES } from "@/lib/outreach-format";
+import { JOURNEY_FILTERS } from "@/lib/outreach-format";
 
 interface ClientLeadsPageProps {
   params: Promise<{ tenantId: string }>;
@@ -58,7 +58,7 @@ export default async function ClientLeadsPage({ params, searchParams }: ClientLe
   const status =
     rawStatus && (LEAD_STATUSES as readonly string[]).includes(rawStatus) ? rawStatus : undefined;
   const rawJourney = firstValue(resolvedSearchParams.journey);
-  const journey = OUTREACH_STATUSES.some((s) => s.value === rawJourney) ? rawJourney : undefined;
+  const journey = JOURNEY_FILTERS.some((s) => s.value === rawJourney) ? rawJourney : undefined;
   const rawSource = firstValue(resolvedSearchParams.source)?.trim();
   const source = rawSource && rawSource.length <= 200 ? rawSource : undefined;
   const rawAssignedAgentId = firstValue(resolvedSearchParams.assigned_agent_id)?.trim();

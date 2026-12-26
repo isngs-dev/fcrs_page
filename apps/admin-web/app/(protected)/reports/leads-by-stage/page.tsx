@@ -54,7 +54,7 @@ export default async function LeadsByStagePage({ searchParams }: PageProps) {
               {result.data.total.toLocaleString()} leads in this window
             </span>
           </div>
-          <StageBars data={result.data} />
+          <StageBars data={result.data} leadsPath="/leads" />
         </div>
       )}
     </div>

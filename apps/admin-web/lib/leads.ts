@@ -15,7 +15,7 @@
 import "server-only";
 
 import { adminApiFetch, AdminApiError } from "@/lib/api";
-import { OUTREACH_STATUSES } from "@/lib/outreach-format";
+import { JOURNEY_FILTERS } from "@/lib/outreach-format";
 import type {
   LeadListItem,
   LeadDetail,
@@ -136,7 +136,7 @@ export interface LeadsQueryParams {
   q?: string;
   sort?: string;
   direction?: string;
-  /** Rebecca's follow-up status (`OUTREACH_STATUSES`); anything else is dropped. */
+  /** Rebecca's follow-up status (`JOURNEY_FILTERS`); anything else is dropped. */
   journey?: string;
   /** `leads.source`, exact match (Reports > Lead sources links here). */
   source?: string;
@@ -190,7 +190,7 @@ export function buildLeadsQuery(params: LeadsQueryParams): string {
   }
 
   const journey = params.journey?.trim();
-  if (journey && OUTREACH_STATUSES.some((s) => s.value === journey)) {
+  if (journey && JOURNEY_FILTERS.some((s) => s.value === journey)) {
     query.set("journey", journey);
   }
 

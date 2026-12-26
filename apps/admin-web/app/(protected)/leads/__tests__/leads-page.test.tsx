@@ -16,6 +16,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const LeadsPage = (await import("@/app/(protected)/leads/page")).default;
+const ClientLeadsPage = (await import("@/app/(protected)/clients/[tenantId]/leads/page")).default;
 
 function signToken(role: string): string {
   return jwt.sign(
@@ -137,6 +138,22 @@ describe("LeadsPage -- Rebecca's follow-up status (was the separate Lead status 
     await LeadsPage({ searchParams: Promise.resolve({ journey: "meeting_booked" }) });
     const urls = fetchSpy.mock.calls.map((c) => String(c[0]));
     expect(urls.some((u) => u.includes("/admin/leads?") && u.includes("journey=meeting_booked"))).toBe(true);
+  });
+
+  it("opens the leads with no follow-up from the report's chart, on both Leads pages", async () => {
+    const picked = Promise.resolve({ journey: "no_follow_up" });
+    getMock.mockReturnValue({ value: signToken("CLIENT_ADMIN") });
+    const fetchSpy = respond();
+    const own = renderToStaticMarkup(await LeadsPage({ searchParams: picked }));
+    getMock.mockReturnValue({ value: signToken("PLATFORM_ADMIN") });
+    const client = renderToStaticMarkup(
+      await ClientLeadsPage({ params: Promise.resolve({ tenantId: "t-9" }), searchParams: picked })
+    );
+    const urls = fetchSpy.mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => u.includes("/admin/leads?") && u.includes("journey=no_follow_up"))).toBe(true);
+    expect(urls.some((u) => u.includes("/admin/tenants/t-9/leads?") && u.includes("journey=no_follow_up"))).toBe(true);
+    // The picked status shows as the selected button, though it has none otherwise.
+    for (const html of [own, client]) expect(html).toMatch(/aria-current="true"[^>]*>No follow-up yet</);
   });
 
   it("ignores an unknown status instead of sending it", async () => {

@@ -142,6 +142,12 @@ export const OUTREACH_STATUSES: { value: string; label: string }[] = [
   { value: "opted_out", label: "Opted out" },
 ];
 
+/** Leads nobody has a follow-up plan for (the API's ``reporting.NO_FOLLOW_UP``). */
+export const NO_FOLLOW_UP = { value: "no_follow_up", label: "No follow-up yet" };
+
+/** The statuses the Leads list can be filtered by. */
+export const JOURNEY_FILTERS = [...OUTREACH_STATUSES, NO_FOLLOW_UP];
+
 /** Plan 2.5: lead sources in plain words (an unknown one is made readable, never hidden). */
 const SOURCE_LABELS: Record<string, string> = {
   web_form: "Contact form",

@@ -236,3 +236,38 @@ async def test_the_reports_statuses_are_tenant_isolated_and_windowed(env: dict[s
     assert set(old.json()["statuses"].values()) == {0}
     denied = await env["client"].get(path, cookies=_cookie(Role.VISITOR, env["a"]))
     assert denied.status_code == 403
+
+
+async def test_every_bar_of_the_report_opens_exactly_the_leads_it_counts(
+    env: dict[str, Any]
+) -> None:
+    """Owner, 2026-12-25: each status on the chart opens its leads, "No follow-up yet" too."""
+    db: Database = env["client"]._transport.app.state.db
+    await _lead(db, AuthClaims(subject="s", role=Role.CLIENT_ADMIN, tenant_id=env["b"]), "Theirs",
+                planned=False)
+    # Pat became a contact nobody follows up with: the chart still counts them, so must the list.
+    admin_a = AuthClaims(subject="s", role=Role.CLIENT_ADMIN, tenant_id=env["a"])
+    contact_id = await create_contact(db, admin_a, account_id=None, lead_id=env["leads"]["none"],
+                                      name="Pat", email=None, phone=None, consent={})
+    await db.execute("UPDATE leads SET converted_to_contact_id = $3 "
+                     "WHERE tenant_id = $1 AND lead_id = $2",
+                     env["a"], env["leads"]["none"], contact_id)
+
+    for base, role, tenant in (("/admin", Role.CLIENT_ADMIN, env["a"]),
+                               ("/admin", Role.CLIENT_AGENT, env["a"]),
+                               (f"/admin/tenants/{env['a']}", Role.PLATFORM_ADMIN, None)):
+        cookies = _cookie(role, tenant)
+        report = (await env["client"].get(f"{base}/analytics/reports/leads-by-stage",
+                                          cookies=cookies)).json()
+        assert report["statuses"]["no_follow_up"] == 1
+        for status, count in report["statuses"].items():
+            r = await env["client"].get(f"{base}/leads", cookies=cookies, params={
+                "journey": status, "include_converted": "true", **report["window"]})
+            assert r.status_code == 200, status
+            assert r.json()["total"] == count, status
+            if status == "no_follow_up":
+                assert [i["lead_id"] for i in r.json()["items"]] == [env["leads"]["none"]]
+
+    denied = await env["client"].get("/admin/leads", params={"journey": "no_follow_up"},
+                                     cookies=_cookie(Role.VISITOR, env["a"]))
+    assert denied.status_code == 403

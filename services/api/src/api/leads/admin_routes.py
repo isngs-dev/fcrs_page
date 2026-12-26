@@ -258,7 +258,9 @@ async def _list_leads(
         raise ValidationError(
             f"Unknown status filter {status_!r}.", code="INVALID_LEAD_FILTER",
         )
-    if journey is not None and journey not in reporting.STATUSES:
+    if journey is not None and journey not in (
+        *reporting.STATUSES, reporting.NO_FOLLOW_UP
+    ):
         raise ValidationError(
             f"Unknown follow-up status filter {journey!r}.", code="INVALID_LEAD_FILTER",
         )
@@ -296,8 +298,10 @@ async def _list_leads(
 
     # Rebecca's status per lead, read through the agents module's reporting contract.
     journeys = await reporting.lead_statuses(db, claims)
-    lead_ids = None
-    if journey is not None:
+    lead_ids = not_lead_ids = None
+    if journey == reporting.NO_FOLLOW_UP:
+        not_lead_ids = list(journeys)
+    elif journey is not None:
         lead_ids = [lead_id for lead_id, s in journeys.items() if s == journey]
 
     leads, total = await list_leads(
@@ -315,6 +319,7 @@ async def _list_leads(
         sort=effective_sort,
         direction=effective_direction,
         lead_ids=lead_ids,
+        not_lead_ids=not_lead_ids,
         source=source,
     )
 

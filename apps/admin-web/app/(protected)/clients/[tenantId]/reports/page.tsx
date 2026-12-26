@@ -181,7 +181,9 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
       </div>
 
       <ReportCard title="Leads by follow-up status" report="leads-by-stage" {...csv}>
-        {stageResult.status === "error" ? <ErrorNote {...stageResult} /> : <StageBars data={stageResult.data} />}
+        {stageResult.status === "error" ? <ErrorNote {...stageResult} /> : (
+          <StageBars data={stageResult.data} leadsPath={`/clients/${tenantId}/leads`} />
+        )}
       </ReportCard>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

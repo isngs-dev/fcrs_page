@@ -238,5 +238,10 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
       "New -- 0; In conversation -- 1; Qualified -- 8; Meeting booked -- 2; No-show -- 0; Attended -- 0; " +
         "Invalid -- 0; Not interested -- 0; No follow-up yet -- 3. Total 14."
     );
+    // ...and each one opens its leads, same client and dates.
+    for (const status of ["new", "contacted", "qualified", "meeting_booked", "no_show", "attended",
+      "invalid_contact", "not_interested", "no_follow_up"]) {
+      expect(html).toContain(`href="/clients/tenant-42/leads?journey=${status}&amp;${dates}"`);
+    }
   });
 });

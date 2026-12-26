@@ -72,16 +72,13 @@ def _reject_global(claims: AuthClaims) -> None:
 # ---------------------------------------------------------------------------
 
 
-NO_FOLLOW_UP = "no_follow_up"
-
-
 @dataclass(frozen=True)
 class LeadsByStage:
     """Per-stage lead counts, every ``STAGE_ORDER`` key + 'disqualified'
     always present (explicit 0 when a tenant has no leads at that stage).
 
     ``statuses`` splits the same leads by follow-up status, exactly as the Leads page shows
-    it (``agents.reporting``), plus ``NO_FOLLOW_UP`` for leads nobody has a plan for."""
+    it (``agents.reporting``), plus ``no_follow_up`` for leads nobody has a plan for."""
 
     stages: dict[str, int]
     statuses: dict[str, int]
@@ -126,7 +123,7 @@ async def get_leads_by_stage(
     followed_up = await reporting.lead_statuses(db, claims) if rows else {}
 
     stages: dict[str, int] = dict.fromkeys(_ALL_LEAD_STAGE_KEYS, 0)
-    statuses: dict[str, int] = dict.fromkeys((*reporting.STATUSES, NO_FOLLOW_UP), 0)
+    statuses: dict[str, int] = dict.fromkeys((*reporting.STATUSES, reporting.NO_FOLLOW_UP), 0)
     total = 0
     for row in rows:
         stage = str(row["stage"])
@@ -135,7 +132,7 @@ async def get_leads_by_stage(
             stages[stage] = cnt
         total += cnt
         for lead_id in row["lead_ids"]:
-            statuses[followed_up.get(str(lead_id), NO_FOLLOW_UP)] += 1
+            statuses[followed_up.get(str(lead_id), reporting.NO_FOLLOW_UP)] += 1
 
     return LeadsByStage(stages=stages, statuses=statuses, total=total)
 
