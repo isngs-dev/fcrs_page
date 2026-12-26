@@ -168,7 +168,7 @@ export default async function ClientReportsIndexPage({ params, searchParams }: P
       </section>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch">
-        <ReportCard title="Lead pipeline" report="funnel" {...csv} className="flex-1">
+        <ReportCard title="Lead pipeline" report="funnel" {...csv} className="flex flex-1 flex-col">
           {funnelResult.status === "error" ? <ErrorNote {...funnelResult} /> : <FunnelSteps data={funnelResult.data} />}
         </ReportCard>
         <ReportCard title="Lead sources" report="lead-sources" {...csv} className="lg:w-[340px] lg:flex-none">

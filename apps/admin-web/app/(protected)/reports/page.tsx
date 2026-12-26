@@ -161,7 +161,7 @@ export default async function ReportsIndexPage({ searchParams }: PageProps) {
       </div>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch">
-        <SoftCard className="flex-1 p-5">
+        <SoftCard className="flex flex-1 flex-col p-5">
           <h2 className="mb-4 text-[15px] font-bold text-foreground">Lead pipeline</h2>
           {funnelResult.status === "error" ? (
             <ErrorNote message={funnelResult.message} correlationId={funnelResult.correlationId} />

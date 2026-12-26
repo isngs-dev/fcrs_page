@@ -46,7 +46,7 @@ function makeFunnelReport(steps: { stage: string; count: number; dropOffRate: nu
 }
 
 describe("FunnelSteps", () => {
-  it("shows no In conversation or Converted step, and no rates", () => {
+  it("shows only Captured and Qualified, and no rates", () => {
     const html = renderToStaticMarkup(
       <FunnelSteps
         data={makeFunnelReport([
@@ -57,8 +57,8 @@ describe("FunnelSteps", () => {
         ])}
       />
     );
-    for (const kept of ["Captured", "Qualified", "Disqualified"]) expect(html).toContain(kept);
-    expect(html).not.toMatch(/in conversation|contacted|converted|overall/i);
+    for (const kept of ["Captured", "Qualified"]) expect(html).toContain(kept);
+    expect(html).not.toMatch(/in conversation|contacted|converted|overall|disqualified/i);
     // Each lead counts once, in its current stage, so a rate between two steps means nothing.
     expect(html).not.toMatch(/→|drop-off|\d% conversion/i);
   });

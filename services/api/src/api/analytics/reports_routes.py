@@ -657,13 +657,8 @@ async def _funnel_csv_impl(
             yield buffer.getvalue()
             buffer.seek(0)
             buffer.truncate(0)
-        writer.writerow([
-            escape_csv_cell("disqualified"),
-            escape_csv_cell(result.disqualified_count),
-        ])
-        yield buffer.getvalue()
 
-    row_count = len(steps) + 1
+    row_count = len(steps)
     await record_audit(
         request.app.state.db,
         claims,

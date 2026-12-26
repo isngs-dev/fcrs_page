@@ -1421,7 +1421,7 @@ def test_a_lead_that_really_is_won_keeps_its_csv_row() -> None:
 
 @pytest.mark.parametrize("role", [Role.CLIENT_ADMIN, Role.CLIENT_AGENT, Role.PLATFORM_ADMIN])
 async def test_the_funnel_csv_has_only_the_steps_the_page_shows(role: Role) -> None:
-    """Owner, 2026-12-26: no In conversation or Converted rows; another tenant's never count."""
+    """Owner, 2026-12-26: only Captured and Qualified rows; another tenant's never count."""
     db = _StubDatabase()
     db.seed_tenant(tenant_id=_TENANT_A, slug="acme")
     at = datetime(2026, 7, 5, tzinfo=UTC)
@@ -1435,5 +1435,5 @@ async def test_the_funnel_csv_has_only_the_steps_the_page_shows(role: Role) -> N
         resp = await c.get(f"{base}/analytics/reports/funnel.csv{_QUERY}",
                            cookies={"access_token": token})
     assert resp.status_code == 200
-    assert resp.text.splitlines() == ["stage,count", "captured,1", "qualified,1", "disqualified,1"]
-    assert db.audit_rows[0]["metadata"]["row_count"] == 3
+    assert resp.text.splitlines() == ["stage,count", "captured,1", "qualified,1"]
+    assert db.audit_rows[0]["metadata"]["row_count"] == 2
