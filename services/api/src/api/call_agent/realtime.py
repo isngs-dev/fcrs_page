@@ -50,7 +50,12 @@ OPENING_WAIT = 2.0
 # silence. However much they talk, the opening starts this soon after the call is answered.
 OPENING_CAP = 4.0
 # A turn that ends mid-sentence ("So", "I was saying that") waits this long for the rest.
-FRAGMENT_WAIT = 1.5
+# 2.5 s since 2026-12-28: "So, like, I ..." got "could you please repeat that?" at 1.5 s.
+FRAGMENT_WAIT = 2.5
+# Tester feedback 2026-12-28 (HomeOwners): she cut in before they had finished -- turns ended a
+# median 0.2 s after their last word. She now waits until they've been quiet this long, and
+# carrying on within it is the same turn. A question ("...free?") is answered without it.
+TURN_PAUSE = 0.7
 # Owner, 2026-12-10 (Shreyas's call): talked over, she finishes the sentence she's on, then
 # listens -- a "yes" / "okay" lets her carry on. Her sentences go out one at a time, each a
 # moment before the one before it ends (``AUDIO_LEAD``), so a pause takes effect between
@@ -343,7 +348,7 @@ class RealtimeCall:
                  clock: Callable[[], float] = time.monotonic,
                  prefetch: Callable[[str], None] | None = None,
                  opening_wait: float = OPENING_WAIT, opening_cap: float = OPENING_CAP,
-                 fragment_wait: float = FRAGMENT_WAIT,
+                 fragment_wait: float = FRAGMENT_WAIT, turn_pause: float = TURN_PAUSE,
                  resume_after: float = RESUME_AFTER, resumed: bool = False) -> None:
         self._plivo, self._listener, self._voice, self._brain = plivo, listener, voice, brain
         self._prefetch = prefetch  # EagerEndOfTurn words: look the answer up early
@@ -358,14 +363,16 @@ class RealtimeCall:
         self._deadline: asyncio.Task[None] | None = None  # the opening starts by then anyway
         self._opening_task: asyncio.Task[None] | None = None  # sending the opening
         self._opening_mark: str | None = None  # its checkpoint, until it has played
-        self._fragment_wait = fragment_wait
-        self._fragment = ""  # a cut-off turn waiting for the rest
+        self._fragment_wait, self._turn_pause = fragment_wait, turn_pause
+        self._fragment = ""  # their turn, waiting for the rest or for the pause after it
         self._holding: asyncio.Task[None] | None = None
         self._stream_id = ""
         self._turns: asyncio.Queue[tuple[str, float]] = asyncio.Queue()
         self._speech: asyncio.Task[None] | None = None  # her audio being sent now
         self._silence: asyncio.Task[None] | None = None
         self._playing: str | None = None  # the checkpoint of what she's saying now
+        self._answering = False  # a turn is being answered (worked out, or being said)
+        self._voiced = False  # some of this answer has been heard
         self._cut_off = False  # talked over: the rest of this answer is dropped
         self._go = asyncio.Event()  # her next sentence may start (cleared while talked over)
         self._go.set()
@@ -520,13 +527,15 @@ class RealtimeCall:
             if heard.event == "StartOfTurn":
                 if self._silence is not None:
                     self._silence.cancel()
-                if self._holding is not None:  # they're carrying on: the cut-off waits for it
-                    self._holding.cancel()
+                if self._fragment:  # carrying on (or noise: then it's released all the same)
+                    self._hold_turn(self._resume_after)
                 if self._in_opening():
                     continue  # the opening is never talked over (B)
-                if self._playing is not None or (self._speech and not self._speech.done()):
-                    self._hold_on()
+                if self._answering or self._playing is not None:
+                    self._hold_on()  # nor does she start a reply while they're talking
             elif heard.event == "Update" and heard.transcript.strip():
+                if self._holding is not None:  # words: the held turn waits for its end
+                    self._holding.cancel()
                 if self._resume is not None:  # words: they really are talking
                     self._resume.cancel()
                     self._resume = None
@@ -553,8 +562,7 @@ class RealtimeCall:
     def _end_of_turn(self, said: str) -> None:
         """Their turn -- or, if it stops mid-sentence, held a moment for the rest (C)."""
         if self._talked_over:
-            speaking = self._speech is not None and not self._speech.done()
-            if speaking and not self._fragment and is_backchannel(said):
+            if self._answering and not self._fragment and is_backchannel(said):
                 self._carry_on()  # "yes" while she explains: she goes on
                 return
             self._stop_after_sentence()
@@ -563,15 +571,23 @@ class RealtimeCall:
         said = f"{self._fragment} {said}".strip() if self._fragment else said
         # A trailing comma is the listener's own "more is coming" (live 2026-12-09: "...the
         # service you provide,"). Held only; released as-is, the turn logic takes it whole.
-        if is_cut_off(said) or said.endswith(","):
+        quiet = self._waits[-1] if self._waits else 0.0  # already, since their last word
+        wait = (self._fragment_wait if is_cut_off(said) or said.endswith(",")
+                else 0.0 if said.endswith("?") else self._turn_pause - quiet)
+        if wait > 0:
             self._fragment = said
-            self._holding = asyncio.create_task(self._release_fragment())
+            self._hold_turn(wait)
             return
         self._fragment = ""
         self._turns.put_nowait((said, self._clock()))
 
-    async def _release_fragment(self) -> None:
-        await asyncio.sleep(self._fragment_wait)
+    def _hold_turn(self, seconds: float) -> None:
+        if self._holding is not None:
+            self._holding.cancel()
+        self._holding = asyncio.create_task(self._release_fragment(seconds))
+
+    async def _release_fragment(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
         said, self._fragment = self._fragment, ""
         if said:  # nothing more came: it's their turn as it is
             self._turns.put_nowait((said, self._clock()))
@@ -616,14 +632,17 @@ class RealtimeCall:
     async def _think(self) -> None:
         while True:
             speech, heard_at = await self._turns.get()
-            if not await self._answer(speech, heard_at):
+            self._answering = True
+            going_on = await self._answer(speech, heard_at)
+            self._answering = False
+            if not going_on:
                 return
 
     async def _answer(self, speech: str, heard_at: float) -> bool:
         """One caller turn: the turn logic, her reply as it's written. ``False`` = call over."""
         if self._opening_task is not None and not self._opening_task.done():
             await asyncio.wait({self._opening_task})  # her reply follows the whole opening
-        self._cut_off = False
+        self._cut_off = self._voiced = False
         self._turn_no += 1
         if self._unheard and speech:  # live 2026-11-30: "based in China?" + "value based"
             speech = f"{self._unheard} {speech}"
@@ -642,7 +661,8 @@ class RealtimeCall:
                     self._speak(lines, said, heard_at, first_line_at[0]))
 
         def still_theirs() -> bool:
-            return not self._cut_off and self._turns.empty()  # their latest words, not cut off
+            # their latest words, not cut off
+            return not self._cut_off and self._turns.empty() and not self._fragment
 
         async def sentence(text: str) -> None:
             if still_theirs():
@@ -673,7 +693,10 @@ class RealtimeCall:
         finally:
             for task in bridging:  # the answer is in: a bridge now would only be late
                 task.cancel()
-        stale = not self._turns.empty() and not end  # they kept talking
+        if end:  # her closing line plays whatever they say now: no more turns, no dead air
+            self._carry_on()
+            self._cut_off = False
+        stale = not end and not still_theirs()  # they kept talking
         if stale and not said and speech:  # nothing of the reply was said: answered next turn
             self._unheard = speech
         self._ending = self._ending or end
@@ -692,7 +715,9 @@ class RealtimeCall:
             return True
         lines.put_nowait(None)
         if self._speech is not None:
-            await asyncio.wait({self._speech})  # talked over -> cancelled; we carry on
+            await asyncio.wait({self._speech})
+        if speech and self._cut_off and not self._voiced:  # ready, but they were talking again
+            self._unheard = speech
         return not end  # after her closing line: hang up when it has played, no more turns
 
     async def _speak(self, lines: asyncio.Queue[str | None], said: list[str], heard_at: float,
@@ -705,9 +730,12 @@ class RealtimeCall:
                 if self._cut_off:
                     continue  # talked over: the rest of this reply is never said
                 if first is None:  # her first words: straight out as they're made
+                    await self._go.wait()  # unless they're talking again (2026-12-28)
+                    if self._cut_off:
+                        continue
                     async for chunk in self._voice(line):
                         if first is None:
-                            first = self._clock()
+                            first, self._voiced = self._clock(), True
                         await self._send_audio(chunk)
                     continue
                 # Each later sentence is made while the one before plays, and goes out just

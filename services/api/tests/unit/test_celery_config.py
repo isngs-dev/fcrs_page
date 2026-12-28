@@ -382,6 +382,7 @@ def test_beat_schedule_contains_exactly_the_known_periodic_tasks() -> None:
         "agents-reap-stale",
         "agents-seal-audit-chain",
         "agents-purge-recordings",  # A9 H8
+        "agents-check-ai-credits",  # out of credits, 2026-12-26
     ]
 
 

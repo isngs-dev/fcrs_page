@@ -85,6 +85,7 @@ def _call(brain: Any, said: list[tuple[str, int]] | None = None, **kwargs: Any) 
         if said is not None:
             said.append((text, latency_ms))
 
+    kwargs.setdefault("turn_pause", 0)  # most tests: their turn ends at once
     kwargs.setdefault("opening_wait", 0)  # most tests: nobody says hello, she opens at once
     call = realtime.RealtimeCall(plivo, flux, voice, brain, opening="Hi, Rebecca here.",
                                  record=record, **kwargs)
@@ -1105,3 +1106,123 @@ async def test_the_end_of_call_line_says_how_long_turn_ends_waited(
     await asyncio.wait_for(task, 1)
     line = next(r for r in caplog.records if getattr(r, "event", "") == "realtime_call_finished")
     assert "turn ends waited 1.2 s median, 1.2 s max" in line.reason
+
+
+# -- Live 2026-12-28 (HomeOwners, tester feedback): "she talks before letting the homeowner
+# finish". A short pause was taken as the end of their turn, and a reply she was still working
+# out started while they were already talking again.
+
+
+async def test_a_short_pause_is_not_the_end_of_their_turn() -> None:
+    heard: list[str] = []
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        heard.append(speech)
+        return "Sure.", False
+
+    _, plivo, flux, _, task = await _opened(brain, turn_pause=0.2)
+    flux.hear("EndOfTurn", "I have some stains on my ceiling.")
+    await asyncio.sleep(0.05)
+    assert heard == []
+    flux.hear("StartOfTurn", "and")
+    flux.hear("Update", "and there might")
+    await asyncio.sleep(0.3)  # still talking, longer than the pause: she keeps listening
+    assert heard == []
+    flux.hear("EndOfTurn", "and there might be a leak.")
+    await _until(lambda: heard != [])
+    assert heard == ["I have some stains on my ceiling. and there might be a leak."]
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+
+
+async def test_a_question_is_answered_without_the_extra_pause() -> None:
+    heard: list[str] = []
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        heard.append(speech)
+        return "Yes, they are.", False
+
+    _, plivo, flux, _, task = await _opened(brain, turn_pause=30)
+    flux.hear("EndOfTurn", "Are inspections free?")
+    await _until(lambda: heard == ["Are inspections free?"])
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+
+
+async def test_noise_during_the_pause_never_loses_their_turn() -> None:
+    heard: list[str] = []
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        heard.append(speech)
+        return "Sure.", False
+
+    _, plivo, flux, _, task = await _opened(brain, turn_pause=0.1, resume_after=0.05)
+    flux.hear("EndOfTurn", "I need a repair.")
+    flux.hear("StartOfTurn")  # a cough: no words, and no end of turn
+    await _until(lambda: heard == ["I need a repair."])
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+
+
+async def test_she_never_starts_a_reply_while_they_are_talking() -> None:
+    heard: list[str] = []
+    think = asyncio.Event()
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        heard.append(speech)
+        if len(heard) == 1:
+            await think.wait()
+            return "Yes, we offer free inspections.", False
+        return "No charge at all.", False
+
+    _, plivo, flux, voice, task = await _opened(brain, resume_after=5)
+    flux.hear("EndOfTurn", "Do you offer free inspections?")
+    await _until(lambda: len(heard) == 1)
+    flux.hear("StartOfTurn", "or")
+    flux.hear("Update", "or is there")
+    await asyncio.sleep(0.02)
+    think.set()  # her answer is ready, but they're talking
+    await asyncio.sleep(0.05)
+    assert len(plivo.events("checkpoint")) == 1  # only the opening so far
+    flux.hear("EndOfTurn", "or is there a charge?")
+    await _until(lambda: len(plivo.events("checkpoint")) == 2)
+    assert heard[1] == "Do you offer free inspections? or is there a charge?"
+    assert "No charge at all." in voice.said
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+
+
+async def test_noise_while_she_thinks_only_delays_her_reply() -> None:
+    think = asyncio.Event()
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        await think.wait()
+        return "Yes, we do.", False
+
+    _, plivo, flux, _, task = await _opened(brain, resume_after=0.05)
+    flux.hear("EndOfTurn", "Do you offer free inspections?")
+    await asyncio.sleep(0.02)
+    flux.hear("StartOfTurn")
+    think.set()
+    await _until(lambda: len(plivo.events("checkpoint")) == 2)
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)
+
+
+async def test_words_while_she_works_out_her_goodbye_never_leave_dead_air() -> None:
+    think = asyncio.Event()
+
+    async def brain(speech: str, speak: realtime.Speaking) -> tuple[str, bool]:
+        await think.wait()
+        return "Thanks for your time, goodbye.", True
+
+    _, plivo, flux, _, task = await _opened(brain, resume_after=5)
+    flux.hear("EndOfTurn", "Not interested, okay?")
+    await asyncio.sleep(0.02)
+    flux.hear("StartOfTurn", "thanks")
+    flux.hear("Update", "thanks a lot")
+    await asyncio.sleep(0.02)
+    think.set()
+    await _until(lambda: len(plivo.events("checkpoint")) == 2)  # the goodbye still plays
+    plivo.push(event="stop")
+    await asyncio.wait_for(task, 1)

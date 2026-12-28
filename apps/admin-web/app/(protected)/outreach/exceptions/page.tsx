@@ -24,6 +24,7 @@ const CODES: Record<string, string> = {
   NO_ANSWER_FOUND: "The knowledge base didn't have the answer",
   UNSTATED_COMMITMENT: "Would have promised something not in the knowledge base",
   LLM_ERROR: "The AI model was unavailable",
+  AI_UNAVAILABLE: "Waiting: the AI is not answering (check its credits)",
 };
 
 const label = (code: string | null) => (code ? CODES[code] ?? humanize(code) : "—");

@@ -662,8 +662,36 @@ def booked_question(at: datetime, timezone: str) -> str:
 # move it" (the booked check). Not booked: a follow-up about their decision.
 REMINDER_QUESTION = "Will you still be able to make it?"
 FOLLOW_UP_HOOK = "This is a quick follow-up call on your enquiry with us."
-FOLLOW_UP_QUESTION = ("Have you had a chance to think it over, and have you made a decision "
-                      "about working with us?")
+# Tester feedback 2026-12-28: was "have you made a decision about working with us?" -- too
+# much pressure, and they had forgotten the enquiry. Said only after a real earlier talk.
+FOLLOW_UP_QUESTION = ("I'm happy to help with anything that's still open. What questions have "
+                      "come up since we last spoke?")
+
+
+def follow_up_hook(details: dict[str, str]) -> str:
+    """Why she's calling again, with what they asked about when the form says."""
+    about = service_words(details)
+    return f"This is a quick follow-up call on your enquiry about {about}." if about \
+        else FOLLOW_UP_HOOK
+
+
+_DOESNT_REMEMBER = re.compile(
+    r"\b(?:do not|don't|dont|can't|cannot|didn't) (?:really |even |quite )?(?:remember|recall)"
+    r"(?:\W*$| (?:you|this|that|it|any|what|who|which|why|when|contacting|filling|submitting"
+    r"|sending|talking|speaking|enquir|inquir))"
+    r"|\bwhat (?:are you|you're|you are) talking about\b|\b(?:what|which) (?:enquiry|inquiry)\b",
+    re.I)
+
+
+def doesnt_remember(text: str) -> bool:
+    """ "I don't remember what you're talking about." -- the enquiry, not a detail of it."""
+    return bool(_DOESNT_REMEMBER.search(text.replace("\u2019", "'")))
+
+
+def reminder_of_enquiry(company: str, details: dict[str, str]) -> str:
+    about = service_words(details)
+    return (f"No problem. You got in touch with {company}{f' about {about}' if about else ''}, "
+            "and I'm calling to help with that. What can we help you with?")
 
 
 def reminder_line(at: datetime, timezone: str, expert: str = DEFAULT_EXPERT) -> str:

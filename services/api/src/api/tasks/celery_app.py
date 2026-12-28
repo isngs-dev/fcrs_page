@@ -145,6 +145,7 @@ celery_app.conf.update(
         },
         # A9 H8: call recordings past each tenant's retention (default 90 days).
         "agents-purge-recordings": {"task": "agents.purge_recordings", "schedule": 86400},
+        "agents-check-ai-credits": {"task": "agents.check_ai_credits", "schedule": 900},
     },
 )
 

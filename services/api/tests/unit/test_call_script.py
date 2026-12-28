@@ -1326,3 +1326,32 @@ def test_she_does_not_ask_for_the_day_twice_in_one_line() -> None:
     assert script.asks_day_or_time("I can book that. What day and time works best?")
     assert not script.asks_day_or_time("Sorry, could you say that again?")
     assert not script.asks_day_or_time("It saves your team time. Does that help?")
+
+
+# -- Live 2026-12-28 (HomeOwners, tester feedback): the first call had broken off, yet the
+# second opened with "have you made a decision about working with us?" -- and "I don't remember
+# what you're talking about" got "Thanks, that's really helpful".
+
+
+def test_the_follow_up_call_says_what_it_is_about_and_never_presses_for_a_decision() -> None:
+    assert "Residential Roofing" in script.follow_up_hook({"service": "Residential Roofing"})
+    assert script.follow_up_hook({"service": "Other"}) == script.FOLLOW_UP_HOOK
+    assert "decision" not in script.FOLLOW_UP_QUESTION
+    assert script.last_question(script.FOLLOW_UP_QUESTION)
+
+
+@pytest.mark.parametrize(("text", "lost"), [
+    ("I don't remember what you're talking about.", True),
+    ("Sorry, I don't recall.", True), ("What are you talking about?", True),
+    ("I can't remember filling in any form.", True), ("What enquiry?", True),
+    ("I don't remember the exact size of the roof.", False),
+    ("I remember. Go ahead.", False), ("What do you charge?", False)])
+def test_they_dont_remember_getting_in_touch(text: str, lost: bool) -> None:
+    assert script.doesnt_remember(text) is lost
+
+
+def test_the_reminder_names_the_business_and_what_they_asked_about() -> None:
+    line = script.reminder_of_enquiry("iSN Roofing", {"service": "Residential Roofing"})
+    assert "iSN Roofing" in line and "Residential Roofing" in line
+    assert line.endswith("?")
+    assert "None" not in script.reminder_of_enquiry("iSN Roofing", {})

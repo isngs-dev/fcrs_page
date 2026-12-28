@@ -275,17 +275,20 @@ async def place_call(db: Database, claims: AuthClaims, task: ClaimedTask, run_id
             "first_name": _first_name(contact)})
     hook: str | None
     question: str | None
-    if task.intent == SECOND_CALL_INTENT:  # not booked: a follow-up about their decision
-        hook, question = script.FOLLOW_UP_HOOK, script.FOLLOW_UP_QUESTION
+    details = script.form_details(await memory.items(db, claims, task.contact_id))
+    # Not booked, and they really talked last time: a follow-up. A first call that broke off
+    # (or was never answered) left nothing to follow up: opened like a first call (2026-12-28).
+    follow_up = (task.intent == SECOND_CALL_INTENT
+                 and await repo.spoke_before(db, claims, task.contact_id))
+    if follow_up:
+        hook, question = script.follow_up_hook(details), script.FOLLOW_UP_QUESTION
     else:  # written now, not on answer: the model takes seconds, and that would be dead air
         hook, question = await _opening_lines(db, claims, task.contact_id, task.intent,
                                               config.voice_model)
-    details = script.form_details(await memory.items(db, claims, task.contact_id))
     # A form lead (owner, 2026-11-17 / 11-19): the opening names what they picked even when
     # the written line is unusable; "yes" gets their name and company confirmed first; then
     # the question about what they picked or wrote; then the hot-lead questions.
     hook = hook or script.form_hook(details)
-    follow_up = task.intent == SECOND_CALL_INTENT
     if question and script.form_about(details) and not follow_up:
         question = f"{script.form_about(details)} {question}"
     written: dict[str, Any] = {"hook": hook, "question": question}
@@ -949,6 +952,13 @@ async def handle_turn(db: Database, claims: AuthClaims, session: repo.CallSessio
             config.company_name,
             datetime.fromisoformat(state.booked["at"]) if state.booked else None,
             state.booked["tz"] if state.booked else None))
+    if (session.direction == "outbound" and not state.booked and session.contact_id
+            and state.stage in ("talking", "discovery") and script.doesnt_remember(speech)
+            and said and not said.startswith("No problem. You got in touch")):
+        # Live 2026-12-28: this got "Thanks, that's really helpful". Reminded, once.
+        state.stage = "discovery"
+        return await say(script.reminder_of_enquiry(config.company_name, script.form_details(
+            await memory.items(db, claims, session.contact_id))))
     if kind == "who":  # her name and the business, from the code -- never the model's guess
         state.question = opening_question  # then the question she was waiting on, still open
         return await say(script.who_line(config.company_name, script.last_question(said)))

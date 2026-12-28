@@ -6,6 +6,7 @@ decrypted only when building a provider.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from common.auth import AuthClaims
 from common.crypto import SecretBox
@@ -92,6 +93,15 @@ async def get_llm_config(db: Database, claims: AuthClaims) -> LLMConfig | None:
             else None
         ),
     )
+
+
+async def list_llm_tenants_system(db: Database) -> list[dict[str, Any]]:
+    """``id`` + ``name`` of every active tenant with an AI set up. SYSTEM-ONLY (cross-tenant):
+    for the platform's own health check, never reachable from a request."""
+    rows = await db.fetch(
+        "SELECT t.id, t.name FROM tenants t "
+        "JOIN tenant_llm_configs c ON c.tenant_id = t.id WHERE t.enabled ORDER BY t.name")
+    return [dict(row) for row in rows]
 
 
 async def get_llm_config_summary(db: Database, claims: AuthClaims) -> LLMConfigSummary | None:

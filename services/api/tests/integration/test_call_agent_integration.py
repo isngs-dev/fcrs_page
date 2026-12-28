@@ -4133,10 +4133,16 @@ async def _second_call(env: dict[str, Any], tenant: str) -> str:
 async def test_the_second_call_without_a_booking_is_a_follow_up_on_their_decision(
         env: dict[str, Any]) -> None:
     db, a = env["db"], env["a"]
-    await _second_call(env, a)
+    cid = await _second_call(env, a)
+    await db.execute(
+        "INSERT INTO call_sessions (tenant_id, call_id, direction, contact_id, from_e164, "
+        "to_e164, status, outcome, summary, ended_at) VALUES ($1, 'earlier-call', 'outbound', "
+        "$2, '+12025550100', '+12025550123', 'completed', 'completed', 'They asked about SEO.', "
+        "now())", a, cid)
     counts = await dispatch.dispatch_due_tasks(db, limit=10)
     assert counts.get("pending") == 1, counts
-    call_id = str(await db.fetchval("SELECT call_id FROM call_sessions WHERE tenant_id = $1", a))
+    call_id = str(await db.fetchval("SELECT call_id FROM call_sessions WHERE tenant_id = $1 "
+                                    "AND call_id <> 'earlier-call'", a))
     opening = service.spoken_text(str((await _webhook(env, call_id, "answer",
                                                       {"CallUUID": "uuid-1"})).text))
     assert script.FOLLOW_UP_HOOK in opening

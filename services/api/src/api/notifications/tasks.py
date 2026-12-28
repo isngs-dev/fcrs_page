@@ -123,7 +123,7 @@ async def _run(job_id: str, tenant_id: str, *, final_attempt: bool = False) -> d
         await db.close()
 
 
-def _platform_email_config() -> NotificationConfig | None:
+def platform_email_config() -> NotificationConfig | None:
     """The platform-wide SMTP sender (``platform_smtp_*`` settings), or ``None``
     when it isn't configured -- see the settings' own comment for when it applies."""
     from api.config import get_api_settings  # noqa: PLC0415
@@ -177,7 +177,7 @@ async def _execute(
     config = await get_notification_config(db, claims, job.channel)
     platform_sender = False
     if config is None and job.channel == "email":
-        config = _platform_email_config()
+        config = platform_email_config()
         platform_sender = config is not None
         if config is not None:
             _log.info(

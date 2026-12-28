@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from common.cache import build_cache
 from common.db import Database
 from common.logging import get_logger
 from common.pgvector import register_vector_init
@@ -20,6 +21,7 @@ from common.pgvector import register_vector_init
 import api.call_agent.executor  # noqa: F401 -- registers the call executor (A6)
 import api.email_agent.executor  # noqa: F401 -- registers the email executor (A2)
 from api.agents import dispatch
+from api.agents.ai_health import check_credits
 from api.agents.outreach_repository import end_campaigns_system
 from api.audit.chain import seal_audit_chain
 from api.call_agent.service import purge_expired_recordings, reap_stale_calls
@@ -106,6 +108,18 @@ def seal_audit(
 ) -> int:
     sealed: int = _run(lambda db, _s: seal_audit_chain(db))
     return sealed
+
+
+@celery_app.task(  # type: ignore[untyped-decorator]
+    bind=True, name="agents.check_ai_credits", base=_CorrelationTask)
+def check_ai_credits(
+    self: _CorrelationTask,
+    correlation_id: str | None = None,  # noqa: ARG001 — consumed by _CorrelationTask.__call__
+) -> int:
+    """How many clients' AI account is out of credits (the platform is emailed)."""
+    affected: list[str] = _run(lambda db, s: check_credits(
+        db, build_cache(s.redis_url), recipients=s.platform_alert_emails))
+    return len(affected)
 
 
 @celery_app.task(  # type: ignore[untyped-decorator]

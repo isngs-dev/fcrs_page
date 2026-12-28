@@ -316,6 +316,9 @@ class ApiSettings(Settings):
     platform_smtp_password: str | None = None
     platform_smtp_from_address: str | None = None
     platform_smtp_from_name: str | None = None
+    # platform_alert_emails: comma-separated; told when an AI account runs out of credits
+    #   (api.agents.ai_health). Sent from platform_smtp_*. Unset -> an error is logged instead.
+    platform_alert_emails: str | None = None
 
     # AI voice confirmation calls (api.calls.voice).
     # public_api_base_url: this API's public origin as Twilio/Plivo reach it

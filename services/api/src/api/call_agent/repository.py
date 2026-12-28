@@ -213,6 +213,16 @@ async def unheard_before(db: Database, claims: AuthClaims, task_id: str) -> bool
         "AND outcome = 'unheard' LIMIT 1", claims.tenant_id, task_id))
 
 
+async def spoke_before(db: Database, claims: AuthClaims, contact_id: str) -> bool:
+    """An earlier call with them was a conversation: it was summed up and didn't just break off
+    (live 2026-12-28: the AI was down, she hung up on their first question)."""
+    _reject_global(claims)
+    return bool(await db.fetchval(
+        "SELECT 1 FROM call_sessions WHERE tenant_id = $1 AND contact_id = $2 "
+        "AND outcome IN ('completed', 'booked', 'callback', 'escalated') "
+        "AND summary IS NOT NULL LIMIT 1", claims.tenant_id, contact_id))
+
+
 async def update_session(db: Database, claims: AuthClaims, call_id: str, **fields: Any) -> None:
     """Set the given columns (names are code constants, never input)."""
     _reject_global(claims)
