@@ -14,7 +14,7 @@
  * preserving `Content-Type` and `Content-Disposition` so the file downloads
  * with the correct name and opens cleanly in a spreadsheet.
  *
- * `report` is one of the four fixed report names (validated against a
+ * `report` is one of the fixed report names (validated against a
  * closed set -- never interpolated into a path without validation). All
  * other query params (`from`, `to`, `bucket`, `source`, `status`,
  * `assigned_agent_id`, `owner_agent_id`, and an optional `tenant_id` for
@@ -35,11 +35,8 @@ const _VALID_REPORTS = new Set([
   "leads-by-stage",
   "bookings",
   "funnel",
-  "win-loss",
   // SR-19
   "lead-sources",
-  "agent-performance",
-  "recent-conversions",
   // Outcome/ROI Dashboard v1
   "leads-over-time",
 ]);

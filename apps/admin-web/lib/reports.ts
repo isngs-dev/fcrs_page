@@ -16,7 +16,7 @@
  *    `ANALYTICS_BUCKETS` so the two screens never disagree on vocabulary.
  *  - Response shapes mirror `analytics/reports_routes.py`'s Pydantic models
  *    exactly (`LeadsByStageResponse`, `BookingsReportResponse`,
- *    `FunnelReportResponse`, `WinLossReportResponse`).
+ *    `FunnelReportResponse`).
  */
 import "server-only";
 
@@ -309,84 +309,6 @@ export async function getFunnelReport(
 }
 
 // ---------------------------------------------------------------------------
-// Win / loss
-// ---------------------------------------------------------------------------
-
-export interface WinLossOutcome {
-  count: number;
-  amountTotal: string;
-  amountNullCount: number;
-  avgDealSize: string | null;
-  avgDaysToClose: number | null;
-}
-
-export interface LossReason {
-  closedAt: string;
-  closeReason: string | null;
-}
-
-export interface WinLossReport {
-  window: { from: string; to: string };
-  currency: string;
-  currencyConfigured: boolean;
-  won: WinLossOutcome;
-  lost: WinLossOutcome;
-  winRate: number | null;
-  lossReasons: LossReason[];
-}
-
-interface WinLossOutcomeResponseBody {
-  count: number;
-  amount_total: string;
-  amount_null_count: number;
-  avg_deal_size: string | null;
-  avg_days_to_close: number | null;
-}
-
-interface WinLossResponseBody {
-  window: { from: string; to: string };
-  currency: string;
-  currency_configured: boolean;
-  won: WinLossOutcomeResponseBody;
-  lost: WinLossOutcomeResponseBody;
-  win_rate: number | null;
-  loss_reasons: { closed_at: string; close_reason: string | null }[];
-}
-
-function toOutcome(o: WinLossOutcomeResponseBody): WinLossOutcome {
-  return {
-    count: o.count,
-    amountTotal: o.amount_total,
-    amountNullCount: o.amount_null_count,
-    avgDealSize: o.avg_deal_size,
-    avgDaysToClose: o.avg_days_to_close,
-  };
-}
-
-function toWinLossReport(body: WinLossResponseBody): WinLossReport {
-  return {
-    window: body.window,
-    currency: body.currency,
-    currencyConfigured: body.currency_configured,
-    won: toOutcome(body.won),
-    lost: toOutcome(body.lost),
-    winRate: body.win_rate,
-    lossReasons: body.loss_reasons.map((r) => ({ closedAt: r.closed_at, closeReason: r.close_reason })),
-  };
-}
-
-export async function getWinLossReport(
-  params: ReportQueryParams,
-  tenantId?: string
-): Promise<ReportResult<WinLossReport>> {
-  const query = resolveReportQuery(params);
-  return fetchReport<WinLossResponseBody, WinLossReport>(
-    `${reportBasePath("win-loss", tenantId)}?${query}`,
-    toWinLossReport
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Lead sources (SR-19 D4)
 // ---------------------------------------------------------------------------
 
@@ -427,126 +349,6 @@ export async function getLeadSourcesReport(
   return fetchReport<LeadSourcesResponseBody, LeadSourcesReport>(
     `${reportBasePath("lead-sources", tenantId)}?${query}`,
     toLeadSourcesReport
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Agent performance (SR-19 D7)
-// ---------------------------------------------------------------------------
-
-export interface AgentPerformanceRow {
-  assignedAgentId: string | null;
-  assigned: number;
-  contacted: number;
-  won: number;
-  /** null (never 0) when `contacted` is 0 -- render as "No data" (D7). */
-  winRate: number | null;
-}
-
-export interface AgentPerformanceReport {
-  window: { from: string; to: string };
-  agents: AgentPerformanceRow[];
-  /** Leads with no assigned_agent_id -- always present, never dropped, so
-   * the table's counts sum to the tenant's total in the window (D7). */
-  unassigned: AgentPerformanceRow;
-}
-
-interface AgentPerformanceRowResponseBody {
-  assigned_agent_id: string | null;
-  assigned: number;
-  contacted: number;
-  won: number;
-  win_rate: number | null;
-}
-
-interface AgentPerformanceResponseBody {
-  window: { from: string; to: string };
-  agents: AgentPerformanceRowResponseBody[];
-  unassigned: AgentPerformanceRowResponseBody;
-}
-
-function toAgentRow(row: AgentPerformanceRowResponseBody): AgentPerformanceRow {
-  return {
-    assignedAgentId: row.assigned_agent_id,
-    assigned: row.assigned,
-    contacted: row.contacted,
-    won: row.won,
-    // `null` preserved as `null` -- never coerced to `0` (D7/D12).
-    winRate: row.win_rate,
-  };
-}
-
-function toAgentPerformanceReport(body: AgentPerformanceResponseBody): AgentPerformanceReport {
-  return {
-    window: body.window,
-    agents: body.agents.map(toAgentRow),
-    unassigned: toAgentRow(body.unassigned),
-  };
-}
-
-export async function getAgentPerformanceReport(
-  params: ReportQueryParams,
-  tenantId?: string
-): Promise<ReportResult<AgentPerformanceReport>> {
-  const query = resolveReportQuery(params);
-  return fetchReport<AgentPerformanceResponseBody, AgentPerformanceReport>(
-    `${reportBasePath("agent-performance", tenantId)}?${query}`,
-    toAgentPerformanceReport
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Recent conversions (SR-19 D6 -- deliberately NO value field, see lib
-// header + backend docstring for why)
-// ---------------------------------------------------------------------------
-
-export interface RecentConversion {
-  leadId: string;
-  name: string;
-  source: string;
-  stage: string;
-  convertedAt: string;
-}
-
-export interface RecentConversionsReport {
-  window: { from: string; to: string };
-  conversions: RecentConversion[];
-}
-
-interface RecentConversionResponseBody {
-  lead_id: string;
-  name: string;
-  source: string;
-  stage: string;
-  converted_at: string;
-}
-
-interface RecentConversionsResponseBody {
-  window: { from: string; to: string };
-  conversions: RecentConversionResponseBody[];
-}
-
-function toRecentConversionsReport(body: RecentConversionsResponseBody): RecentConversionsReport {
-  return {
-    window: body.window,
-    conversions: body.conversions.map((c) => ({
-      leadId: c.lead_id,
-      name: c.name,
-      source: c.source,
-      stage: c.stage,
-      convertedAt: c.converted_at,
-    })),
-  };
-}
-
-export async function getRecentConversionsReport(
-  params: ReportQueryParams,
-  tenantId?: string
-): Promise<ReportResult<RecentConversionsReport>> {
-  const query = resolveReportQuery(params);
-  return fetchReport<RecentConversionsResponseBody, RecentConversionsReport>(
-    `${reportBasePath("recent-conversions", tenantId)}?${query}`,
-    toRecentConversionsReport
   );
 }
 
@@ -607,10 +409,7 @@ export type ReportName =
   | "leads-by-stage"
   | "bookings"
   | "funnel"
-  | "win-loss"
   | "lead-sources"
-  | "agent-performance"
-  | "recent-conversions"
   | "leads-over-time";
 
 export function reportCsvPath(report: ReportName, query: string, tenantId?: string): string {

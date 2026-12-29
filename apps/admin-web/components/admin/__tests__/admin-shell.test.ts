@@ -82,7 +82,6 @@ describe("SR-30 D30-1: nested Overview nav (supersedes SR-15 D6's flat-nav claus
     const dashboard = overviewGroup.items.find((item) => item.href === "/")!;
     expect(isNavParent(dashboard)).toBe(true);
     expect((dashboard as NavParent).children.map((c) => c.href)).toEqual([
-      "/analytics",
       "/reports",
     ]);
 
@@ -99,12 +98,12 @@ describe("SR-30 D30-1: nested Overview nav (supersedes SR-15 D6's flat-nav claus
 
   it("D30-3: nesting does NOT change any child's URL", () => {
     const hrefs = visibleLeafHrefsForRole("CLIENT_ADMIN");
-    for (const href of ["/analytics", "/reports", "/contacts", "/accounts"]) {
+    for (const href of ["/reports", "/contacts", "/accounts"]) {
       expect(hrefs).toContain(href);
     }
   });
 
-  it("moves Analytics/Reports OUT of the Tools group (they are children of Dashboard now)", () => {
+  it("keeps Reports out of the Tools group (it is a child of Dashboard)", () => {
     const toolsGroup = navGroups.find((group) => group.label === "Tools");
     expect(toolsGroup?.items.map((item) => item.href)).toEqual([
       "/notifications",

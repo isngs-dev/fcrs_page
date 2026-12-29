@@ -1,5 +1,5 @@
 /**
- * From/To dates for every report page and the client's Analytics page (UTC days, both included): a plain GET `<form>`,
+ * From/To dates for every report page (UTC days, both included): a plain GET `<form>`,
  * URL-driven, no client state. Owner, 2026-12-25: no 7/30/90-day pills and no Bucket.
  */
 import type { ReportDates } from "@/lib/reports";

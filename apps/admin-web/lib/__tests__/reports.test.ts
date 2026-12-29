@@ -12,10 +12,7 @@ const {
   getLeadsByStageReport,
   getBookingsReport,
   getFunnelReport,
-  getWinLossReport,
   getLeadSourcesReport,
-  getAgentPerformanceReport,
-  getRecentConversionsReport,
   reportCsvPath,
 } = await import("@/lib/reports");
 
@@ -90,8 +87,8 @@ describe("resolveBookingsQuery", () => {
 
 describe("reportCsvPath", () => {
   it("points at this app's own proxy route, not admin-api directly", () => {
-    const path = reportCsvPath("win-loss", "from=a&to=b");
-    expect(path).toMatch(/^\/reports\/csv\/win-loss\?/);
+    const path = reportCsvPath("funnel", "from=a&to=b");
+    expect(path).toMatch(/^\/reports\/csv\/funnel\?/);
   });
 
   it("carries tenant_id as a query param for the PLATFORM_ADMIN variant", () => {
@@ -267,75 +264,8 @@ describe("getFunnelReport", () => {
   });
 });
 
-describe("getWinLossReport", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    getMock.mockReset();
-  });
-
-  it("maps Decimal-string amounts and null avg_deal_size verbatim (never coerced)", async () => {
-    getMock.mockReturnValue({ value: "jwt-value" });
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          window: { from: "2026-07-01T00:00:00Z", to: "2026-08-01T00:00:00Z" },
-          currency: "USD",
-          currency_configured: false,
-          won: {
-            count: 1,
-            amount_total: "12500.00",
-            amount_null_count: 0,
-            avg_deal_size: "12500.00",
-            avg_days_to_close: 9.0,
-          },
-          lost: {
-            count: 1,
-            amount_total: "0",
-            amount_null_count: 1,
-            avg_deal_size: null,
-            avg_days_to_close: 10.0,
-          },
-          win_rate: 0.5,
-          loss_reasons: [{ closed_at: "2026-07-12T00:00:00Z", close_reason: "Went with competitor" }],
-        }),
-        { status: 200 }
-      )
-    );
-
-    const result = await getWinLossReport({});
-    expect(result.status).toBe("ok");
-    if (result.status === "ok") {
-      expect(result.data.won.amountTotal).toBe("12500.00");
-      expect(result.data.lost.avgDealSize).toBeNull();
-      expect(result.data.currencyConfigured).toBe(false);
-      expect(result.data.lossReasons).toHaveLength(1);
-      expect(result.data.lossReasons[0].closeReason).toBe("Went with competitor");
-      // win_probability must never appear anywhere in this report (D13).
-      expect(result.data).not.toHaveProperty("winProbability");
-      expect(result.data.won).not.toHaveProperty("winProbability");
-    }
-  });
-
-  it("maps a 404 TENANT_NOT_FOUND to a tenant-specific message", async () => {
-    getMock.mockReturnValue(undefined);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({ error_code: "TENANT_NOT_FOUND", message: "nope", correlation_id: "corr-4" }),
-        { status: 404 }
-      )
-    );
-
-    const result = await getWinLossReport({}, "does-not-exist");
-    expect(result.status).toBe("error");
-    if (result.status === "error") {
-      expect(result.message).toMatch(/tenant/i);
-    }
-  });
-});
-
 // ==============================================================================
-// SR-19: lead-sources, agent-performance,
-// recent-conversions
+// SR-19: lead-sources
 // ==============================================================================
 
 describe("getLeadSourcesReport", () => {
@@ -393,100 +323,10 @@ describe("getLeadSourcesReport", () => {
   });
 });
 
-describe("getAgentPerformanceReport", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    getMock.mockReset();
-  });
-
-  it("preserves null win_rate (never coerced to 0) and maps the unassigned row (D7)", async () => {
-    getMock.mockReturnValue({ value: "jwt-value" });
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          window: { from: "2026-07-01T00:00:00Z", to: "2026-08-01T00:00:00Z" },
-          agents: [
-            { assigned_agent_id: "agent-1", assigned: 3, contacted: 0, won: 0, win_rate: null },
-            { assigned_agent_id: "agent-2", assigned: 4, contacted: 2, won: 1, win_rate: 0.5 },
-          ],
-          unassigned: { assigned_agent_id: null, assigned: 1, contacted: 0, won: 0, win_rate: null },
-        }),
-        { status: 200 }
-      )
-    );
-
-    const result = await getAgentPerformanceReport({});
-    expect(result.status).toBe("ok");
-    if (result.status === "ok") {
-      expect(result.data.agents[0].winRate).toBeNull();
-      expect(result.data.agents[1].winRate).toBe(0.5);
-      expect(result.data.unassigned.assignedAgentId).toBeNull();
-      expect(result.data.unassigned.assigned).toBe(1);
-    }
-  });
-});
-
-describe("getRecentConversionsReport", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    getMock.mockReset();
-  });
-
-  it("maps conversions with no value field anywhere (D6/M5)", async () => {
-    getMock.mockReturnValue({ value: "jwt-value" });
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          window: { from: "2026-07-01T00:00:00Z", to: "2026-08-01T00:00:00Z" },
-          conversions: [
-            {
-              lead_id: "lead-1",
-              name: "Jane Doe",
-              source: "widget",
-              stage: "converted",
-              converted_at: "2026-07-15T00:00:00Z",
-            },
-          ],
-        }),
-        { status: 200 }
-      )
-    );
-
-    const result = await getRecentConversionsReport({});
-    expect(result.status).toBe("ok");
-    if (result.status === "ok") {
-      expect(result.data.conversions).toHaveLength(1);
-      expect(result.data.conversions[0].leadId).toBe("lead-1");
-      expect(result.data.conversions[0]).not.toHaveProperty("value");
-    }
-  });
-
-  it("empty window -> an empty conversions array, not an error", async () => {
-    getMock.mockReturnValue({ value: "jwt-value" });
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          window: { from: "2026-07-01T00:00:00Z", to: "2026-08-01T00:00:00Z" },
-          conversions: [],
-        }),
-        { status: 200 }
-      )
-    );
-
-    const result = await getRecentConversionsReport({});
-    expect(result.status).toBe("ok");
-    if (result.status === "ok") {
-      expect(result.data.conversions).toEqual([]);
-    }
-  });
-});
-
 describe("reportCsvPath (SR-19 reports)", () => {
   it("supports the SR-19 report names", () => {
     for (const report of [
       "lead-sources",
-      "agent-performance",
-      "recent-conversions",
     ] as const) {
       const path = reportCsvPath(report, "from=a&to=b");
       expect(path).toMatch(new RegExp(`^/reports/csv/${report}\\?`));

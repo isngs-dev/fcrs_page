@@ -70,8 +70,9 @@ export function VolumeAreaChart({ data }: { data: AnalyticsOverview }) {
         </svg>
       </div>
 
+      {/* At most six dates, so they never run into each other. */}
       <div className="flex justify-between text-[10.5px] text-[var(--muted-foreground)]">
-        {series.map((b) => (
+        {series.filter((_, i) => i % Math.ceil(series.length / 6) === 0).map((b) => (
           <span key={b.bucketStart}>{formatBucketLabel(b.bucketStart)}</span>
         ))}
       </div>
@@ -81,7 +82,7 @@ export function VolumeAreaChart({ data }: { data: AnalyticsOverview }) {
           <caption>Conversation volume per {data.window.bucket}</caption>
           <thead>
             <tr>
-              <th scope="col">Bucket</th>
+              <th scope="col">Date</th>
               <th scope="col">Conversations</th>
             </tr>
           </thead>

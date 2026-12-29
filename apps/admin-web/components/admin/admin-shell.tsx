@@ -5,7 +5,6 @@ import Link from "next/link";
 import { BrandLogo } from "@/components/admin/brand-logo";
 import { usePathname } from "next/navigation";
 import {
-  BarChart3,
   Bell,
   Bot,
   BookOpen,
@@ -104,7 +103,7 @@ const overviewItems: NavEntry[] = [
       // their prior Tools entries (admin-shell.tsx pre-SR-30) --
       // CLIENT_ADMIN + CLIENT_AGENT, unchanged. D30-3: hrefs are UNCHANGED;
       // this is an IA change, not a routing change.
-      { href: "/analytics", label: "Analytics", icon: BarChart3, roles: ["CLIENT_ADMIN", "CLIENT_AGENT"] },
+      // Owner, 2026-12-29: Analytics is part of Reports.
       { href: "/reports", label: "Reports", icon: FileBarChart, roles: ["CLIENT_ADMIN", "CLIENT_AGENT"] },
     ],
   },

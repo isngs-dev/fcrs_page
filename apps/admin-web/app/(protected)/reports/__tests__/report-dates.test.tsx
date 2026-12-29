@@ -1,4 +1,4 @@
-/** Owner, 2026-12-25: every client Reports page asks for From/To dates -- no 7/30/90-day
+/** Owner, 2026-12-25: the client's Reports page asks for From/To dates -- no 7/30/90-day
  * pills, no Bucket -- and sends those whole days to its data and its CSV download. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -16,14 +16,6 @@ vi.mock("@/lib/auth", async () => ({
 
 const PAGES = {
   "/reports": (await import("@/app/(protected)/reports/page")).default,
-  "/reports/leads-by-stage": (await import("@/app/(protected)/reports/leads-by-stage/page")).default,
-  "/reports/bookings": (await import("@/app/(protected)/reports/bookings/page")).default,
-  "/reports/funnel": (await import("@/app/(protected)/reports/funnel/page")).default,
-  "/reports/win-loss": (await import("@/app/(protected)/reports/win-loss/page")).default,
-  "/reports/lead-sources": (await import("@/app/(protected)/reports/lead-sources/page")).default,
-  "/reports/agent-performance": (await import("@/app/(protected)/reports/agent-performance/page")).default,
-  "/reports/recent-conversions": (await import("@/app/(protected)/reports/recent-conversions/page")).default,
-  "/reports/roi": (await import("@/app/(protected)/reports/roi/page")).default,
 };
 
 async function open(path: keyof typeof PAGES, searchParams: Record<string, string>) {
@@ -61,7 +53,7 @@ describe.each(Object.keys(PAGES) as (keyof typeof PAGES)[])("%s", (path) => {
   });
 });
 
-it.each(["/reports/bookings", "/reports/roi"] as const)("%s groups longer dates by week", async (path) => {
-  const { queries } = await open(path, { from: "2026-10-01", to: "2026-11-30" });
-  expect(queries.map((u) => u.searchParams.get("bucket")).filter(Boolean)).toContain("week");
+it("groups longer dates by week", async () => {
+  const { queries } = await open("/reports", { from: "2026-10-01", to: "2026-11-30" });
+  expect(queries.map((u) => u.searchParams.get("bucket")).filter(Boolean)).toEqual(["week", "week"]);
 });

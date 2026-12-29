@@ -11,8 +11,7 @@
  * categories* (repository.py `_fetch_message_facts`, e.g. "pricing",
  * "unclassified"), not verbatim visitor questions. Labeling this list
  * "Top questions" would misrepresent what's real, so the caller titles it
- * "Top intents" instead -- see the separate `UnavailableCard` for the
- * honest gap on literal top questions (G14, re-verified SR-27).
+ * "Top intents" instead.
  */
 export function DistributionBars({
   title,

@@ -29,7 +29,7 @@ export function SeriesTable({ series }: { series: AnalyticsOverview["series"] })
     <div className="overflow-hidden rounded-[14px] border border-[var(--border)]">
       <table className="w-full border-collapse text-[13px]">
         <caption className="sr-only">
-          Conversation activity per bucket: exact counts backing the charts above.
+          Conversation activity by date: exact counts backing the charts above.
         </caption>
         <thead>
           <tr className="bg-[var(--secondary)]">
@@ -37,7 +37,7 @@ export function SeriesTable({ series }: { series: AnalyticsOverview["series"] })
               scope="col"
               className="px-4 py-2.5 text-left text-[11.5px] font-semibold tracking-wide text-[var(--muted-foreground)] uppercase"
             >
-              Bucket start
+              Date
             </th>
             <th
               scope="col"
