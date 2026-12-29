@@ -22,6 +22,13 @@ describe("Lead sources open the leads that came through them", () => {
     expect(html).toContain(`href="/leads?source=inbound_call&amp;${dates}"`);
   });
 
+  it("names the sources as the Leads page does", () => {
+    const html = renderToStaticMarkup(<LeadSourcesDonut data={data} leadsPath="/leads" />);
+    expect(html).toContain(">Contact form</a>");
+    expect(html).toContain(">Phone call</a>");
+    expect(html).not.toMatch(/>(web_form|inbound_call)</);
+  });
+
   it("starts each slice where the one before it ends, so the ring closes", () => {
     const three = [...data.sources, { source: "chat_identity", count: 3, percentage: 21.4 }];
     const html = renderToStaticMarkup(

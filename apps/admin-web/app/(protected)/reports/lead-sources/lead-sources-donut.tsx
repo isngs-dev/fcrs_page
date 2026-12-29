@@ -18,6 +18,7 @@
  */
 import type { LeadSourcesReport } from "@/lib/reports";
 import { Donut } from "@/components/admin/donut";
+import { sourceLabel } from "@/lib/outreach-format";
 
 export function LeadSourcesDonut({
   data,
@@ -37,7 +38,7 @@ export function LeadSourcesDonut({
       ) : null}
       <Donut
         slices={data.sources.map((s) => ({
-          label: s.source,
+          label: sourceLabel(s.source),
           count: s.count,
           href: `${leadsPath}?${new URLSearchParams({ source: s.source, ...data.window })}`,
         }))}

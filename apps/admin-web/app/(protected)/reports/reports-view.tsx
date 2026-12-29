@@ -146,14 +146,22 @@ export async function renderReports(
   const dates = resolveReportDates(searchParams);
   const { window } = dates;
   const bucketed = { ...window, bucket: dates.bucket };
+  // "Leads & bookings over time" can have its own dates; until it does, it follows the page's.
+  const trendDates =
+    searchParams.trend_from || searchParams.trend_to
+      ? resolveReportDates({ from: searchParams.trend_from, to: searchParams.trend_to })
+      : dates;
+  const trend = { ...trendDates.window, bucket: trendDates.bucket };
+  const bookings = getBookingsReport(bucketed, tenantId);
 
-  const [stageResult, funnelResult, sourcesResult, bookingsResult, leadsResult, chatResult, meetingsBooked] =
+  const [stageResult, funnelResult, sourcesResult, bookingsResult, trendBookings, leadsResult, chatResult, meetingsBooked] =
     await Promise.all([
       getLeadsByStageReport(window, tenantId),
       getFunnelReport(window, tenantId),
       getLeadSourcesReport(window, tenantId),
-      getBookingsReport(bucketed, tenantId),
-      getLeadsOverTimeReport(bucketed, tenantId),
+      bookings,
+      trendDates === dates ? bookings : getBookingsReport(trend, tenantId),
+      getLeadsOverTimeReport(trend, tenantId),
       getAnalyticsOverview({ ...window, range: CUSTOM_RANGE_KEY, bucket: dates.bucket }, tenantId),
       countMeetingsBooked(tenantId),
     ]);
@@ -229,13 +237,21 @@ export async function renderReports(
       </ReportCard>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <ReportCard title="Leads & bookings over time" report="leads-over-time" {...bucketCsv}>
+        <ReportCard
+          title="Leads & bookings over time"
+          report="leads-over-time"
+          tenantId={tenantId}
+          query={resolveBookingsQuery(trend)}
+        >
+          <div className="mb-4">
+            <ReportRange basePath={`${base}/reports`} dates={trendDates} keep={dates} />
+          </div>
           {leadsResult.status === "error" ? (
             <ErrorNote {...leadsResult} />
-          ) : bookingsResult.status === "error" ? (
-            <ErrorNote {...bookingsResult} />
+          ) : trendBookings.status === "error" ? (
+            <ErrorNote {...trendBookings} />
           ) : (
-            <RoiTrendChart leads={leadsResult.data} bookings={bookingsResult.data} />
+            <RoiTrendChart leads={leadsResult.data} bookings={trendBookings.data} />
           )}
         </ReportCard>
         <ReportCard title="Bookings" report="bookings" {...bucketCsv}>

@@ -112,6 +112,11 @@ describe("SR-15 D2: --font-app-sans fallback stack contains no serif", () => {
     expect(value).not.toMatch(/(^|[\s,])serif\b/);
     expect(value).toMatch(/system-ui/);
   });
+
+  it("the fallback has zero specificity, so it cannot override the real font from layout.tsx", () => {
+    expect(globalsCss.match(/--font-app-sans:/g)).toHaveLength(1);
+    expect(globalsCss).toMatch(/:where\(:root\)\s*\{\s*--font-app-sans:/);
+  });
 });
 
 // WCAG contrast ratio, computed the standard way (relative luminance ->

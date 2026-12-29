@@ -51,10 +51,14 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-:root {
-  /* Pine & Clay (owner, 2026-11-27): IBM Plex Sans, wired via next/font/google in
-     app/layout.tsx and assigned to --font-app-sans there; this is only the fallback. */
+/* Pine & Clay (owner, 2026-11-27): IBM Plex Sans, wired via next/font/local in
+   app/layout.tsx and assigned to --font-app-sans there; this is only the fallback.
+   :where() keeps it weaker than that class: a plain :root overrode the real font. */
+:where(:root) {
   --font-app-sans: system-ui, sans-serif;
+}
+
+:root {
   --font-app-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
 
   /* Pine & Clay palette, mapped onto the shadcn token names so every component that

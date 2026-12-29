@@ -244,4 +244,35 @@ describe("ClientReportsIndexPage (/clients/[tenantId]/reports)", () => {
       expect(html).toContain(`href="/clients/tenant-42/leads?journey=${status}&amp;${dates}"`);
     }
   });
+
+  // Owner, 2026-12-29: "Leads & bookings over time" has its own From/To dates.
+  it("gives the trend chart its own dates, and changes nothing else on the page", async () => {
+    const { html } = await open({ from: "2026-12-01", to: "2026-12-07", trend_from: "2026-10-01", trend_to: "2026-11-30" });
+    const calls = adminApiFetchMock.mock.calls
+      .map((call) => new URL(call[0] as string, "http://x"))
+      .filter((u) => u.pathname.includes("/analytics/"));
+    for (const u of calls) expect(u.pathname).toMatch(/^\/admin\/tenants\/tenant-42\//);
+    const asked = (report: string) =>
+      calls.filter((u) => u.pathname.endsWith(report)).map((u) => [u.searchParams.get("from")!.slice(0, 10), u.searchParams.get("bucket")]);
+    expect(asked("/leads-over-time")).toEqual([["2026-10-01", "week"]]);
+    expect(asked("/bookings")).toEqual([["2026-12-01", "day"], ["2026-10-01", "week"]]); // Bookings card, then the chart
+    expect(calls.filter((u) => u.searchParams.get("from")!.startsWith("2026-10-01"))).toHaveLength(2);
+
+    const form = html.match(/<form[^>]*aria-label="Chart dates".*?<\/form>/)![0];
+    expect(form).toMatch(/name="trend_from"[^>]*value="2026-10-01"/);
+    expect(form).toMatch(/name="trend_to"[^>]*value="2026-11-30"/);
+    // Applying it keeps the page's own dates.
+    expect(form).toMatch(/type="hidden"[^>]*name="from"[^>]*value="2026-12-01"/);
+    expect(form).toMatch(/type="hidden"[^>]*name="to"[^>]*value="2026-12-07"/);
+    expect(html).toMatch(/csv\/leads-over-time\?[^"]*from=2026-10-01/);
+    expect(html).toMatch(/csv\/bookings\?[^"]*from=2026-12-01/);
+  });
+
+  it("starts the trend chart on the page's dates, and says so when its own can't be used", async () => {
+    const { html } = await open({ from: "2026-12-01", to: "2026-12-07" });
+    expect(html).toMatch(/name="trend_from"[^>]*value="2026-12-01"/);
+    expect(html).not.toContain("showing the last 30 days");
+    const bad = await open({ from: "2026-12-01", to: "2026-12-07", trend_from: "2026-12-07", trend_to: "2026-12-01" });
+    expect(bad.html.match(/showing the last 30 days/g)).toHaveLength(1);
+  });
 });

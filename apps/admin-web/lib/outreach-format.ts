@@ -152,7 +152,7 @@ export const JOURNEY_FILTERS = [...OUTREACH_STATUSES, NO_FOLLOW_UP];
 const SOURCE_LABELS: Record<string, string> = {
   web_form: "Contact form",
   chat_identity: "Chatbot",
-  widget: "Chatbot",
+  widget: "Chatbot form", // the lead form inside the chat
   booking: "Chatbot booking", // booked in the chat
   inbound_call: "Phone call",
   meta_api: "Facebook",
@@ -166,6 +166,46 @@ export function sourceLabel(key: string): string {
   const words = key.replace(/_/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : key;
 }
+
+/** What a chatbot reply was about (the orchestrator's intents). Owner, 2026-12-29: plain words. */
+const INTENT_LABELS: Record<string, string> = {
+  question: "Questions about the business",
+  chitchat: "Greetings and small talk",
+  scheduling_request: "Wanted to book",
+  off_topic: "Off topic",
+  other: "Uncategorised",
+  ask_name: "Asked for name",
+  ask_phone: "Asked for phone number",
+  ask_email: "Asked for email",
+  email_captured: "Email received",
+  phone_captured: "Phone number received",
+  wrap_up: "Closing message",
+  wrap_up_phone: "Closing message, asked for phone number",
+  chat_goodbye: "Goodbye",
+  email_only: "Prefers email",
+  booking_offer: "Offered a meeting",
+  booking_offer_number: "Offered a meeting after getting the number",
+  booking_offer_declined: "Declined a meeting",
+  call_now: "Rebecca calling now",
+  voice_call: "Voice call",
+  qual_answer: "Answered a qualifying question",
+  reschedule_offer: "Offered to reschedule",
+  reschedule_declined: "Declined to reschedule",
+  unclassified: "Not recorded",
+};
+
+/** What the chatbot did in a reply (the orchestrator's decisions). */
+const DECISION_LABELS: Record<string, string> = {
+  answer: "Answered",
+  clarify: "Redirected or asked for detail",
+  escalate: "Handed over",
+  blocked: "Stopped by safety check",
+  identity_gate: "Asked for name",
+};
+
+/** An unknown one is made readable, never hidden. */
+export const intentLabel = (key: string): string => INTENT_LABELS[key] ?? humanize(key);
+export const decisionLabel = (key: string): string => DECISION_LABELS[key] ?? humanize(key);
 
 /** 0.4567 -> "45.7%"; null -> "—" (no data to divide by). */
 export function percent(rate: number | null | undefined): string {

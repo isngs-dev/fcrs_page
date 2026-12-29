@@ -13,6 +13,8 @@
  * "Top questions" would misrepresent what's real, so the caller titles it
  * "Top intents" instead.
  */
+import { intentLabel } from "@/lib/outreach-format";
+
 export function DistributionBars({
   title,
   data,
@@ -32,11 +34,12 @@ export function DistributionBars({
         </p>
       ) : (
         <ul className="flex flex-col gap-2.5 text-[12.5px] text-[var(--ink-2)]">
-          {entries.map(([label, count], i) => {
+          {entries.map(([intent, count], i) => {
+            const label = intentLabel(intent);
             const widthPct = max > 0 ? (count / max) * 100 : 0;
             const isTop = i === 0;
             return (
-              <li key={label} className="flex flex-col gap-1.5">
+              <li key={intent} className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate">{label}</span>
                   <span className="font-bold text-[var(--foreground)] tabular-nums">{count}</span>

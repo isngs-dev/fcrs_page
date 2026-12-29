@@ -54,7 +54,7 @@ describe("SR-25 lead table controls", () => {
   it.each([
     ["web_form", "Contact form"],
     ["chat_identity", "Chatbot"],
-    ["widget", "Chatbot"],
+    ["widget", "Chatbot form"],
     ["booking", "Chatbot booking"],
     ["meta_api", "Facebook"],
     ["inbound_call", "Phone call"],

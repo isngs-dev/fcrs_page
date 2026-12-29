@@ -82,9 +82,9 @@ describe("VolumeAreaChart (SR-23 spec: filled area + line, 3 gridlines + baselin
 
 describe("DecisionMixDonut (reuses the shared Donut primitive)", () => {
   it("renders real slice labels and counts from decisionDistribution", () => {
-    const html = renderToStaticMarkup(<DecisionMixDonut data={{ answer: 8, escalate: 2 }} />);
-    expect(html).toMatch(/answer/);
-    expect(html).toMatch(/escalate/);
+    const html = renderToStaticMarkup(<DecisionMixDonut data={{ answer: 8, identity_gate: 1, escalate: 1 }} />);
+    for (const label of ["Answered", "Asked for name", "Handed over"]) expect(html).toContain(`>${label}<`);
+    expect(html).not.toMatch(/identity_gate|escalate/); // plain words only (owner, 2026-12-29)
     expect(html).toContain("10"); // center total
   });
 

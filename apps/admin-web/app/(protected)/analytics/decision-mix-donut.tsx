@@ -7,6 +7,7 @@
  * field (`analytics/routes.py:86`).
  */
 import { Donut } from "@/components/admin/donut";
+import { decisionLabel } from "@/lib/outreach-format";
 
 export function DecisionMixDonut({ data }: { data: Record<string, number> }) {
   const entries = Object.entries(data);
@@ -16,9 +17,9 @@ export function DecisionMixDonut({ data }: { data: Record<string, number> }) {
     <div className="flex flex-col gap-3 rounded-[14px] border border-[var(--border)] p-[18px]">
       <span className="text-sm font-bold text-[var(--foreground)]">Decision mix</span>
       <Donut
-        slices={entries.map(([label, count]) => ({ label, count }))}
+        slices={entries.map(([label, count]) => ({ label: decisionLabel(label), count }))}
         total={total}
-        centerCaption="turns"
+        centerCaption="replies"
         ariaLabelPrefix="Decision mix"
         emptyMessage="No data for this window."
       />

@@ -115,7 +115,7 @@ describe("the chatbot numbers on Reports", () => {
     respond();
     const html = await render();
     for (const text of ["Chatbot conversations", "2 of 3 deflected", "User turns", "Decided bot turns",
-      "Schedule CTAs shown", "Conversation volume", "Top intents", "ask_name", "Time series"]) {
+      "Schedule CTAs shown", "Conversation volume", "Top intents", "Asked for name", "Time series"]) {
       expect(html).toContain(text);
     }
     expect(html).not.toMatch(/Top questions|Peak hours/); // never had any data
@@ -163,5 +163,22 @@ describe("the chatbot numbers on Reports", () => {
     expect(paths.join()).not.toMatch(/win-loss|agent-performance|recent-conversions|\/users/);
     // A client only ever asks for its own data; the backend picks the tenant from the session.
     expect(paths.join() + html).not.toMatch(/\/admin\/tenants\/|tenant_id|\/clients\//);
+  });
+
+  it("names every topic and action in plain words, a new one included", async () => {
+    // Everything the chatbot records today (services/api orchestrator).
+    const intents = ["question", "chitchat", "scheduling_request", "off_topic", "other", "ask_name", "ask_phone",
+      "ask_email", "email_captured", "phone_captured", "wrap_up", "wrap_up_phone", "chat_goodbye", "email_only",
+      "booking_offer", "booking_offer_number", "booking_offer_declined", "call_now", "voice_call", "qual_answer",
+      "reschedule_offer", "reschedule_declined", "unclassified", "brand_new_topic"];
+    const count = (keys: string[]) => Object.fromEntries(keys.map((k) => [k, 1]));
+    respond(twoBooked, { ...overview, intent_distribution: count(intents),
+      decision_distribution: count(["answer", "clarify", "escalate", "blocked", "identity_gate"]) });
+    const html = await render();
+    for (const raw of [...intents, "identity_gate"].filter((k) => k.includes("_"))) expect(html).not.toContain(raw);
+    expect(html).toContain("Brand new topic");
+    const names = [...html.matchAll(/<span class="truncate">([^<]*)</g)].map((m) => m[1]);
+    expect(names).toHaveLength(intents.length);
+    expect(new Set(names).size).toBe(intents.length); // no two topics share a name
   });
 });

@@ -82,9 +82,9 @@ export function Donut({
       <div className="flex flex-wrap items-center gap-6">
         <div role="img" aria-label={ariaLabel} className="relative h-32 w-32 shrink-0">
           <svg viewBox="0 0 120 120" className="h-32 w-32 -rotate-90">
-            {arcs.map((arc) => (
+            {arcs.map((arc, i) => (
               <circle
-                key={arc.label}
+                key={i}
                 cx="60"
                 cy="60"
                 r={RADIUS}
@@ -105,8 +105,8 @@ export function Donut({
         </div>
 
         <ul className="flex flex-col gap-1.5 text-sm">
-          {arcs.map((arc) => (
-            <li key={arc.label} className="flex items-center gap-2">
+          {arcs.map((arc, i) => (
+            <li key={i} className="flex items-center gap-2">
               <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: arc.color }} />
               {arc.href ? (
                 <Link
@@ -137,8 +137,8 @@ export function Donut({
             </tr>
           </thead>
           <tbody>
-            {arcs.map((arc) => (
-              <tr key={arc.label}>
+            {arcs.map((arc, i) => (
+              <tr key={i}>
                 <td>{arc.label}</td>
                 <td>{arc.count}</td>
                 <td>{arc.percentage.toFixed(1)}%</td>

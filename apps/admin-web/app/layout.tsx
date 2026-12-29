@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
 /**
- * Pine & Clay (owner, 2026-11-27): IBM Plex Sans, self-hosted at build time via
- * next/font/google (no runtime font request, no layout shift). `variable` feeds
- * --font-app-sans, which globals.css maps to --font-sans.
+ * Pine & Clay (owner, 2026-11-27): IBM Plex Sans (SIL OFL 1.1). The file is in the
+ * repo because next/font/google downloads it on every build, and a failed download
+ * failed the deploy (2026-12-29). `variable` feeds --font-app-sans, which
+ * globals.css maps to --font-sans.
  */
-const plexSans = IBM_Plex_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+const plexSans = localFont({
+  src: "./ibm-plex-sans-latin.woff2",
+  weight: "100 700",
   variable: "--font-app-sans",
   fallback: ["system-ui", "sans-serif"],
   display: "swap",

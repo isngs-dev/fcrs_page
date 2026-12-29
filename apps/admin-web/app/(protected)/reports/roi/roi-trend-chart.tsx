@@ -122,7 +122,7 @@ export function RoiTrendChart({
       <div className="overflow-x-auto">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="h-auto w-full min-w-[460px]"
+          className="h-auto w-full min-w-[380px]"
           role="img"
           aria-label={`Leads generated vs. appointments booked per ${bucket}: ${points
             .map((p) => `${formatBucketLabel(p.bucketStart, bucket)} -- ${p.leads} leads, ${p.bookings} bookings`)
