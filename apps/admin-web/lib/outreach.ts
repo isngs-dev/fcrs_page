@@ -23,7 +23,6 @@ export interface Overview {
   enabledChannels: string[];
   emailMode: string;
   activePlans: number;
-  tasksDue24h: number;
   draftsAwaiting: number;
   emailsSent7d: number;
   calls7d: number;

@@ -92,7 +92,8 @@ describe("Outreach pages (A8)", () => {
       "/leads?journey=meeting_booked"]) {
       expect(html).toContain(`href="${href}"`);
     }
-    // Five linked boxes ("Steps due in 24 hours" would repeat Drafts) plus the status bar's
+    expect(html).not.toContain("Steps due"); // removed (owner, 2026-12-29)
+    // Five linked boxes plus the status bar's
     // Notifications link.
     expect(html.match(/<a /g)?.length).toBe(6);
     expect(html.match(/href="\/outreach\/emails\?status=draft"/g)?.length).toBe(1);
