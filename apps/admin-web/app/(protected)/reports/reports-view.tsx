@@ -219,7 +219,9 @@ export async function renderReports(
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch">
         <ReportCard title="Lead pipeline" report="funnel" {...csv} className="flex flex-1 flex-col">
-          {funnelResult.status === "error" ? <ErrorNote {...funnelResult} /> : <FunnelSteps data={funnelResult.data} />}
+          {funnelResult.status === "error" ? <ErrorNote {...funnelResult} /> : (
+            <FunnelSteps data={funnelResult.data} leadsPath={`${base}/leads`} />
+          )}
         </ReportCard>
         <ReportCard title="Lead sources" report="lead-sources" {...csv} className="lg:w-[340px] lg:flex-none">
           {sourcesResult.status === "error" ? (

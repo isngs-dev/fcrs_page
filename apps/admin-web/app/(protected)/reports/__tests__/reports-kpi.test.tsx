@@ -22,6 +22,7 @@ describe("FunnelSteps", () => {
   it("shows only Captured and Qualified, and no rates", () => {
     const html = renderToStaticMarkup(
       <FunnelSteps
+        leadsPath="/leads"
         data={makeFunnelReport([
           { stage: "captured", count: 5, dropOffRate: null },
           { stage: "qualified", count: 9, dropOffRate: 0 },
@@ -34,5 +35,23 @@ describe("FunnelSteps", () => {
     expect(html).not.toMatch(/in conversation|contacted|converted|overall|disqualified/i);
     // Each lead counts once, in its current stage, so a rate between two steps means nothing.
     expect(html).not.toMatch(/→|drop-off|\d% conversion/i);
+  });
+
+  // Owner, 2026-12-31: a bar opens the leads it counts, same client and dates.
+  it.each(["/leads", "/clients/tenant-42/leads"])("opens the counted leads on %s", (leadsPath) => {
+    const html = renderToStaticMarkup(
+      <FunnelSteps
+        leadsPath={leadsPath}
+        data={makeFunnelReport([
+          { stage: "captured", count: 5, dropOffRate: null },
+          { stage: "qualified", count: 11, dropOffRate: 0 },
+        ])}
+      />
+    );
+    for (const stage of ["captured", "qualified"]) {
+      expect(html).toContain(`href="${leadsPath}?stage=${stage}&amp;from=2026-07-01&amp;to=2026-07-08"`);
+    }
+    // role="img" would hide the links from screen readers.
+    expect(html).not.toContain('role="img"');
   });
 });

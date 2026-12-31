@@ -5,7 +5,10 @@
  * "Disqualified" (the API still returns them) -- and no rates between them: each lead counts
  * once, in its current stage, so 5 captured and 9 qualified is not "100% conversion".
  * In a flex-column card the bars grow to fill it, so a taller card beside it leaves no gap.
+ *
+ * Owner, 2026-12-31: a bar opens the leads it counts, on the Leads page.
  */
+import Link from "next/link";
 import type { FunnelReport } from "@/lib/reports";
 
 const STAGE_LABELS: Record<string, string> = {
@@ -15,7 +18,14 @@ const STAGE_LABELS: Record<string, string> = {
 
 const STAGE_COLORS = ["var(--chart-5)", "var(--chart-3)"] as const;
 
-export function FunnelSteps({ data }: { data: FunnelReport }) {
+export function FunnelSteps({
+  data,
+  leadsPath,
+}: {
+  data: FunnelReport;
+  /** The leads list each bar links to: `/leads`, or a client's own for a platform admin. */
+  leadsPath: string;
+}) {
   const allZero = data.steps.every((s) => s.count === 0) && data.disqualifiedCount === 0;
   if (allZero) {
     return (
@@ -31,7 +41,7 @@ export function FunnelSteps({ data }: { data: FunnelReport }) {
   return (
     <div className="flex flex-1 flex-col">
       <div
-        role="img"
+        role="group"
         aria-label={`Conversion funnel: ${steps
           .map((s) => `${STAGE_LABELS[s.stage]} -- ${s.count}`)
           .join("; ")}.`}
@@ -40,7 +50,11 @@ export function FunnelSteps({ data }: { data: FunnelReport }) {
         {steps.map((step, i) => {
           const pct = Math.max((step.count / max) * 100, step.count > 0 ? 6 : 2);
           return (
-            <div key={step.stage} className="flex min-h-12 flex-1 items-center gap-3 text-sm">
+            <Link
+              key={step.stage}
+              href={`${leadsPath}?${new URLSearchParams({ stage: step.stage, ...data.window })}`}
+              className="group -mx-2 flex min-h-12 flex-1 items-center gap-3 rounded-[10px] px-2 text-sm no-underline transition-colors hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring"
+            >
               <span className="flex flex-1 self-stretch">
                 <span
                   aria-hidden
@@ -52,9 +66,9 @@ export function FunnelSteps({ data }: { data: FunnelReport }) {
                 <span className="font-bold text-[var(--foreground)] tabular-nums">
                   {step.count.toLocaleString()}
                 </span>{" "}
-                <span className="text-[var(--ink-2)]">{STAGE_LABELS[step.stage]}</span>
+                <span className="text-[var(--ink-2)] group-hover:text-foreground group-hover:underline">{STAGE_LABELS[step.stage]}</span>
               </span>
-            </div>
+            </Link>
           );
         })}
       </div>
