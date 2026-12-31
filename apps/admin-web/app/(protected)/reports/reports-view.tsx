@@ -106,7 +106,9 @@ function ReportCard({
 }
 
 /** What the old Analytics page showed under its headline boxes. */
-function ChatDetails({ data }: { data: AnalyticsOverview }) {
+function ChatDetails({ data, conversationsHref }: { data: AnalyticsOverview; conversationsHref: string }) {
+  const chatsWith = (kind: "intent" | "decision") => (value: string) =>
+    `${conversationsHref}?${new URLSearchParams({ [kind]: value, from: data.window.from, to: data.window.to })}`;
   if (data.totals.conversations === 0) {
     return (
       <p role="status" className="rounded-[14px] border border-border bg-secondary p-4 text-sm text-[var(--ink-2)]">
@@ -124,8 +126,8 @@ function ChatDetails({ data }: { data: AnalyticsOverview }) {
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-4">
-          <DistributionBars title="Top intents" data={data.intentDistribution} />
-          <DecisionMixDonut data={data.decisionDistribution} />
+          <DistributionBars title="Top intents" data={data.intentDistribution} href={chatsWith("intent")} />
+          <DecisionMixDonut data={data.decisionDistribution} href={chatsWith("decision")} />
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-2">
@@ -212,7 +214,7 @@ export async function renderReports(
               meetingsBooked={meetingsBooked}
               totals={!tenantId}
             />
-            {tenantId ? null : <ChatDetails data={chatResult.data} />}
+            {tenantId ? null : <ChatDetails data={chatResult.data} conversationsHref={`${base}/conversations`} />}
           </>
         )}
       </section>

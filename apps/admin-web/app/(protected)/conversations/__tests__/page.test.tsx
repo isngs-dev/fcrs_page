@@ -78,6 +78,36 @@ describe("ConversationsPage (client)", () => {
     expect(html).toContain("Do you do roof repairs?");
   });
 
+  // Owner, 2026-12-31: Reports' "Top intents" and "Decision mix" rows open their chats here.
+  it("lists the chats a report row counted, and keeps the filter on every link", async () => {
+    getMock.mockReturnValue({ value: token("CLIENT_AGENT", "tenant-1") });
+    const fetchSpy = respond();
+    const from = "2026-12-01T00:00:00Z";
+    const to = "2026-12-31T00:00:00Z";
+    const html = renderToStaticMarkup(
+      await ConversationsPage({ searchParams: Promise.resolve({ intent: "other", from, to }) })
+    );
+
+    const sent = new URL(String(fetchSpy.mock.calls[0]![0]), "http://x").searchParams;
+    expect([sent.get("intent"), sent.get("reply_from"), sent.get("reply_to")]).toEqual(["other", from, to]);
+    const kept = "intent=other&amp;from=2026-12-01T00%3A00%3A00Z&amp;to=2026-12-31T00%3A00%3A00Z";
+    expect(html).toContain(`href="/conversations?${kept}&amp;conversation=conv-1"`);
+    expect(html).toContain(`href="/conversations?${kept}&amp;status=ended"`);
+    expect(html).toContain("Has a reply marked: Uncategorised");
+    expect(html).toMatch(/title="Show all conversations"[^>]*href="\/conversations"/);
+  });
+
+  it("says nothing matched, instead of that there are no chats at all", async () => {
+    getMock.mockReturnValue({ value: token("CLIENT_AGENT", "tenant-1") });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ items: [], total: 0, limit: 25, offset: 0 }), { status: 200 }));
+    const html = renderToStaticMarkup(
+      await ConversationsPage({ searchParams: Promise.resolve({ decision: "blocked" }) })
+    );
+    expect(html).toContain("No conversations match this filter.");
+    expect(html).not.toContain("No conversations yet");
+  });
+
   it("is not open to a platform admin without a client chosen", async () => {
     getMock.mockReturnValue({ value: token("PLATFORM_ADMIN", null) });
     await expect(ConversationsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(/REDIRECT/);

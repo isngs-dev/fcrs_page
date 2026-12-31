@@ -24,8 +24,8 @@ describe("Lead sources open the leads that came through them", () => {
 
   it("names the sources as the Leads page does", () => {
     const html = renderToStaticMarkup(<LeadSourcesDonut data={data} leadsPath="/leads" />);
-    expect(html).toContain(">Contact form</a>");
-    expect(html).toContain(">Phone call</a>");
+    expect(html).toContain(">Contact form</span>");
+    expect(html).toContain(">Phone call</span>");
     expect(html).not.toMatch(/>(web_form|inbound_call)</);
   });
 

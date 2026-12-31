@@ -140,6 +140,10 @@ async def _list_conversations(
     escalated: bool | None,
     started_from: datetime | None,
     started_to: datetime | None,
+    intent: str | None,
+    decision: str | None,
+    reply_from: datetime | None,
+    reply_to: datetime | None,
 ) -> ConversationListResponse:
     """List/filter the caller's tenant conversations, newest first, paginated.
 
@@ -148,7 +152,9 @@ async def _list_conversations(
     exact-match pass-through. ``escalated`` restricts to conversations with
     (``true``) / without (``false``) a bot turn with ``decision='escalate'``.
     ``from``/``to`` filter ``started_at`` as a half-open ``[from, to)`` window
-    (422 ``INVALID_LIST_WINDOW`` if ``from >= to``). ``limit`` clamped to
+    (422 ``INVALID_LIST_WINDOW`` if ``from >= to``). ``intent``/``decision`` with
+    ``reply_from``/``reply_to`` keep conversations with a bot reply like that, sent
+    in that window (same 422 rule). ``limit`` clamped to
     ``[1, 200]``, ``offset`` to ``>= 0``.
     """
     db = request.app.state.db
@@ -160,6 +166,10 @@ async def _list_conversations(
     if started_from is not None and started_to is not None and started_from >= started_to:
         raise ValidationError(
             "`from` must be earlier than `to`.", code="INVALID_LIST_WINDOW",
+        )
+    if reply_from is not None and reply_to is not None and reply_from >= reply_to:
+        raise ValidationError(
+            "`reply_from` must be earlier than `reply_to`.", code="INVALID_LIST_WINDOW",
         )
 
     clamped_limit = max(1, min(limit, 200))
@@ -175,6 +185,10 @@ async def _list_conversations(
         status=status_,
         channel=channel,
         escalated=escalated,
+        intent=intent,
+        decision=decision,
+        reply_from=reply_from,
+        reply_to=reply_to,
     )
 
     filter_keys: dict[str, Any] = {
@@ -183,6 +197,10 @@ async def _list_conversations(
         "escalated": escalated,
         "from": started_from,
         "to": started_to,
+        "intent": intent,
+        "decision": decision,
+        "reply_from": reply_from,
+        "reply_to": reply_to,
     }
     _log.info(
         "conversations listed",
@@ -225,12 +243,17 @@ async def list_conversations_route(
     escalated: bool | None = Query(default=None),
     started_from: datetime | None = Query(default=None, alias="from"),  # noqa: B008
     started_to: datetime | None = Query(default=None, alias="to"),  # noqa: B008
+    intent: str | None = Query(default=None, max_length=64),
+    decision: str | None = Query(default=None, max_length=64),
+    reply_from: datetime | None = Query(default=None),  # noqa: B008
+    reply_to: datetime | None = Query(default=None),  # noqa: B008
     claims: AuthClaims = Depends(require_roles(Role.CLIENT_ADMIN, Role.CLIENT_AGENT)),  # noqa: B008
 ) -> ConversationListResponse:
     return await _list_conversations(
         request, claims,
         limit=limit, offset=offset, status_=status_, channel=channel,
         escalated=escalated, started_from=started_from, started_to=started_to,
+        intent=intent, decision=decision, reply_from=reply_from, reply_to=reply_to,
     )
 
 
@@ -244,6 +267,10 @@ async def list_conversations_route_for_tenant(
     escalated: bool | None = Query(default=None),
     started_from: datetime | None = Query(default=None, alias="from"),  # noqa: B008
     started_to: datetime | None = Query(default=None, alias="to"),  # noqa: B008
+    intent: str | None = Query(default=None, max_length=64),
+    decision: str | None = Query(default=None, max_length=64),
+    reply_from: datetime | None = Query(default=None),  # noqa: B008
+    reply_to: datetime | None = Query(default=None),  # noqa: B008
     claims: AuthClaims = Depends(resolve_tenant_scope(Role.CLIENT_ADMIN, Role.CLIENT_AGENT)),  # noqa: B008
 ) -> ConversationListResponse:
     """PLATFORM_ADMIN super-user variant of ``GET /admin/conversations`` (S12.7)."""
@@ -251,6 +278,7 @@ async def list_conversations_route_for_tenant(
         request, claims,
         limit=limit, offset=offset, status_=status_, channel=channel,
         escalated=escalated, started_from=started_from, started_to=started_to,
+        intent=intent, decision=decision, reply_from=reply_from, reply_to=reply_to,
     )
 
 

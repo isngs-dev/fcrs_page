@@ -9,7 +9,14 @@
 import { Donut } from "@/components/admin/donut";
 import { decisionLabel } from "@/lib/outreach-format";
 
-export function DecisionMixDonut({ data }: { data: Record<string, number> }) {
+export function DecisionMixDonut({
+  data,
+  href,
+}: {
+  data: Record<string, number>;
+  /** The chats with a reply like this (owner, 2026-12-31). */
+  href: (decision: string) => string;
+}) {
   const entries = Object.entries(data);
   const total = entries.reduce((sum, [, count]) => sum + count, 0);
 
@@ -17,7 +24,7 @@ export function DecisionMixDonut({ data }: { data: Record<string, number> }) {
     <div className="flex flex-col gap-3 rounded-[14px] border border-[var(--border)] p-[18px]">
       <span className="text-sm font-bold text-[var(--foreground)]">Decision mix</span>
       <Donut
-        slices={entries.map(([label, count]) => ({ label: decisionLabel(label), count }))}
+        slices={entries.map(([key, count]) => ({ label: decisionLabel(key), count, href: href(key) }))}
         total={total}
         centerCaption="replies"
         ariaLabelPrefix="Decision mix"

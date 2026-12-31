@@ -4,6 +4,7 @@
  * (`/clients/{tenantId}/conversations`, owner 2026-12-21). Design notes live
  * on `conversations/page.tsx`.
  */
+import Link from "next/link";
 import {
   CONVERSATION_STATUSES,
   getConversationDetail,
@@ -14,13 +15,34 @@ import { ConversationsFilter } from "@/app/(protected)/conversations/conversatio
 import { ConversationList } from "@/app/(protected)/conversations/conversation-list";
 import { TranscriptPane } from "@/app/(protected)/conversations/transcript-pane";
 import { Chip } from "@/components/admin/chip";
+import { decisionLabel, intentLabel } from "@/lib/outreach-format";
 
 function firstValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-function pageHref(basePath: string, page: number, status: ConversationStatus | undefined): string {
-  const query = new URLSearchParams();
+/** What a row on Reports opened this page with: a kind of reply, and the report's dates. */
+function replyFilter(params: { [key: string]: string | string[] | undefined }): Record<string, string> {
+  const filter: Record<string, string> = {};
+  for (const key of ["intent", "decision"]) {
+    const value = firstValue(params[key])?.trim();
+    if (value && value.length <= 64) filter[key] = value;
+  }
+  if (Object.keys(filter).length === 0) return filter;
+  for (const key of ["from", "to"]) {
+    const value = firstValue(params[key]);
+    if (value && !Number.isNaN(Date.parse(value))) filter[key] = value;
+  }
+  return filter;
+}
+
+function pageHref(
+  basePath: string,
+  page: number,
+  status: ConversationStatus | undefined,
+  reply: Record<string, string>
+): string {
+  const query = new URLSearchParams(reply);
   if (page > 1) query.set("page", String(page));
   if (status) query.set("status", status);
   const qs = query.toString();
@@ -48,11 +70,16 @@ export async function ConversationsConsole({
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
   const conversationId = firstValue(params.conversation);
 
-  const currentParams = new URLSearchParams();
+  const reply = replyFilter(params);
+  const replyLabel = [reply.intent && intentLabel(reply.intent), reply.decision && decisionLabel(reply.decision)]
+    .filter(Boolean)
+    .join(" · ");
+
+  const currentParams = new URLSearchParams(reply);
   if (page > 1) currentParams.set("page", String(page));
   if (status) currentParams.set("status", status);
 
-  const listResult = await listConversations({ page, status }, tenantId);
+  const listResult = await listConversations({ page, status, ...reply }, tenantId);
   const detailResult = conversationId
     ? await getConversationDetail(conversationId, tenantId)
     : null;
@@ -80,7 +107,19 @@ export async function ConversationsConsole({
             currentStatus={status}
             basePath={basePath}
             statuses={CONVERSATION_STATUSES}
+            keep={reply}
           />
+          {replyLabel ? (
+            <Link
+              href={basePath}
+              title="Show all conversations"
+              className="inline-flex items-center justify-between gap-2 rounded-[10px] border border-border bg-secondary px-3 py-2 text-[12.5px] font-semibold text-[var(--ink-2)] hover:bg-accent"
+            >
+              Has a reply marked: {replyLabel}
+              <span aria-hidden="true">×</span>
+              <span className="sr-only">(remove)</span>
+            </Link>
+          ) : null}
         </div>
 
         {listResult.status === "error" ? (
@@ -99,11 +138,12 @@ export async function ConversationsConsole({
               basePath={basePath}
               currentParams={currentParams}
               selectedConversationId={conversationId}
+              filtered={Boolean(replyLabel)}
             />
             {listResult.total > listResult.limit ? (
               <div className="flex items-center justify-between gap-2 border-t border-[var(--row-line)] px-4 py-3 text-[11.5px] text-muted-foreground">
                 <a
-                  href={pageHref(basePath, page - 1, status)}
+                  href={pageHref(basePath, page - 1, status, reply)}
                   aria-disabled={listResult.offset === 0}
                   className={
                     listResult.offset === 0
@@ -119,7 +159,7 @@ export async function ConversationsConsole({
                   {listResult.offset + listResult.items.length} of {listResult.total}
                 </span>
                 <a
-                  href={pageHref(basePath, page + 1, status)}
+                  href={pageHref(basePath, page + 1, status, reply)}
                   aria-disabled={listResult.offset + listResult.limit >= listResult.total}
                   className={
                     listResult.offset + listResult.limit >= listResult.total

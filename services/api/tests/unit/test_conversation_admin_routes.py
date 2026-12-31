@@ -91,6 +91,7 @@ class _StubDatabase:
         role: str = "user",
         content: str = "hello",
         decision: str | None = None,
+        intent: str | None = None,
         created_at: datetime = _NOW,
         sources: list[dict[str, Any]] | None = None,
         confidence: float | None = None,
@@ -101,7 +102,7 @@ class _StubDatabase:
                 "message_id": message_id,
                 "role": role,
                 "content": content,
-                "intent": None,
+                "intent": intent,
                 "confidence": confidence,
                 "tokens": None,
                 "created_at": created_at,
@@ -142,7 +143,22 @@ class _StubDatabase:
         if "C.CHANNEL = $" in q:
             rows = [r for r in rows if r["channel"] == args[idx]]
             idx += 1
-        if "NOT EXISTS" in q:
+        if any(c in q for c in ("COALESCE(M.INTENT", "M.DECISION = $", "M.CREATED_AT")):
+            tests = []
+            for clause, test in (
+                ("COALESCE(M.INTENT, 'UNCLASSIFIED') = $",
+                 lambda m, v: (m["intent"] or "unclassified") == v),
+                ("M.DECISION = $", lambda m, v: m["decision"] == v),
+                ("M.CREATED_AT >= $", lambda m, v: m["created_at"] >= v),
+                ("M.CREATED_AT < $", lambda m, v: m["created_at"] < v),
+            ):
+                if clause in q:
+                    tests.append((test, args[idx]))
+                    idx += 1
+            rows = [r for r in rows if any(
+                m["role"] == "bot" and all(t(m, v) for t, v in tests)
+                for m in self._messages.get((tenant_id, r["conversation_id"]), []))]
+        elif "NOT EXISTS" in q:
             rows = [r for r in rows if not self._has_escalate(r["tenant_id"], r["conversation_id"])]
         elif "EXISTS" in q:
             rows = [r for r in rows if self._has_escalate(r["tenant_id"], r["conversation_id"])]
@@ -974,3 +990,73 @@ async def test_the_transcript_carries_the_same_prospect_number(
     assert second.status_code == 200 and second.json()["prospect_number"] == 2
     assert named.json()["prospect_number"] is None
     assert named.json()["visitor_name"] == "Jane Doe"
+
+
+# ---------------------------------------------------------------------------
+# Reply filter: Reports' "Top intents" / "Decision mix" rows open their chats (owner, 2026-12-31)
+# ---------------------------------------------------------------------------
+
+
+def _seed_replies(db: _StubDatabase) -> None:
+    for tenant_id, conv, role, intent, decision, day in (
+        (_TENANT_ID, "conv-other", "bot", "other", "answer", 0),
+        (_TENANT_ID, "conv-old", "bot", "other", "answer", -40),
+        (_TENANT_ID, "conv-handed", "bot", "question", "escalate", 0),
+        (_TENANT_ID, "conv-none", "bot", None, None, 0),
+        (_TENANT_ID, "conv-user", "user", "other", None, 0),
+        (_OTHER_TENANT_ID, "conv-b", "bot", "other", "answer", 0),
+    ):
+        db.seed_conversation(tenant_id=tenant_id, conversation_id=conv)
+        db.seed_message(tenant_id=tenant_id, conversation_id=conv, message_id=f"m-{conv}",
+                        role=role, intent=intent, decision=decision,
+                        created_at=_NOW + timedelta(days=day))
+
+
+async def _reply_filter(app: Any, query: str, *, role: Role = Role.CLIENT_AGENT,
+                        tenant_id: str | None = _TENANT_ID, path: str = "/admin/conversations") -> Any:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        return await client.get(f"{path}?{query}",
+                                cookies={"access_token": _token(role, tenant_id)})
+
+
+_REPLY_WINDOW = "reply_from=2025-12-20T00:00:00Z&reply_to=2026-01-02T00:00:00Z"
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    # Another tenant's "other" reply, the visitor's own message and one outside the dates stay out.
+    (f"intent=other&{_REPLY_WINDOW}", ["conv-other"]),
+    ("intent=other", ["conv-other", "conv-old"]),
+    (f"decision=escalate&{_REPLY_WINDOW}", ["conv-handed"]),
+    (f"intent=unclassified&{_REPLY_WINDOW}", ["conv-none"]),
+    # The same reply has to match both.
+    ("intent=other&decision=escalate", []),
+])
+async def test_reply_filter_lists_only_this_tenants_matching_chats(
+    app: Any, db: _StubDatabase, query: str, expected: list[str],
+) -> None:
+    _seed_replies(db)
+    resp = await _reply_filter(app, query)
+    assert resp.status_code == 200
+    assert sorted(i["conversation_id"] for i in resp.json()["items"]) == sorted(expected)
+    assert resp.json()["total"] == len(expected)
+
+
+async def test_reply_filter_for_a_platform_admin_stays_in_the_chosen_client(
+    app: Any, db: _StubDatabase,
+) -> None:
+    _seed_replies(db)
+    resp = await _reply_filter(app, "intent=other", role=Role.PLATFORM_ADMIN, tenant_id=None,
+                               path=f"/admin/tenants/{_OTHER_TENANT_ID}/conversations")
+    assert resp.status_code == 200
+    assert [i["conversation_id"] for i in resp.json()["items"]] == ["conv-b"]
+
+
+async def test_reply_filter_visitor_forbidden(app: Any, db: _StubDatabase) -> None:
+    assert (await _reply_filter(app, "intent=other", role=Role.VISITOR)).status_code == 403
+
+
+async def test_reply_filter_backwards_dates_return_422(app: Any, db: _StubDatabase) -> None:
+    resp = await _reply_filter(
+        app, "intent=other&reply_from=2026-01-02T00:00:00Z&reply_to=2026-01-01T00:00:00Z")
+    assert resp.status_code == 422
+    assert resp.json()["error_code"] == "INVALID_LIST_WINDOW"

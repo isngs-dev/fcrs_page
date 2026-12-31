@@ -81,6 +81,11 @@ export type ConversationsResult =
 export interface ConversationsQueryParams {
   page: number;
   status?: string;
+  /** Only chats with a chatbot reply of this kind, sent between `from` and `to`. */
+  intent?: string;
+  decision?: string;
+  from?: string;
+  to?: string;
 }
 
 /**
@@ -104,6 +109,11 @@ export function buildConversationsQuery(params: ConversationsQueryParams): strin
   if (status && (CONVERSATION_STATUSES as readonly string[]).includes(status)) {
     query.set("status", status);
   }
+
+  if (params.intent) query.set("intent", params.intent);
+  if (params.decision) query.set("decision", params.decision);
+  if (params.from) query.set("reply_from", params.from);
+  if (params.to) query.set("reply_to", params.to);
 
   return query.toString();
 }

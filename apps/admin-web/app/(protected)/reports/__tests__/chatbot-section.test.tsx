@@ -111,6 +111,16 @@ describe("the chatbot numbers on Reports", () => {
     expect(html).toContain("load the leads");
   });
 
+  // Owner, 2026-12-31: each row opens the chats with that kind of reply, same dates.
+  it("Top intents and Decision mix open the conversations they count", async () => {
+    respond();
+    const html = await render();
+    const dates = "from=2026-11-21T00%3A00%3A00Z&amp;to=2026-12-21T00%3A00%3A00Z";
+    for (const reply of ["intent=ask_name", "decision=answer", "decision=escalate"]) {
+      expect(html).toContain(`href="/conversations?${reply}&amp;${dates}"`);
+    }
+  });
+
   it("shows everything the Analytics page had", async () => {
     respond();
     const html = await render();
@@ -174,10 +184,10 @@ describe("the chatbot numbers on Reports", () => {
     const count = (keys: string[]) => Object.fromEntries(keys.map((k) => [k, 1]));
     respond(twoBooked, { ...overview, intent_distribution: count(intents),
       decision_distribution: count(["answer", "clarify", "escalate", "blocked", "identity_gate"]) });
-    const html = await render();
+    const html = (await render()).replace(/href="[^"]*"/g, ""); // what people read, not the links
     for (const raw of [...intents, "identity_gate"].filter((k) => k.includes("_"))) expect(html).not.toContain(raw);
     expect(html).toContain("Brand new topic");
-    const names = [...html.matchAll(/<span class="truncate">([^<]*)</g)].map((m) => m[1]);
+    const names = [...html.matchAll(/<span class="truncate[^"]*">([^<]*)</g)].map((m) => m[1]);
     expect(names).toHaveLength(intents.length);
     expect(new Set(names).size).toBe(intents.length); // no two topics share a name
   });

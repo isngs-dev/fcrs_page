@@ -568,6 +568,10 @@ async def list_conversations(
     channel: str | None = None,
     escalated: bool | None = None,
     visitor_ids: list[str] | None = None,
+    intent: str | None = None,
+    decision: str | None = None,
+    reply_from: datetime | None = None,
+    reply_to: datetime | None = None,
 ) -> tuple[list[ConversationSummaryRow], int]:
     """Fetch a paginated, filtered page of the caller's tenant conversations.
 
@@ -585,6 +589,10 @@ async def list_conversations(
     Used by the timeline fan-out to resolve "which conversations belong to
     this identity set" without any SQL against another module's tables.
     Existing callers are unaffected by the ``None`` default.
+
+    ``intent``/``decision``/``reply_from``/``reply_to``: only conversations with one bot
+    reply matching all of those given. The analytics overview counts replies the same way
+    (by the reply's own time, no intent = ``"unclassified"``), so its rows can link here.
 
     Returns ``(rows, total)`` -- ``total`` is a ``count(*)`` over the same
     filtered WHERE (minus LIMIT/OFFSET), newest first
@@ -610,6 +618,22 @@ async def list_conversations(
     if visitor_ids is not None:
         params.append(visitor_ids)
         where += f" AND c.visitor_id = ANY(${len(params)})"
+
+    reply = ""
+    for clause, value in (
+        ("coalesce(m.intent, 'unclassified') = ", intent),
+        ("m.decision = ", decision),
+        ("m.created_at >= ", reply_from),
+        ("m.created_at < ", reply_to),
+    ):
+        if value is not None:
+            params.append(value)
+            reply += f" AND {clause}${len(params)}"
+    if reply:
+        where += (
+            " AND EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id = c.tenant_id "
+            f"AND m.conversation_id = c.conversation_id AND m.role = 'bot'{reply})"
+        )
 
     _escalate_sub = (
         "SELECT 1 FROM messages m WHERE m.tenant_id = c.tenant_id "

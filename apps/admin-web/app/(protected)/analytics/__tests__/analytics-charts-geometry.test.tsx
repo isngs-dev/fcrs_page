@@ -82,14 +82,16 @@ describe("VolumeAreaChart (SR-23 spec: filled area + line, 3 gridlines + baselin
 
 describe("DecisionMixDonut (reuses the shared Donut primitive)", () => {
   it("renders real slice labels and counts from decisionDistribution", () => {
-    const html = renderToStaticMarkup(<DecisionMixDonut data={{ answer: 8, identity_gate: 1, escalate: 1 }} />);
+    const html = renderToStaticMarkup(<DecisionMixDonut href={(d) => `/conversations?decision=${d}`} data={{ answer: 8, identity_gate: 1, escalate: 1 }} />);
     for (const label of ["Answered", "Asked for name", "Handed over"]) expect(html).toContain(`>${label}<`);
-    expect(html).not.toMatch(/identity_gate|escalate/); // plain words only (owner, 2026-12-29)
+    expect(html.replace(/href="[^"]*"/g, "")).not.toMatch(/identity_gate|escalate/); // plain words only (owner, 2026-12-29)
     expect(html).toContain("10"); // center total
+    // The slice and its legend row open the same chats.
+    expect(html.match(/href="\/conversations\?decision=escalate"/g)).toHaveLength(2);
   });
 
   it("renders an honest empty message for an all-zero distribution, never a fabricated slice", () => {
-    const html = renderToStaticMarkup(<DecisionMixDonut data={{}} />);
+    const html = renderToStaticMarkup(<DecisionMixDonut href={() => "/conversations"} data={{}} />);
     expect(html).toMatch(/No data for this window/i);
   });
 });

@@ -35,16 +35,20 @@ export function ConversationList({
   basePath,
   currentParams,
   selectedConversationId,
+  filtered = false,
 }: {
   items: ConversationListItem[];
   basePath: string;
   currentParams: URLSearchParams;
   selectedConversationId?: string;
+  filtered?: boolean;
 }) {
   if (items.length === 0) {
     return (
       <p role="status" className="p-5 text-[13px] text-muted-foreground">
-        No conversations yet -- conversations started by your chatbot will appear here.
+        {filtered
+          ? "No conversations match this filter."
+          : "No conversations yet -- conversations started by your chatbot will appear here."}
       </p>
     );
   }

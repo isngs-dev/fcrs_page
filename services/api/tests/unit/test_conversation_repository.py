@@ -1872,6 +1872,21 @@ async def test_list_conversations_escalated_false_injects_not_exists() -> None:
     assert "NOT EXISTS" in query
 
 
+async def test_list_conversations_reply_filter_is_bound_and_tenant_scoped() -> None:
+    from api.conversation_store.repository import list_conversations
+
+    db = _CountThenPageDatabase(total=1, rows=[_conv_summary_row()])
+    start, end = datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 6, 1, tzinfo=UTC)
+
+    await list_conversations(db, _claims("tenant-a", Role.CLIENT_ADMIN), intent="other",
+                             decision="answer", reply_from=start, reply_to=end)
+
+    for query, args in (db.fetchrow_calls[-1], db.fetch_calls[-1]):
+        assert args[:5] == ("tenant-a", "other", "answer", start, end)
+        assert "'other'" not in query and "'answer'" not in query
+        assert "m.tenant_id = c.tenant_id" in query and "m.role = 'bot'" in query
+
+
 async def test_list_conversations_escalated_none_omits_clause() -> None:
     from api.conversation_store.repository import list_conversations
 

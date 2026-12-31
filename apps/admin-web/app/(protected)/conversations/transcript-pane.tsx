@@ -27,6 +27,7 @@
  * the endpoint evidence; still rendered, still `disabled`, still honest.
  */
 import { conversationTitle, formatDateTime, statusBadgeStyle } from "@/app/(protected)/conversations/presentation";
+import { intentLabel } from "@/lib/outreach-format";
 import { MessageSources } from "@/app/(protected)/conversations/message-sources";
 import { shouldShowSourcesAffordance } from "@/app/(protected)/conversations/message-sources-presentation";
 import { getMessageSources, type ConversationDetail, type MessageSourcesResult } from "@/lib/conversations";
@@ -110,7 +111,7 @@ function MessageBubble({
       ) : null}
       {isBot && confidence !== null ? (
         <span className="ml-9 text-[10.5px] text-muted-foreground">
-          {intent ? `${intent} · ` : ""}confidence {confidence.toFixed(2)}
+          {intent ? `${intentLabel(intent)} · ` : ""}confidence {confidence.toFixed(2)}
         </span>
       ) : null}
       {shouldShowSourcesAffordance(role, sourceCount) ? (

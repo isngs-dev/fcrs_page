@@ -26,7 +26,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 export interface DonutSlice {
   label: string;
   count: number;
-  /** Makes the legend entry a link. */
+  /** Makes the slice and its legend row a link. */
   href?: string;
 }
 
@@ -82,7 +82,8 @@ export function Donut({
       <div className="flex flex-wrap items-center gap-6">
         <div role="img" aria-label={ariaLabel} className="relative h-32 w-32 shrink-0">
           <svg viewBox="0 0 120 120" className="h-32 w-32 -rotate-90">
-            {arcs.map((arc, i) => (
+            {arcs.map((arc, i) => {
+              const circle = (
               <circle
                 key={i}
                 cx="60"
@@ -96,7 +97,10 @@ export function Donut({
               >
                 <title>{`${arc.label}: ${arc.count} (${arc.percentage.toFixed(1)}%)`}</title>
               </circle>
-            ))}
+              );
+              // Mouse only: the legend row is the same link for keyboards and screen readers.
+              return arc.href ? <a key={i} href={arc.href} tabIndex={-1} className="hover:opacity-80">{circle}</a> : circle;
+            })}
           </svg>
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
             <span className="text-lg font-bold tabular-nums text-[var(--foreground)]">{total}</span>
@@ -105,24 +109,35 @@ export function Donut({
         </div>
 
         <ul className="flex flex-col gap-1.5 text-sm">
-          {arcs.map((arc, i) => (
-            <li key={i} className="flex items-center gap-2">
-              <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: arc.color }} />
-              {arc.href ? (
-                <Link
-                  href={arc.href}
-                  className="rounded-sm font-semibold text-[var(--foreground)] underline decoration-[var(--muted-foreground)]/50 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          {arcs.map((arc, i) => {
+            const row = (
+              <>
+                <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: arc.color }} />
+                <span
+                  className={`font-semibold text-[var(--foreground)] ${arc.href ? "underline decoration-[var(--muted-foreground)]/50 underline-offset-4 group-hover:decoration-current" : ""}`}
                 >
                   {arc.label}
-                </Link>
-              ) : (
-                <span className="font-semibold text-[var(--foreground)]">{arc.label}</span>
-              )}
-              <span className="text-[var(--muted-foreground)]">
-                {arc.count} ({arc.percentage.toFixed(1)}%)
-              </span>
-            </li>
-          ))}
+                </span>
+                <span className="text-[var(--muted-foreground)]">
+                  {arc.count} ({arc.percentage.toFixed(1)}%)
+                </span>
+              </>
+            );
+            return (
+              <li key={i}>
+                {arc.href ? (
+                  <Link
+                    href={arc.href}
+                    className="group -mx-2 flex items-center gap-2 rounded-[8px] px-2 py-0.5 transition-colors hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    {row}
+                  </Link>
+                ) : (
+                  <span className="flex items-center gap-2">{row}</span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
 
